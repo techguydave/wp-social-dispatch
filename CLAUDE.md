@@ -86,7 +86,7 @@ The `Version:` header in `social-dispatch.php` is the source of truth;
 - **MINOR**: new backwards-compatible features, hooks, routes or platforms.
 - **PATCH**: backwards-compatible fixes, including security fixes.
 - Pre-releases use `-rc.N`, `-beta.N`. CI builds are stamped
-  `X.Y.Z-dev.<run>+<sha>` and are never releases.
+  `X.Y.Z-dev.<run>.g<sha>` and are never releases.
 
 Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
 

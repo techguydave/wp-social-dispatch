@@ -1,7 +1,7 @@
 # Files and folders left out of the release ZIP. Read by bin/build-zip.sh with
 # rsync --exclude-from, so each line is an rsync pattern relative to the repo root.
 # The ZIP holds only what runs on a site: PHP, built assets, languages, vendor
-# (production only), the readme, the changelog and the licence.
+# (production only) with its composer.json, the readme, the changelog and the licence.
 
 # Version control, CI and editor settings
 /.git
@@ -47,7 +47,6 @@
 /infection.json5
 /package.json
 /package-lock.json
-/composer.json
 /composer.lock
 /CLAUDE.md
 /README.md

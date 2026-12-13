@@ -30,7 +30,7 @@ together with their SHA-256.
 | Unit tests, coverage and mutation testing | PHPUnit unit suite with PCOV coverage; `bin/check-coverage.php` (at least 90% line coverage for `src/Permissions` and `src/Workflow`); Infection (MSI at least 85%, covered-code MSI at least 90%) | Permission and state-machine rules are tested, and the tests fail when the code is changed |
 | Integration and security | PHPUnit integration and security suites in wp-env, for PHP 8.3, 8.4 and 8.5 against WordPress 7.1, 7.2 and trunk. Trunk is allowed to fail | Behaviour inside real WordPress, including access-control tests |
 | End-to-end | Playwright against wp-env | The admin UI works for administrators and is refused to others |
-| Package | Builds the ZIP stamped `X.Y.Z-dev.<run>+<sha>`, runs gitleaks on its contents, runs Plugin Check on it, and uploads it | Nothing from the development tree or no secret ships; WordPress.org plugin checks pass |
+| Package | Builds the ZIP stamped `X.Y.Z-dev.<run>.g<sha>`, runs gitleaks on its contents, runs Plugin Check on it, and uploads it | Nothing from the development tree or no secret ships; WordPress.org plugin checks pass |
 | Dependency audit and licences | `composer audit` (plugin and Psalm tool), `npm audit --audit-level=high`, `bin/check-licenses.php` | No known-vulnerable dependency; shipped dependencies are GPL-compatible |
 | Secret scan | gitleaks on the pull request's commits, then on the full history, with `.gitleaks.toml` (adds rules for `SD_ENCRYPTION_KEY`, Bluesky app passwords and Discord webhook URLs) | No credential is committed |
 | Workflow security | actionlint (with shellcheck), zizmor in its strictest (`pedantic`) persona | Workflow mistakes and insecure workflow patterns |

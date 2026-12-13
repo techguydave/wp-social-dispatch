@@ -265,7 +265,7 @@ jobs:
         run: |
           npm ci
           npm run build
-      - name: Build the ZIP (stamped X.Y.Z-dev.<run>+<sha>)
+      - name: Build the ZIP (stamped X.Y.Z-dev.<run>.g<sha>)
         id: zip
         env:
           RUN_NUMBER: ${{ github.run_number }}
@@ -280,11 +280,15 @@ jobs:
         run: .github/scripts/install-tool.sh gitleaks
       - name: Secret scan of the packaged files
         run: gitleaks dir --no-banner --redact --config .gitleaks.toml dist/check
+      # plugin_updater_detected flags the `Update URI: false` header, which the
+      # WordPress.org directory forbids. This plugin is not hosted there, and the
+      # header stops WordPress.org from offering a same-slug plugin as an update.
       - name: Plugin Check
         uses: WordPress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1.1.9
         with:
           build-dir: dist/check/social-dispatch
           slug: social-dispatch
+          ignore-codes: plugin_updater_detected
       - name: Upload ZIP
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

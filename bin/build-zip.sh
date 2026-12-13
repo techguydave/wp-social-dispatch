@@ -10,7 +10,7 @@
 # Usage:
 #   bin/build-zip.sh                 # release build: version from the plugin header
 #   bin/build-zip.sh --dev <run> <sha>
-#                                    # CI build: stamps X.Y.Z-dev.<run>+<sha> so a
+#                                    # CI build: stamps X.Y.Z-dev.<run>.g<sha> so a
 #                                    # test artefact can never pass for a release
 #
 # Run `npm run build` first; the script refuses to package without built assets.
@@ -31,7 +31,10 @@ if [[ "${1:-}" == "--dev" ]]; then
 	sha="${3:?missing commit sha}"
 	[[ "${run}" =~ ^[0-9]+$ ]] || { echo "build-zip: run number must be digits" >&2; exit 1; }
 	[[ "${sha}" =~ ^[0-9a-f]{7,40}$ ]] || { echo "build-zip: sha must be hex" >&2; exit 1; }
-	version="${version}-dev.${run}+${sha:0:7}"
+	# Not SemVer build metadata (+sha): WordPress allows only letters, digits,
+	# dots and hyphens in a Version header. The "g" keeps the identifier
+	# alphanumeric, so a hash made only of digits stays valid SemVer.
+	version="${version}-dev.${run}.g${sha:0:7}"
 fi
 
 for built in build/index.js build/index.asset.php; do
@@ -43,16 +46,18 @@ mkdir -p "${stage}"
 rsync -a --prune-empty-dirs --exclude-from="${root}/.distignore" "${root}/" "${stage}/"
 
 # Production dependencies only, exactly as locked; Composer's autoloader is
-# optimised because the plugin never adds classes at runtime.
+# optimised because the plugin never adds classes at runtime. composer.json
+# stays in the package so the vendor/ directory's origin is documented.
 cp "${root}/composer.json" "${root}/composer.lock" "${stage}/"
 composer install --working-dir="${stage}" --no-dev --no-interaction --no-progress \
 	--prefer-dist --optimize-autoloader --classmap-authoritative --quiet
-rm "${stage}/composer.json" "${stage}/composer.lock"
+rm "${stage}/composer.lock"
 
 if [[ "${version}" == *-dev.* ]]; then
 	# Stamp the staged copy only; the repository keeps its release version.
 	sed -i -E "s/^( \* Version:[[:space:]]+).*/\1${version}/" "${stage}/social-dispatch.php"
 	sed -i -E "s/^const SD_VERSION = '[^']+';/const SD_VERSION = '${version}';/" "${stage}/social-dispatch.php"
+	sed -i -E "s/^(Stable tag:[[:space:]]+).*/\1${version}/" "${stage}/readme.txt"
 fi
 
 # Anything matching these is development-only and must never ship.
