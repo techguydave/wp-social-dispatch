@@ -1,0 +1,483 @@
+# Architecture
+
+Status: design for review (Phase 1). Nothing here is built yet. Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
+
+**Baseline:** WordPress 7.2 is the current stable release. Proposed header: `Requires at least: 7.1`, `Requires PHP: 8.2`, `Update URI: false`. PHP 8.1 reached end of life on 31 December 2025, which is the reason to move off the brief's 8.1 (see [Decisions needed](#12-decisions-needed)).
+
+## 1. Components
+
+```
+Block editor sidebar / Composer / Social Queue / Settings   (React, @wordpress/scripts)
+                 │  authenticated REST: /wp-json/social-dispatch/v1/*
+                 ▼
+REST controllers ── nonce + capability check on every route
+                 ▼
+Services:  TargetService · Workflow (state machine) · Permissions · Notifier · AuditLog
+                 ▼
+Queue (Action Scheduler) ── jobs carry target ID + actor user ID, re-check permissions
+                 ▼
+Adapter registry ──► Adapter (Discord | Bluesky | Facebook | Instagram | Threads | Mock)
+                 ▼
+Http\Client (the only outbound path; SSRF guard) ──► platform APIs
+```
+
+PHP namespace `SocialDispatch\`, PSR-4 from `src/`. Sub-namespaces: `Accounts`, `Adapters`, `Audit`, `Crypto`, `Http`, `Permissions`, `Queue`, `Rest`, `Targets`, `Workflow`, `Admin`. Mutation testing covers `Permissions` and `Workflow`.
+
+## 2. Data model
+
+Four custom tables, created with `dbDelta` and versioned by the `sd_db_version` option. Each migration is a numbered class run in order.
+
+### `{prefix}sd_accounts`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigint, PK | |
+| `platform` | varchar(32) | Adapter slug |
+| `label` | varchar(190) | Admin-assigned; escaped on output |
+| `remote_id` | varchar(190) | Page ID, IG user ID, DID, webhook ID |
+| `remote_name` | varchar(190) | Handle or Page name for display |
+| `credentials` | longtext | Encrypted JSON (tokens, app password, webhook token). Never returned by any API |
+| `token_expires_at` | datetime, null | Drives health checks |
+| `status` | varchar(20) | `active`, `needs_reconnect`, `disconnected` |
+| `settings` | longtext | JSON: `require_different_approver` (default true), template override, Discord thread ID |
+| `health` | longtext | JSON: last check, last error (scrubbed), quota snapshot |
+| `created_by`, `created_at`, `updated_at` | | |
+
+Unique key on (`platform`, `remote_id`). Disconnecting sets `status = disconnected` and wipes `credentials`; the row stays so grants and targets keep their reference.
+
+### `{prefix}sd_targets`
+
+One row per item × account.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigint, PK | |
+| `item_id` | bigint | WordPress post ID (an `sd_social_post` or a shared post) |
+| `account_id` | bigint | |
+| `author_id` | bigint | User who created the target; `0` when orphaned |
+| `author_name` | varchar(190) | Snapshot, shown when the author is deleted |
+| `last_draft_editor_id` | bigint, null | Last user who edited under Create rights |
+| `state` | varchar(24) | See section 3 |
+| `override` | longtext, null | JSON: `text`, `media` (ordered attachment IDs), `alt` (per attachment), `link`. `null` fields inherit the item's base content |
+| `scheduled_at` | datetime (UTC), null | `null` inherits the item's schedule |
+| `authorized_by` | bigint, null | User whose approval or direct send authorised publication |
+| `authorized_via` | varchar(10), null | `approve` or `send` |
+| `authorized_hash` | char(64), null | SHA-256 of the resolved content at authorisation |
+| `remote_id`, `remote_url` | varchar | Set on `sent` |
+| `remote_state` | longtext, null | JSON: container IDs and poll progress during `sending` |
+| `attempts` | smallint | Send or delete attempts in the current run |
+| `last_error` | text, null | Scrubbed, user-safe message |
+| `rejection_comment` | text, null | |
+| `sent_at`, `deleted_at`, `created_at`, `updated_at` | datetime | |
+
+Unique key on (`item_id`, `account_id`). Indexes on `state`, `account_id`, `author_id`, `scheduled_at`.
+
+**Base content versus override.** The item's base text and media live on the WordPress post (`sd_social_post` content, or the rendered template for shared posts). A target's effective content is base merged with its override. Every edit made through a target, including an approver's, writes only to that target's `override`.
+
+### `{prefix}sd_grants`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigint, PK | |
+| `account_id` | bigint | |
+| `principal_type` | varchar(4) | `role` or `user` |
+| `principal` | varchar(190) | Role slug or user ID |
+| `action` | varchar(10) | `create`, `send`, `approve`, `manage`, `delete` |
+| `granted_by`, `created_at` | | |
+
+Unique key on (`account_id`, `principal_type`, `principal`, `action`). Grants for a disconnected account stay in the table and are ignored.
+
+### `{prefix}sd_audit_log`
+
+Append-only. `id`, `created_at`, `user_id`, `user_login` (snapshot), `event`, `account_id`, `target_id`, `item_id`, `result` (`ok`, `denied`, `error`), `context` (JSON, scrubbed), `ip_hash`. No update or delete code path exists except the retention pruner.
+
+### Other storage
+
+- **Post type `sd_social_post`:** `public => false`, `publicly_queryable => false`, `exclude_from_search => true`, `has_archive => false`, `rewrite => false`, `query_var => false`, `show_in_rest => false`, `show_in_nav_menus => false`, `can_export => false`. Excluded from core sitemaps by filter. Reachable only through the plugin's REST routes.
+- **Options:** settings, per-platform templates, enabled post types, app credentials (encrypted), `sd_db_version`.
+- **Transients:** OAuth `state` records, per-user rate-limit counters.
+- **User meta:** dismissed notices.
+
+## 3. Per-target state machine
+
+States: `draft`, `pending_approval`, `approved`, `scheduled`, `sending`, `sent`, `failed`, `syncing_edit`, `deleting`, `deleted`, `delete_failed`.
+
+`approved` means authorised but with no send job queued (the result of unscheduling). `scheduled` means authorised with a job queued; "send now" is `scheduled` with the time set to now.
+
+```
+draft ──submit──► pending_approval ──approve──► scheduled ──job──► sending ──► sent
+  │  ▲                 │  │                       │   ▲               │
+  │  └──reject─────────┘  └──withdraw──► draft    │   └─reschedule    └──► failed ──retry──► scheduled
+  └──send (Send grant)───────────────────────────►┘   unschedule ──► approved
+sent ──edit──► syncing_edit ──► sent          sent ──delete──► deleting ──► deleted | delete_failed
+```
+
+| # | From | To | Trigger | Grant needed | Guards | Side effects |
+|---|---|---|---|---|---|---|
+| T1 | (none) | `draft` | Add account to item | Create | Can edit the item; account active | Audit `created` |
+| T2 | `draft` | `pending_approval` | Submit | Create | Can edit the item; content validates | Notify approvers; audit |
+| T3 | `draft` | `scheduled` | Send now or schedule | Send | Can edit the item; content validates | Record authorisation (`send`); queue job; audit |
+| T4 | `pending_approval` | `scheduled` | Approve | Approve | Different-approver rule; content validates | Record authorisation (`approve`); queue job; notify author; audit |
+| T5 | `pending_approval` | `draft` | Reject | Approve | Comment required | Store comment; notify author; audit |
+| T6 | `pending_approval`, `approved`, `scheduled`, `failed` | `draft` | Withdraw | Create | Can edit the item | Cancel job; clear authorisation; audit |
+| T7 | `scheduled` | `approved` | Unschedule | Manage or Send | | Cancel job; audit |
+| T8 | `approved`, `scheduled` | `scheduled` | Reschedule | Manage or Send | New time in the future, or now | Re-queue job; audit |
+| T9 | `scheduled` | `sending` | Job starts | (system) | Authoriser still holds Approve or Send; content hash matches; account active | Atomic claim of the row |
+| T9a | `scheduled` | `pending_approval` | Job starts, authoriser lost the right | (system) | | Clear authorisation; notify approvers; audit `authorization_revoked` |
+| T10 | `sending` | `sent` | Publish (or final poll) succeeds | (system) | | Store remote ID and URL; notify author; audit with platform response |
+| T11 | `sending` | `scheduled` | Retryable error | (system) | Attempts below the limit | Re-queue with backoff |
+| T12 | `sending` | `failed` | Permanent error or attempts exhausted | (system) | | Store error; notify author; audit |
+| T13 | `failed` | `scheduled` | Retry | Manage or Send | Authorisation hash still matches | Reset attempts; queue job; audit |
+| T14 | `sent` | `syncing_edit` | Save edit | Manage | Platform supports edit; content validates | Queue edit job; audit |
+| T15 | `syncing_edit` | `sent` | Edit job ends | (system) | | On failure the override reverts to the last synced content and `last_error` is set; audit either way |
+| T16 | `sent`, `delete_failed` | `deleting` | Delete | Delete | Platform supports delete | Queue delete job; audit |
+| T17 | `deleting` | `deleted` | Delete succeeds, or platform says already gone | (system) | | Keep the row; audit |
+| T18 | `deleting` | `delete_failed` | Delete fails | (system) | | Store reason; audit |
+| T19 | `sent` | `deleting` then `scheduled` | Delete and repost | Delete and (Send or Approve) | Explicit confirmation | After `deleted`, a new authorisation is recorded for the actor and a send job is queued; if the delete fails the flow stops at `delete_failed` |
+
+Rules that hold for every transition:
+
+- Transitions happen only in `Workflow::apply()`, which takes the target, the transition and the actor, checks the table above, and writes state and audit entry in one database transaction. No other code writes `state`.
+- A target on a disconnected account is read-only: every transition is refused.
+- Trashing or deleting the WordPress item performs no transition. Target rows are kept. The trash screen warns when any target is `sent` and links to the Social Queue filtered to that item.
+- Editing a target's content in `approved`, `scheduled` or `failed` is not possible in place. The author withdraws it to `draft` first (T6), which clears the authorisation. This keeps "what was approved" equal to "what is sent"; T9 also verifies the hash as a second line of defence.
+
+## 4. Permissions
+
+### 4.1 Model
+
+- Five per-account actions: `create`, `send`, `approve`, `manage`, `delete`.
+- One global capability, `sd_manage_settings`, added to the Administrator role on activation.
+- Grants go to roles and to users. A user's effective grants on an account are the union of their user grants and the grants of every role they hold.
+- Setting "administrators get all grants" (default on): users with `sd_manage_settings` are treated as holding all five actions on every active account. Turning it off leaves them only `sd_manage_settings`.
+- Checks read `current_user_can( 'sd_send', $account_id )`. `map_meta_cap` resolves the five meta capabilities, plus target-level ones such as `current_user_can( 'sd_approve_target', $target_id )`, to `exist` or `do_not_allow` using `Permissions\Resolver`. `user_has_cap` is not used to add capabilities, so nothing can be granted by editing role data.
+- Results are cached per request and flushed on any grant change.
+
+### 4.2 Implication rules
+
+| Rule from the brief | Verdict |
+|---|---|
+| Send includes Create | **Confirmed.** Implemented as an implication when resolving effective grants. |
+| Approve: view and edit pending targets, not create | **Confirmed.** |
+| Manage: view sent, scheduled and failed; retry only what was approved or sent before | **Confirmed, made precise.** A `failed` target always had an authorisation, so the real test is that its authorisation is still valid: T13 requires the stored content hash to match. |
+| Delete: view sent targets | **Confirmed.** Also covers `deleting`, `delete_failed` and `deleted`, so the user can see the outcome. |
+| Delete and repost needs Delete and (Send or Approve) | **Confirmed.** |
+| Grants never carry over between accounts | **Confirmed.** Every check takes an account ID; there is no platform-level grant. |
+| Require a different approver, on by default | **Challenged.** See below. |
+| Only `sd_manage_settings` can change grants; no self-escalation | **Confirmed, extended.** A user with `sd_manage_settings` may change their own grants (the brief's Example 10 needs this), but nobody may grant or revoke `sd_manage_settings` through the plugin. |
+| Partial visibility shows label and state only | **Confirmed.** |
+
+**Additions the brief did not state**
+
+1. **Create is tied to the item.** Create-based actions (view, edit, submit, withdraw, send) also require WordPress's own `edit_post` on the item. Otherwise a Contributor with Create on an account could read every other author's drafts for that account. Approve, Manage and Delete do not require `edit_post`.
+2. **Send holders may also reschedule, unschedule and retry.** They could achieve the same by withdrawing and sending again, so denying it adds friction without adding safety.
+3. **No in-place edits after authorisation** (section 3).
+4. **The revocation rule in Example 13 applies to Send as well as Approve.** If the user whose direct send authorised a scheduled target has lost Send by run time, the target goes to `pending_approval`.
+
+**Challenge: "require a different approver"**
+
+The brief says whoever created or last edited a target cannot approve it. It also says approvers edit pending targets and then approve them (Examples 2 and 4, and end-to-end test 1). Read literally, Sara's own edit makes her the last editor and blocks her approval.
+
+Proposed rule: a user cannot approve a target if they are its author, or the last person to edit it **under Create rights** (`last_draft_editor_id`). An edit made to a pending target by someone who is not acting under Create on that item is a review edit: it is audited, the author is told the content changed, and it does not block approval.
+
+Under this rule Omar (Create and Approve on Instagram) cannot approve targets he authored or edited as an author, which is Example 8. Sara and Raj can fix and approve, which is Examples 2 and 4. The cost is that a review edit is seen by one person only before it goes out. The strict alternative is listed in [Decisions needed](#12-decisions-needed).
+
+### 4.3 Truth table
+
+Legend for grants: `C` create, `S` send, `A` approve, `M` manage, `D` delete. `Y` allowed, `·` denied.
+
+Preconditions that apply on top of the table:
+
+- The account is `active`. On a disconnected account only `view_content` remains.
+- Columns allowed **through `C`** also need `edit_post` on the item.
+- `approve` also needs the different-approver rule to pass when the account has it on.
+- `edit_content` in `sent` needs a platform that supports editing; `retry` needs a valid authorisation hash.
+- A grant on one account contributes nothing on any other account.
+
+The table is generated from the rule list that will live in `Permissions\TruthTable::rules()`. The PHPUnit data provider reads the same list, so the document and the tests cannot drift.
+
+Columns:
+
+- **1** `view_content` in `draft`
+- **2** `view_content` in `pending_approval`
+- **3** `view_content` in `approved`
+- **4** `view_content` in `scheduled`
+- **5** `view_content` in `sending`
+- **6** `view_content` in `failed`
+- **7** `view_content` in `sent`
+- **8** `view_content` in `syncing_edit`
+- **9** `view_content` in `deleting`
+- **10** `view_content` in `delete_failed`
+- **11** `view_content` in `deleted`
+- **12** `edit_content` in `draft`
+- **13** `edit_content` in `pending_approval`
+- **14** `edit_content` in `sent`
+- **15** `submit` in `draft`
+- **16** `withdraw` in `pending_approval`
+- **17** `withdraw` in `approved`
+- **18** `withdraw` in `scheduled`
+- **19** `withdraw` in `failed`
+- **20** `send` in `draft`
+- **21** `approve` in `pending_approval`
+- **22** `reject` in `pending_approval`
+- **23** `reschedule` in `approved`
+- **24** `reschedule` in `scheduled`
+- **25** `unschedule` in `scheduled`
+- **26** `retry` in `failed`
+- **27** `delete` in `sent`
+- **28** `delete` in `delete_failed`
+- **29** `delete_and_repost` in `sent`
+
+| Grants | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `none` | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · |
+| `C` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | · | · | · | · | · | · | · | · | · | · |
+| `S` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | Y | · | · | Y | Y | Y | Y | · | · | · |
+| `A` | · | Y | · | · | · | · | · | · | · | · | · | · | Y | · | · | · | · | · | · | · | Y | Y | · | · | · | · | · | · | · |
+| `M` | · | · | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | · | Y | · | · | · | · | · | · | · | · | Y | Y | Y | Y | · | · | · |
+| `D` | · | · | · | · | · | · | Y | Y | Y | Y | Y | · | · | · | · | · | · | · | · | · | · | · | · | · | · | · | Y | Y | · |
+| `CS` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | Y | · | · | Y | Y | Y | Y | · | · | · |
+| `CA` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | · | Y | Y | · | · | · | · | · | · | · |
+| `CM` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | · | · | Y | Y | Y | Y | · | · | · |
+| `CD` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | · | · | · | · | · | · | · | Y | Y | · |
+| `SA` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | · | · |
+| `SM` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | · | Y | Y | Y | Y | · | · | · |
+| `SD` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | Y | · | · | Y | Y | Y | Y | Y | Y | Y |
+| `AM` | · | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | · | · | · | · | · | · | Y | Y | Y | Y | Y | Y | · | · | · |
+| `AD` | · | Y | · | · | · | · | Y | Y | Y | Y | Y | · | Y | · | · | · | · | · | · | · | Y | Y | · | · | · | · | Y | Y | Y |
+| `MD` | · | · | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | · | Y | · | · | · | · | · | · | · | · | Y | Y | Y | Y | Y | Y | · |
+| `CSA` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | · | · |
+| `CSM` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | · | Y | Y | Y | Y | · | · | · |
+| `CSD` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | Y | · | · | Y | Y | Y | Y | Y | Y | Y |
+| `CAM` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | Y | · | · | · |
+| `CAD` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | · | Y | Y | · | · | · | · | Y | Y | Y |
+| `CMD` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | · | · | Y | Y | Y | Y | Y | Y | · |
+| `SAM` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | · | · |
+| `SAD` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
+| `SMD` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | · | Y | Y | Y | Y | Y | Y | Y |
+| `AMD` | · | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | · | · | · | · | · | · | Y | Y | Y | Y | Y | Y | Y | Y | Y |
+| `CSAM` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | · | · |
+| `CSAD` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
+| `CSMD` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | · | Y | Y | Y | Y | Y | Y | Y |
+| `CAMD` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | · | Y | Y | Y | Y | Y | Y | Y | Y | Y |
+| `SAMD` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
+| `CSAMD` | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y | Y |
+
+
+### 4.4 Visibility
+
+- **Accounts:** a user sees an account only if they hold at least one effective grant on it.
+- **Items:** a user sees an item in plugin screens if they can `edit_post` it or can view the content of at least one of its targets.
+- **Targets on a visible item:** for each target the user may not `view_content`, the API returns only `account_label`, `platform` and `state`. No text, media, schedule, author, error text or remote URL, and no actions.
+- **Uniform denial:** every route that takes an item, target, account or grant ID returns the same `403` body whether the ID does not exist or the user lacks rights. Users with no grants at all see no menus and get `403` from every route.
+
+### 4.5 How the required examples map
+
+| Example | Decided by |
+|---|---|
+| 1 Bob | Row `C`; account visibility |
+| 2 Sara | Row `A` on Instagram; row `AMD` on Threads |
+| 3 Jane | Row `CS` gives T3 on FB-A; row `C` gives T2 on Bluesky. "Publish item" applies the best transition per target |
+| 4 Raj | Row `A`; no `edit_post` needed |
+| 5 Lee | Row `M` |
+| 6 Kim | Row `D` |
+| 7 Maya | Union of role and user grants, then row `CS` on Discord |
+| 8 Omar | Different-approver guard on T4 |
+| 9 Pat, Sara | Column `delete_and_repost`: rows `MD` and `AMD` |
+| 10 Admin, setting off | `sd_manage_settings` only; row `none` until granted |
+| 11 No grants | Section 4.4, uniform denial |
+| 12 Revoked while pending | Row `none` for Bob; the target stays `pending_approval` |
+| 13 Revoked before send | T9a |
+| 14 Mixed visibility | Section 4.4 |
+| 15 Bulk approve | Each target is checked alone; the response lists `done` and `skipped` with reasons |
+| 16 Self-escalation | Grant routes require `sd_manage_settings`; denial is audited |
+| 17 Removed account, deleted user | Disconnected accounts are read-only with grants kept; `deleted_user` hook sets `author_id = 0` and an admin can reassign |
+
+## 5. Jobs and queue
+
+Action Scheduler is bundled through Composer. All hooks use the group `social-dispatch`.
+
+| Hook | Arguments | Purpose |
+|---|---|---|
+| `sd_job_send` | target ID, actor ID | T9 to T12 |
+| `sd_job_poll` | target ID, attempt | Follow-up for Instagram and Threads containers and Bluesky video |
+| `sd_job_edit` | target ID, actor ID | T15 |
+| `sd_job_delete` | target ID, actor ID, repost flag | T17, T18, T19 |
+| `sd_job_refresh_token` | account ID | Token refresh |
+| `sd_job_health` | (recurring, daily) | Token expiry warnings, revoked-access detection, quota snapshots |
+| `sd_job_prune_audit` | (recurring, daily) | Audit retention |
+
+**Every job, before doing anything:**
+
+1. Loads the target and confirms it is in the state the job expects. Otherwise it exits quietly; this makes duplicate and stale jobs harmless.
+2. Claims the row with a conditional `UPDATE ... WHERE id = %d AND state = %s`. Zero rows changed means another worker has it.
+3. Re-checks permission for the recorded actor. Send jobs check the **authoriser** (`authorized_by` still holds Approve or Send, per `authorized_via`). Edit and delete jobs check the actor still holds Manage or Delete. A failed check never publishes: send returns the target to `pending_approval` (T9a); edit and delete return it to `sent` with an audit entry.
+4. Confirms the account is `active`.
+
+**Scheduling.** Times are entered and shown in the site timezone and stored in UTC.
+
+**Retry and backoff.** Adapters classify failures as `retryable` (network error, 5xx, 429), `auth` (token rejected) or `permanent` (validation, 4xx). Retryable failures re-queue with delays of 1, 5, 15, 60 and 180 minutes plus up to 20% jitter, then fail. A 429 uses the platform's own wait (`Retry-After`, `retry_after`, `estimated_time_to_regain_access`) when it is longer. `auth` failures mark the account `needs_reconnect`, fail the target and notify administrators.
+
+**Rate limits.** Before publishing, the queue consults a per-account budget kept in the account's `health` data (Instagram and Threads publish quotas, the Threads delete quota, Bluesky points, Discord bucket headers). When the budget is spent, the job is re-queued for the reset time instead of calling the API.
+
+**Asynchronous publishing.** The send job creates the container, stores its ID in `remote_state`, and queues `sd_job_poll` for 30 seconds later. Polls repeat once a minute for up to 5 attempts, as Meta recommends, then publish or fail. No web request ever waits on a container.
+
+**Idempotency.** If a send job dies after the platform accepted the post, the retry must not double-post. Threads returns the existing post for an already published container. For the others the adapter records "request sent" in `remote_state` before the call, and a retry that finds this marker without a result fails the target with "may have been published, check the platform" instead of posting again.
+
+## 6. Adapter interface
+
+```php
+namespace SocialDispatch\Adapters;
+
+interface Adapter {
+    public function slug(): string;
+    public function capabilities(): Capabilities;          // this platform's row of the matrix
+    public function auth(): AuthStrategy;                  // how accounts connect
+    public function validate( Content $content, Account $account ): ValidationResult;
+    public function publish( Content $content, Account $account ): PublishResult;   // done | pending | error
+    public function poll_status( Target $target, Account $account ): PublishResult;
+    public function edit( Target $target, Content $content, Account $account ): EditResult;
+    public function delete( Target $target, Account $account ): DeleteResult;
+    public function check_health( Account $account ): HealthResult;
+}
+
+interface AuthStrategy {
+    public function type(): string;                        // oauth2 | credentials | webhook
+    public function begin( ConnectRequest $request ): ConnectStep;        // redirect URL or form fields
+    public function complete( ConnectRequest $request ): ConnectedAccounts;
+    public function refresh( Account $account ): RefreshResult;
+}
+```
+
+- `connect/authorize` and `refresh` from the brief live on `AuthStrategy`. This is what lets Bluesky add an OAuth strategy later beside the app-password one without touching the adapter's publishing code.
+- Adapters register through the `sd_register_adapters` filter, which receives and returns a map of slug to class name. Core never names a platform.
+- Adapters receive an `Http\Client` bound to their own host allowlist. They cannot call `wp_remote_*` directly; a Semgrep rule enforces this.
+- `Capabilities` is a value object (limits, `can_edit`, `can_delete`, `async`, `counts_graphemes`, `needs_public_media`, media rules). The editor's counters, previews and validation read it through REST, so a new adapter needs no JavaScript changes for basic support.
+- `MockAdapter` implements everything in memory or to a log, can be told to fail, delay or go async, and is registered only when `SD_ENABLE_MOCK_ADAPTER` is defined. Tests and dry runs use it.
+- Future adapters fit the same shape. Strava, for example, would report `can_delete` as true and implement `publish` and `delete` as "append to activity description" and "restore original".
+
+## 7. Credentials and encryption
+
+- Key: the constant `SD_ENCRYPTION_KEY` in `wp-config.php`, a base64-encoded 32-byte value. If it is missing or malformed, connecting accounts and saving app secrets is refused, and the settings screen shows the exact line to add with a freshly generated key.
+- Cipher: libsodium XChaCha20-Poly1305 (`sodium_crypto_aead_xchacha20poly1305_ietf_*`), random 24-byte nonce per value. The additional authenticated data binds each ciphertext to its location (`account:{id}:credentials` or `option:{name}`), so a ciphertext copied to another row fails to decrypt.
+- Stored format: `sd1:{key id}:{base64 nonce + ciphertext}`. The key id is the first 8 hex characters of the key's hash.
+- Rotation: define the new key as `SD_ENCRYPTION_KEY` and the old one as `SD_ENCRYPTION_KEY_PREVIOUS`. Reads try the key matching the stored key id. A WP-CLI command and a settings button re-encrypt everything; the screen then says the previous key can be removed.
+- Secrets are wrapped in a `Secret` value object whose string cast and `jsonSerialize` return `[redacted]`. A scrubber removes known token shapes and all stored secret values from anything bound for the audit log, `last_error`, notices or the debug log.
+
+## 8. Outbound HTTP
+
+`Http\Client` is the only code allowed to make requests.
+
+- Uses `wp_safe_remote_request` with `reject_unsafe_urls`, HTTPS only, a 15-second timeout (60 for uploads), and `redirection => 0`. Redirects are followed by the client itself, at most 3, re-validating every hop.
+- **Allowlist mode** (all adapters): the host must be in the adapter's list.
+  - Discord: `discord.com`
+  - Facebook and Instagram: `graph.facebook.com`, `rupload.facebook.com`
+  - Threads: `graph.threads.com`
+  - Bluesky: `bsky.social`, `plc.directory`, `video.bsky.app`, plus the account's resolved PDS host
+- **Public-fetch mode** (Bluesky link cards for external URLs, and user-supplied PDS hosts): any host, but it is resolved first; every returned address must be public (not private, loopback, link-local, CGNAT, multicast, reserved, or IPv4-mapped forms of those, which covers cloud metadata addresses). The connection is then pinned to the validated address so a second DNS answer cannot differ (DNS rebinding). Response size is capped at 2 MB and only `text/html` and image types are accepted.
+- Discord webhook URLs are parsed and must match the accepted hosts and path shape before they are stored.
+- Media handed to Instagram and Threads is fetched by Meta from the site's public URLs; that is not an outbound request from the plugin. The plugin checks that the site URL is public HTTPS and warns when it is not.
+
+## 9. REST and admin surface
+
+Namespace `social-dispatch/v1`. Cookie authentication with the REST nonce. Every route has a specific `permission_callback`; none is public.
+
+| Route group | Who |
+|---|---|
+| `/accounts` (list) | Any grant holder, filtered to visible accounts; never includes credentials |
+| `/accounts` (connect, reconnect, disconnect, settings), `/oauth/*` | `sd_manage_settings` |
+| `/grants`, `/users/{id}/grants` | `sd_manage_settings` |
+| `/items/{id}`, `/items/{id}/targets` | Per section 4.4 |
+| `/targets/{id}` and `/targets/{id}/{transition}` | The matching target-level capability |
+| `/targets/bulk` | Checked per target |
+| `/queue` | Any grant holder; rows filtered by section 4.4 |
+| `/audit` | `sd_manage_settings` |
+| `/settings`, `/tools/rotate-key` | `sd_manage_settings` |
+
+Admin forms that are not REST (`admin-post.php` handlers such as the OAuth callback and the grants form fallback) verify a nonce and a capability first.
+
+**OAuth callback.** `state` is 32 random bytes, stored hashed in a transient keyed to the user ID with a 10-minute life, and deleted on first use. The callback also requires the logged-in user to match and hold `sd_manage_settings`. The redirect URI is a fixed `admin-post.php?action=sd_oauth_callback&platform=…` URL, HTTPS only, compared exactly. PKCE (S256) is used where the platform supports it; the verifier is stored with the state record. An authorization code is exchanged once; a replay finds no state record and is refused.
+
+**Rate limits per user:** connect attempts, grant changes and bulk actions each have a sliding-window counter. Exceeding it returns `429` and writes an audit entry.
+
+## 10. Threat model
+
+### Assets
+
+| ID | Asset |
+|---|---|
+| A1 | Platform credentials: Page and user tokens, Threads tokens, Bluesky app passwords and sessions, Discord webhook tokens, Meta and Threads app secrets |
+| A2 | The encryption key |
+| A3 | The ability to publish, edit or delete on a connected account (brand and reputation) |
+| A4 | Unpublished content: drafts and pending targets |
+| A5 | The permission grants |
+| A6 | The audit log's integrity |
+| A7 | The WordPress site itself and its internal network |
+
+### Trust boundaries
+
+1. Browser to WordPress (REST, admin forms, the OAuth callback).
+2. WordPress to platform APIs (outbound requests, inbound responses).
+3. Platform to WordPress media URLs (Meta fetching public files).
+4. WordPress to its database and filesystem (backups, other plugins, hosting staff).
+5. Action Scheduler runs to plugin code (jobs run later, with no user present).
+
+### Attackers
+
+| ID | Attacker |
+|---|---|
+| X1 | Anonymous internet user |
+| X2 | Logged-in user with no grants (subscriber, contributor) |
+| X3 | Logged-in user with some grants who wants more, or wants another account |
+| X4 | A third-party site that lures a logged-in user (CSRF, clickjacking, crafted links) |
+| X5 | Someone who can read the database or a backup but not `wp-config.php` |
+| X6 | Whoever controls content the plugin fetches or receives: a linked web page, a platform error message, a DNS server |
+| X7 | A compromised or malicious dependency or CI action |
+
+Out of scope: an attacker who is already a WordPress administrator, can write files, or can read `wp-config.php`. They own the site and the key.
+
+### Threats and mitigations
+
+| # | Threat | Attacker | Asset | Mitigation |
+|---|---|---|---|---|
+| 1 | Call REST routes without rights | X1, X2 | A3, A4 | Every route has a real `permission_callback`; no public routes; the post type is not in the public REST API |
+| 2 | Guess item, target, account or grant IDs | X2, X3 | A4 | Checks are per object; denial is identical for "missing" and "forbidden" |
+| 3 | Use a grant on one account against another | X3 | A3 | Every capability check carries the account ID, derived server-side from the target, never from the request |
+| 4 | Grant yourself permissions | X3 | A5 | Grant routes need `sd_manage_settings`; that capability cannot be assigned through the plugin; attempts are audited |
+| 5 | Approve your own content | X3 | A3 | Different-approver guard on T4, enforced in `Workflow`, not the UI |
+| 6 | Change content after it was approved | X3 | A3 | No in-place edits after authorisation; content hash re-checked at send (T9) |
+| 7 | Keep acting after rights are revoked, through a queued job | X3 | A3 | Jobs re-check the actor or authoriser at run time and fail safe |
+| 8 | Race two requests to send or approve twice | X3 | A3 | Conditional state update claims the row; the loser exits |
+| 9 | CSRF on any state change | X4 | A3, A5 | REST nonce on every route; nonce plus capability on every admin form; no state change on `GET` |
+| 10 | Forge or replay the OAuth callback to attach the attacker's account, or steal a code | X4 | A1, A3 | Single-use `state` bound to the user; exact HTTPS redirect URI; PKCE where supported; callback requires `sd_manage_settings` |
+| 11 | Stored XSS through post text, overrides, labels, rejection comments, template tokens or platform error text | X3, X6 | A7 | Sanitise on input, escape for context on output; React renders text nodes only and never uses `dangerouslySetInnerHTML` for these fields; platform messages are treated as untrusted text |
+| 12 | SQL injection through queue and audit filters | X2, X3 | A7 | `$wpdb->prepare()` for every variable; sort and filter columns chosen from fixed lists |
+| 13 | SSRF through link-card URLs, webhook URLs or PDS hosts | X3, X6 | A7 | Section 8: allowlists, public-address validation, pinned resolution, re-validated redirects, size and type caps |
+| 14 | Read tokens from the database or a backup | X5 | A1 | Encrypted at rest with a key held outside the database; ciphertexts bound to their row |
+| 15 | Tokens leaking into logs, REST responses, HTML, JavaScript globals or error messages | X2, X3 | A1 | `Secret` wrapper; scrubber on all log and error paths; accounts are serialised through an explicit field list; a test scans database, log, REST output and admin HTML after a full send cycle |
+| 16 | Malicious file passed off as media | X3 | A7 | Media comes only from the Media Library by attachment ID; MIME type is detected from content (`wp_check_filetype_and_ext`, `finfo`) and size is checked server-side against the platform's limits |
+| 17 | Ping `@everyone` or inject mentions on Discord | X3 | A3 | `allowed_mentions` is always sent with nothing allowed |
+| 18 | Flood connect, grant or bulk routes | X2, X3 | A3, A7 | Per-user rate limits; bulk actions capped in size |
+| 19 | Tamper with or erase the audit trail | X3 | A6 | No update or delete path; only retention pruning, itself audited |
+| 20 | Read other authors' drafts | X3 | A4 | Create-based access requires `edit_post` on the item; partial visibility returns label and state only |
+| 21 | Front-end exposure of social posts | X1 | A4 | Post type is non-public with no rewrite, query var, feed, search, sitemap or core REST exposure |
+| 22 | Platform returns a hostile or huge response | X6 | A7 | Response size caps; JSON decoded to arrays, never unserialised; fields validated before storage |
+| 23 | Deleting a WordPress post silently wipes live social posts, or hides them | X3 (or accident) | A3 | Trash never deletes remotely; targets are kept and a warning links to them |
+| 24 | Data left behind, or lost, at uninstall | (operator error) | A1, A4 | Uninstall removes tables and options only when the setting is on; credentials are wiped on disconnect regardless |
+| 25 | Compromised dependency or workflow | X7 | A1, A7 | Minimal dependencies; lockfile-exact builds; pinned action SHAs; least-privilege workflow permissions; audit, licence and secret scans; SBOM and provenance on releases |
+| 26 | Telemetry or unexpected outbound calls | (privacy) | A4 | None exist; the HTTP wrapper is the only outbound path and it allows platform hosts only |
+
+## 11. Notifications and health
+
+- **Notifier:** email plus a per-user admin notice. Approvers of an account are told when a target becomes pending there. Authors are told on approval, rejection (with the comment), failure, and when an approver changed their content. Message bodies never include tokens or raw platform payloads.
+- **Health job (daily):** refreshes Threads tokens older than 24 hours and Bluesky sessions; checks Meta tokens with a cheap read; warns by notice and email 14, 7 and 1 days before a known expiry and immediately when access is revoked; refreshes quota snapshots, including the Threads "deletes left today" figure shown beside every Threads delete button.
+- **Reconnect** runs the connect flow again for the same account and replaces credentials in place, keeping the account ID, grants and targets.
+
+## 12. Decisions needed
+
+1. **Different-approver rule.** Recommended: block only the author and the last editor under Create rights, so approvers can fix and approve (section 4.2). Strict alternative: any edit blocks, so a target Sara edits needs a second approver, and Examples 2 and 4 change to "edit, then someone else approves".
+2. **Minimum PHP.** Recommended: 8.2, tested on 8.2 to 8.5. PHP 8.2's own security support ends on 31 December 2026, so 8.3 is the stricter choice if your hosts already run it.
+3. **Minimum WordPress.** Recommended: 7.1 (current stable is 7.2), with trunk tested but non-blocking.
+4. **Mutation score gate.** Proposed: at least 85% MSI and 90% covered-code MSI on `Permissions` and `Workflow`.
+5. **Instagram reconnect burden.** Instagram delete needs a user token that lasts about 60 days. Accept a reconnect reminder every two months, or have Phase 5 test a non-expiring system-user token first.
+6. **Send holders may reschedule, unschedule and retry** (section 4.2, addition 2). Confirm, or keep these Manage-only.

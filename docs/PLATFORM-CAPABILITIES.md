@@ -1,0 +1,200 @@
+# Platform capabilities
+
+Researched on 2026-12-13 from each platform's official documentation. Every adapter's `capabilities()` method returns its row of the matrix below, and validation uses the limits in this file.
+
+**How to read the "Source" marks**
+
+- **[P]** read first-hand from the primary doc page linked in that section.
+- **[U]** not found in the primary pages read; the value comes from common knowledge or third-party guides and must be confirmed with a live call when the adapter is built.
+
+## Summary matrix
+
+| | Facebook Pages | Instagram | Threads | Bluesky | Discord |
+|---|---|---|---|---|---|
+| Auth | OAuth 2 (Facebook Login for Business) | Same Meta app and login as Facebook | OAuth 2 (Threads use case, separate app credentials) | App password session (OAuth later) | Webhook URL (the URL is the secret) |
+| PKCE | Yes, via the OIDC code flow | Same as Facebook | Not documented; `state` only | Mandatory for OAuth; n/a for app passwords | n/a |
+| Token lifetime | Page token: no expiry. User token: about 60 days | User token: about 60 days | 1 hour, exchanged for 60 days, refreshable | Access: minutes. Refresh: longer, rotating | None |
+| Auto-refresh | Not needed for Page token | No. Re-login about every 60 days | Yes, once the token is 24 hours old | Yes (`refreshSession`) | n/a |
+| Text limit | 63,206 characters [U] | 2,200 characters [U] | 500 characters; emoji count as UTF-8 bytes | 300 graphemes and 3,000 bytes | 2,000 characters |
+| Text-only post | Yes | **No** (media required) | Yes | Yes | Yes |
+| Images per post | Multiple [U] | 1, or 2–20 in a carousel | 1, or 2–20 in a carousel | 1–4 | Up to 10 files [U] |
+| Video | Yes | Yes (as Reels) | Yes | Yes (1 per post) | Yes, as a file |
+| Alt text | Yes [U] | Images only | Images and video, 1,000 characters | Images and video | 1,024 characters per file |
+| Media delivery | Public URL or upload | **Public URL** (or resumable upload for video) | **Public URL** | Upload bytes | Upload bytes |
+| Edit after publish | **Text only**, own-app posts | **No** | **No** | **No** | **Yes** (text, embeds, files) |
+| Delete | Yes | Yes (Facebook Login only) | Yes, 100 per 24 h | Yes | Yes |
+| Async publish | No (video: yes) | Yes (containers) | Yes (containers) | Video only | No |
+
+## Differences from the project brief
+
+1. **Instagram delete needs one more permission and a different token.** `instagram_manage_contents` is required, and the call takes a Facebook **User** access token, not a Page token. User tokens last about 60 days and have no silent refresh, so Instagram accounts need a reconnect roughly every two months or delete stops working. The brief's choice of Facebook Login is confirmed: Meta's page says "This api only supports Instagram API with Facebook login only."
+2. **Edit sync works on two platforms only.** Discord edits fully. Facebook edits the post text, and only for posts this app created. Instagram, Threads and Bluesky cannot edit; the UI will say so and offer "delete and repost".
+3. **Threads hosts have changed.** The docs now use `threads.com` and `graph.threads.com`, not `threads.net`. The SSRF allowlist uses the new hosts.
+4. **PKCE is not available on Threads.** Its authorization docs list no PKCE parameters and call `state` optional. The plugin always sends and verifies `state`. Facebook Login documents PKCE only in its OIDC code flow; the adapter will use it and Phase 5 must confirm the token endpoint enforces the verifier.
+5. **A Meta app in Development mode publishes content only role users can see.** The app must be switched to Live for the public to see posts. No App Review is needed for your own Pages and accounts (Standard Access).
+6. **Bluesky media limits have grown.** Images are now 2 MB each (was 1 MB) and video 300 MB (was 100 MB).
+7. **Threads counts emoji by UTF-8 bytes**, not graphemes. The live counter for Threads uses that rule.
+8. **Instagram's own docs disagree with themselves** on the daily post quota (100 in one place, 50 in two others). The adapter reads the real figure from `content_publishing_limit` at runtime.
+
+---
+
+## Facebook Pages
+
+**Docs:** [Pages API posts](https://developers.facebook.com/documentation/pages-api/posts) · [Pages API overview](https://developers.facebook.com/documentation/pages-api/overview) · [Getting started](https://developers.facebook.com/documentation/pages-api/getting-started) · [Long-lived tokens](https://developers.facebook.com/documentation/facebook-login/guides/access-tokens/get-long-lived) · [Manual login flow](https://developers.facebook.com/documentation/facebook-login/guides/advanced/manual-flow) · [OIDC flow with PKCE](https://developers.facebook.com/documentation/facebook-login/guides/advanced/oidc-token) · [Facebook Login for Business](https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business) · [App modes](https://developers.facebook.com/documentation/development/build-and-test/app-modes) · [Rate limiting](https://developers.facebook.com/docs/graph-api/overview/rate-limiting/) · [Page feed reference](https://developers.facebook.com/docs/graph-api/reference/page/feed/) · [Page photos reference](https://developers.facebook.com/docs/graph-api/reference/page/photos/)
+
+| Item | Detail | Source |
+|---|---|---|
+| API version | Graph API v27.0 is the latest. The version is one constant in the adapter. | P |
+| Auth | Authorization-code flow at `https://www.facebook.com/v27.0/dialog/oauth`, token exchange at `https://graph.facebook.com/v27.0/oauth/access_token`. `state` is supported and returned unchanged. The redirect URI at token exchange must equal the one used to start the flow. | P |
+| PKCE | `code_challenge` and `code_challenge_method=S256` are documented for the OIDC code flow. | P |
+| Tokens | A short-lived user token is exchanged (`grant_type=fb_exchange_token`) for a long-lived one lasting about 60 days. `GET /{user-id}/accounts` with that token returns a Page token per Page. "Long-lived Page access token do not have an expiration date and only expire or are invalidated under certain conditions." | P |
+| Refresh | None needed for Page tokens. They are invalidated if the user changes password, loses their Page role, or removes the app, so health checks must detect that. | P |
+| Permissions | `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`. Add `publish_video` for video. Add `business_management` if the Page sits in a business portfolio. | P (business_management: U) |
+| Page tasks | The connecting user must be able to perform `CREATE_CONTENT`, `MANAGE` and `MODERATE` on the Page. | P |
+| Post types | Text, link (`message` + `link` on `/{page-id}/feed`), photo (`/{page-id}/photos`), multi-photo (photos uploaded with `published=false`, then attached to a feed post), video (Video API). | P; multi-photo: U |
+| Text limit | 63,206 characters. | U |
+| Photos | `.jpeg, .bmp, .png, .gif, .tiff`; "Files can not exceed 10MB"; PNG under 1 MB recommended. Given as a public `url` or uploaded. | P |
+| Video | Through the Video API with resumable upload. Size and duration limits were not on the pages read. | U |
+| Link previews | Customising a link's image requires the Page to own the link. The plugin does not customise previews. | P |
+| Scheduling | Native scheduling exists but is **not used**. The plugin schedules with Action Scheduler so that permissions are re-checked at send time. | P |
+| Edit | `POST /{page-post-id}` with `message`. "An app can only update a Page post if the post was made using that app." Media cannot be changed. | P; media: U |
+| Delete | `DELETE /{page-post-id}`. | P |
+| Permalink | `https://www.facebook.com/{page-post-id}`. | P |
+| Rate limits | App level: 200 calls per hour × number of users. Page calls are also limited per Page (error code 32). Usage is reported in the `X-App-Usage` and `X-Business-Use-Case-Usage` headers, with `estimated_time_to_regain_access`. | P |
+| App Review | Not needed when only people with a role on the app use it with Pages they manage (Standard Access). Advanced Access, App Review and Business Verification are needed only to serve other people's Pages. | P |
+
+**Gotchas**
+
+- "Any data generated while an app is in Development mode, such as test posts, can only be seen by role users." Switch the app to Live before real use. Posts made in Development mode become public at the switch, so delete test posts first.
+- Only personal profiles are excluded; the API posts to Pages only.
+- Disconnecting and reconnecting produces a new Page token; old post IDs stay valid because they belong to the same app.
+
+## Instagram (Instagram API with Facebook Login)
+
+**Docs:** [Content publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing) · [IG Media reference](https://developers.facebook.com/documentation/instagram-platform/reference/instagram-media) · [IG User media reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) · [Publishing limit](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/content_publishing_limit) · [IG Container](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-container) · [Platform overview](https://developers.facebook.com/documentation/instagram-platform/overview)
+
+| Item | Detail | Source |
+|---|---|---|
+| Account type | Business or Creator account linked to a Facebook Page. Found through the Page (`instagram_business_account` field). | P; field name: U |
+| Auth | The same Meta app and login as Facebook Pages. Host `graph.facebook.com`. | P |
+| Permissions | `instagram_basic`, `instagram_content_publish`, `instagram_manage_contents` (for delete), `pages_read_engagement`, `pages_show_list`. Add `business_management` if the Page is in a business portfolio. | P (business_management: U) |
+| Tokens | Delete requires a **Facebook User access token**, about 60 days, no silent refresh. The plugin stores the long-lived user token for Instagram accounts and tracks its expiry. | P |
+| Post types | Single image, video (published as `REELS`), carousel, Stories. **No text-only posts.** v1 supports image, Reel and carousel. | P |
+| Caption | 2,200 characters, 30 hashtags, 20 @-mentions. | U |
+| Images | JPEG only ("Extended JPEG formats such as MPO and JPS are not supported"). 8 MB maximum. Aspect ratio 4:5 to 1.91:1. Width 320 to 1440 px. | P |
+| Reels video | MOV or MP4, H.264 or HEVC, AAC audio, 23–60 FPS. 3 seconds to 15 minutes. 300 MB maximum. 9:16 recommended. | P |
+| Carousel | Up to 20 images, videos or a mix. All images are cropped to the first image's aspect ratio. Counts as one post. | P |
+| Alt text | `alt_text` on image containers only (added 24 March 2025). "Reels and stories are not supported." | P |
+| Media delivery | "We cURL media used in publishing attempts, so the media must be hosted on a publicly accessible server at the time of the attempt." Video may instead use resumable upload to `rupload.facebook.com`. | P |
+| Publish flow | 1. `POST /{ig-id}/media` creates a container. 2. Poll `GET /{container-id}?fields=status_code` (`IN_PROGRESS`, `FINISHED`, `ERROR`, `EXPIRED`, `PUBLISHED`). 3. `POST /{ig-id}/media_publish`. Meta recommends polling "once per minute, for no more than 5 minutes". | P |
+| Container limits | Containers expire after 24 hours. 400 containers per account per rolling 24 hours. | P |
+| Publish quota | 100 posts per 24 hours in the guide; 50 in the carousel section and in the reference example. Read `GET /{ig-id}/content_publishing_limit` for the real value. | P (conflicting) |
+| Edit | Only `comment_enabled` can be updated. Captions and media cannot be edited. | P |
+| Delete | `DELETE /{ig-media-id}` on `graph.facebook.com`. Posts, Reels, Stories and whole carousels. "Individually deleting media within a carousel is not supported." | P |
+| App Review | "If your app only serves your Instagram professional account or an account you manage, Standard Access" is enough. | P |
+
+**Gotchas**
+
+- Meta's delete section shows `POST` in its request syntax but `DELETE` in its heading and cURL example. The adapter uses `DELETE`; Phase 5 confirms with a live call.
+- Local development: Meta cannot fetch media from `localhost`. Use a tunnel, or the mock adapter. See the README (Phase 5).
+- Media URLs must stay reachable until the container reaches `FINISHED`. Protected uploads directories and hotlink protection break publishing.
+- PNG, WebP and GIF uploads must be rejected at validation time, or converted to JPEG by an explicit user action. The plugin rejects.
+
+## Threads
+
+**Docs:** [Overview and rate limits](https://developers.facebook.com/documentation/threads/overview) · [Posts](https://developers.facebook.com/documentation/threads/posts) · [Delete posts](https://developers.facebook.com/documentation/threads/posts/delete-posts) · [Authorization](https://developers.facebook.com/documentation/threads/get-started/get-access-tokens-and-permissions) · [Long-lived tokens](https://developers.facebook.com/documentation/threads/get-started/long-lived-tokens) · [Publishing reference](https://developers.facebook.com/documentation/threads/reference/publishing) · [Troubleshooting](https://developers.facebook.com/documentation/threads/troubleshooting)
+
+| Item | Detail | Source |
+|---|---|---|
+| App | The Threads use case in the Meta App Dashboard, with its own Threads app ID and Threads app secret. | P |
+| Auth | Authorize at `https://threads.com/oauth/authorize`; exchange the code at `POST https://graph.threads.com/oauth/access_token`. The redirect URI "must match exactly, or the request is rejected". `state` is optional on Meta's side; the plugin always uses it. No PKCE parameters are documented. | P |
+| Scopes | `threads_basic`, `threads_content_publish`, `threads_delete`. | P |
+| Tokens | Short-lived: one hour. Long-lived (`grant_type=th_exchange_token`): 60 days. | P |
+| Refresh | `GET https://graph.threads.com/refresh_access_token?grant_type=th_refresh_token`, allowed once the token is "at least 24 hours old but have not expired". A refreshed token lasts 60 days from the refresh. A token not refreshed for 60 days is dead and needs a reconnect. | P |
+| API host | `https://graph.threads.com/v1.0`. | P |
+| Post types | `TEXT`, `IMAGE`, `VIDEO`, `CAROUSEL`. | P |
+| Text | "Text posts are limited to 500 characters." "Emojis are counted as the number of UTF-8 bytes." | P |
+| Links | At most 5 unique links per post, or container creation fails with `THREADS_API__LINK_LIMIT_EXCEEDED`. `link_attachment` works on text-only posts; otherwise the first URL in a text-only post becomes the preview. | P |
+| Images | JPEG and PNG. 8 MB maximum. Aspect ratio up to 10:1. Minimum width 320 px. | P |
+| Video | MOV or MP4, H.264 or HEVC, AAC, 23–60 FPS. Up to 300 seconds. 1 GB maximum. | P |
+| Carousel | 2 to 20 images, videos or a mix. Counts as one post. | P |
+| Alt text | `alt_text`, up to 1,000 characters, for images and video. | P |
+| Media delivery | Public URLs (`image_url`, `video_url`) fetched by Meta. | P |
+| Publish flow | 1. `POST /{user-id}/threads` creates a container. 2. "Wait about 30 seconds", or poll `GET /{container-id}?fields=status,error_message` once per minute for up to 5 minutes. 3. `POST /{user-id}/threads_publish`. Text posts can skip step 3 with `auto_publish_text=true`. Re-publishing a `PUBLISHED` container returns the existing post ID, so a retried publish is safe. | P |
+| Publish quota | 250 posts per rolling 24 hours. | P |
+| Edit | No edit endpoint appears anywhere in the docs read. Treated as unsupported. | P (absence) |
+| Delete | `DELETE /{threads-media-id}`. "The Delete endpoint has a rate limit of 100 deletes per day per account." | P |
+| Quota readout | `GET /{user-id}/threads_publishing_limit?fields=quota_usage,config,delete_quota_usage,delete_config`. The plugin shows "deletes left today" from `delete_config.quota_total − delete_quota_usage`. | P |
+| Rate limits | Calls per 24 hours = 4,800 × impressions (minimum 10 impressions). | P |
+| App Review | Follows the same Standard and Advanced Access rules as other Meta products; own-account use with app roles and Threads testers needs no review. | U |
+
+**Gotchas**
+
+- Containers expire after 24 hours if not published.
+- Deleting counts against the daily delete quota; "delete and repost" consumes one delete and one publish.
+- A link to another Threads post becomes a quote post, not a link preview.
+
+## Bluesky (AT Protocol)
+
+**Docs:** [Posts guide](https://docs.bsky.app/docs/advanced-guides/posts) · [Rate limits](https://docs.bsky.app/docs/advanced-guides/rate-limits) · [Get started (sessions)](https://docs.bsky.app/docs/get-started) · [Video tutorial](https://docs.bsky.app/docs/tutorials/video) · [OAuth client guide](https://docs.bsky.app/docs/advanced-guides/oauth-client) · Lexicons: [`app.bsky.feed.post`](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/feed/post.json), [`embed.images`](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/embed/images.json), [`embed.video`](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/embed/video.json), [`embed.external`](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/embed/external.json)
+
+All rows are **[P]**, read from the `bluesky-social/bsky-docs` and `bluesky-social/atproto` repositories.
+
+| Item | Detail |
+|---|---|
+| Auth (v1) | `com.atproto.server.createSession` with handle and app password. Returns `accessJwt` ("expires after a few minutes") and `refreshJwt`. |
+| Refresh | `com.atproto.server.refreshSession` with the refresh token. Both tokens are stored encrypted. |
+| Login rate limit | `createSession`: 30 per 5 minutes and 300 per day per account. The adapter never logs in per post; it refreshes, and logs in again only when refresh fails. |
+| Hosts | Entryway `bsky.social`, the account's PDS (resolved from its DID document), `plc.directory` for DID lookup, and `video.bsky.app` for video. Self-hosted PDS hosts are accepted only if they resolve to public addresses. |
+| Text | `maxGraphemes: 300` and `maxLength: 3000` bytes. Both are checked. |
+| Rich text | Links, mentions and hashtags are facets with **UTF-8 byte offsets**. The adapter generates link and hashtag facets. |
+| Languages | Up to 3 `langs` per post, taken from the site locale. |
+| Images | Up to 4 per post. Each `image/*` blob up to 2,000,000 bytes. `alt` is required by the schema (may be empty). `aspectRatio` is optional and should be sent. |
+| Video | One `video/mp4` per post, up to 300,000,000 bytes. Up to 20 caption files. Uploaded through `video.bsky.app` and polled with `getJobStatus`. The account's email must be verified, and there are daily video limits. |
+| Link card | `app.bsky.embed.external` with `uri`, `title`, `description` and an optional `thumb` blob up to 1,000,000 bytes. The client builds the card; Bluesky does not fetch it. A post has one embed, so a link card cannot be combined with images or video. |
+| Edit | Not supported for posts. The UI offers "delete and repost". |
+| Delete | `com.atproto.repo.deleteRecord`. |
+| Rate limits | 5,000 points per hour and 35,000 per day per account (create 3, update 2, delete 1). 3,000 requests per 5 minutes per IP. Standard `RateLimit-*` headers; 429 when exceeded. PDS blob cap 50 MB (video goes through the video service instead). |
+| OAuth (later) | Needs a client-metadata JSON served at a public HTTPS URL (that URL is the `client_id`), PAR, PKCE with S256, and DPoP with ES256 keys per session. A confidential client signs with `private_key_jwt`. |
+
+**Gotchas**
+
+- For the site's own posts the link card is built from WordPress data (title, excerpt, featured image) with no HTTP fetch. Only external URLs are fetched, through the SSRF-safe wrapper.
+- Images over 2 MB must be resized or rejected; the plugin offers the largest registered WordPress size that fits.
+- OAuth cannot work on a site without a public HTTPS URL, which is one reason app passwords come first.
+
+## Discord (channel webhooks)
+
+**Docs:** [Webhook resource](https://docs.discord.com/developers/resources/webhook) · [Message resource (embed limits)](https://docs.discord.com/developers/resources/message) · [Rate limits](https://docs.discord.com/developers/topics/rate-limits) · [Uploading files](https://docs.discord.com/developers/reference#uploading-files)
+
+All rows are **[P]**, read from the `discord/discord-api-docs` repository, unless marked.
+
+| Item | Detail |
+|---|---|
+| Auth | The webhook URL `https://discord.com/api/webhooks/{id}/{token}`. The token is a credential and is stored encrypted. |
+| Accepted hosts | `discord.com`, `discordapp.com`, `ptb.discord.com`, `canary.discord.com` on HTTPS, path `/api/webhooks/{numeric id}/{token}`. Requests are always sent to `discord.com`. [U: host list is from long-standing practice, not a doc statement] |
+| Publish | `POST /webhooks/{id}/{token}?wait=true` returns the message object including its ID. Without `wait`, the call returns 204 and "a message that is not saved does not return an error". |
+| Content | "the message contents (up to 2000 characters)". At least one of content, embeds, files or poll is required. |
+| Embeds | Up to 10. Title 256, description 4,096, field value 1,024, footer 2,048 characters; all embeds together at most 6,000 characters. |
+| Files | Default limit 20 MiB per file. Alt text is the attachment `description`, up to 1,024 characters. |
+| Mentions | `allowed_mentions` is always sent with an empty `parse` list so post text cannot ping `@everyone`. |
+| Forum channels | Need `thread_id` or `thread_name`. v1 stores an optional thread ID per account. |
+| Edit | `PATCH /webhooks/{id}/{token}/messages/{message-id}`. Content, embeds and files can change. The `attachments` array must list every file to keep. |
+| Delete | `DELETE /webhooks/{id}/{token}/messages/{message-id}` returns 204. |
+| Rate limits | Per webhook, reported in `X-RateLimit-*` headers. A 429 carries `retry_after` seconds. No fixed numbers are documented; the adapter follows the headers. |
+
+**Gotchas**
+
+- If someone deletes the webhook in Discord, every call returns 404. The account is marked "needs reconnect".
+- A webhook can only edit and delete its own messages, which is all the plugin needs.
+- Discord auto-embeds the first URLs in the content; the plugin does not build link cards for Discord.
+
+---
+
+## Items to confirm with live calls in Phase 5
+
+1. Facebook: message length limit; multi-photo count limit; video limits; that the token endpoint enforces the PKCE verifier.
+2. Instagram: caption, hashtag and mention limits; the real publish quota; that `DELETE` (not `POST`) is the working method; whether publishing accepts the Page token or needs the user token.
+3. Instagram: whether a Business Integration System User token (non-expiring, offered by Facebook Login for Business) is accepted for delete. If it is, the 60-day reconnect goes away.
+4. Threads: that role users and Threads testers can publish without App Review; behaviour of the emoji byte-count rule at the 500 limit.
+5. Discord: files per message.
