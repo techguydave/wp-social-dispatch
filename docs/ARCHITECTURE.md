@@ -2,7 +2,7 @@
 
 Status: design for review (Phase 1). Nothing here is built yet. Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
 
-**Baseline:** WordPress 7.2 is the current stable release. Proposed header: `Requires at least: 7.1`, `Requires PHP: 8.2`, `Update URI: false`. PHP 8.1 reached end of life on 31 December 2025, which is the reason to move off the brief's 8.1 (see [Decisions needed](#12-decisions-needed)).
+**Baseline:** WordPress 7.2 is the current stable release. Plugin header: `Requires at least: 7.1`, `Requires PHP: 8.3`, `Update URI: false`. CI tests PHP 8.3 to 8.5 against WordPress 7.1, 7.2 and trunk (see [Decisions made](#12-decisions-made)).
 
 ## 1. Components
 
@@ -163,7 +163,7 @@ Rules that hold for every transition:
 | Delete: view sent targets | **Confirmed.** Also covers `deleting`, `delete_failed` and `deleted`, so the user can see the outcome. |
 | Delete and repost needs Delete and (Send or Approve) | **Confirmed.** |
 | Grants never carry over between accounts | **Confirmed.** Every check takes an account ID; there is no platform-level grant. |
-| Require a different approver, on by default | **Challenged.** See below. |
+| Require a different approver, on by default | **Refined** (decided 2026-12-13). See below. |
 | Only `sd_manage_settings` can change grants; no self-escalation | **Confirmed, extended.** A user with `sd_manage_settings` may change their own grants (the brief's Example 10 needs this), but nobody may grant or revoke `sd_manage_settings` through the plugin. |
 | Partial visibility shows label and state only | **Confirmed.** |
 
@@ -174,13 +174,13 @@ Rules that hold for every transition:
 3. **No in-place edits after authorisation** (section 3).
 4. **The revocation rule in Example 13 applies to Send as well as Approve.** If the user whose direct send authorised a scheduled target has lost Send by run time, the target goes to `pending_approval`.
 
-**Challenge: "require a different approver"**
+**Rule: "require a different approver"**
 
-The brief says whoever created or last edited a target cannot approve it. It also says approvers edit pending targets and then approve them (Examples 2 and 4, and end-to-end test 1). Read literally, Sara's own edit makes her the last editor and blocks her approval.
+The brief says whoever created or last edited a target cannot approve it, but it also has approvers editing pending targets and then approving them (Examples 2 and 4, and end-to-end test 1). Read literally, an approver's own review edit would block their approval.
 
-Proposed rule: a user cannot approve a target if they are its author, or the last person to edit it **under Create rights** (`last_draft_editor_id`). An edit made to a pending target by someone who is not acting under Create on that item is a review edit: it is audited, the author is told the content changed, and it does not block approval.
+Decided rule: holding Approve is enough to edit a pending target and then approve it. When the account's setting is on, a user cannot approve a target if they are its author, or the last person to edit it **under Create rights** (`last_draft_editor_id`). An edit made to a pending target under Approve is a review edit: it is audited and the author is told the content changed, but it does not block approval.
 
-Under this rule Omar (Create and Approve on Instagram) cannot approve targets he authored or edited as an author, which is Example 8. Sara and Raj can fix and approve, which is Examples 2 and 4. The cost is that a review edit is seen by one person only before it goes out. The strict alternative is listed in [Decisions needed](#12-decisions-needed).
+So Omar (Create and Approve on Instagram) cannot approve targets he authored or edited as an author while the setting is on, which is Example 8. Sara and Raj can fix and approve, which is Examples 2 and 4.
 
 ### 4.3 Truth table
 
@@ -473,11 +473,13 @@ Out of scope: an attacker who is already a WordPress administrator, can write fi
 - **Health job (daily):** refreshes Threads tokens older than 24 hours and Bluesky sessions; checks Meta tokens with a cheap read; warns by notice and email 14, 7 and 1 days before a known expiry and immediately when access is revoked; refreshes quota snapshots, including the Threads "deletes left today" figure shown beside every Threads delete button.
 - **Reconnect** runs the connect flow again for the same account and replaces credentials in place, keeping the account ID, grants and targets.
 
-## 12. Decisions needed
+## 12. Decisions made
 
-1. **Different-approver rule.** Recommended: block only the author and the last editor under Create rights, so approvers can fix and approve (section 4.2). Strict alternative: any edit blocks, so a target Sara edits needs a second approver, and Examples 2 and 4 change to "edit, then someone else approves".
-2. **Minimum PHP.** Recommended: 8.2, tested on 8.2 to 8.5. PHP 8.2's own security support ends on 31 December 2026, so 8.3 is the stricter choice if your hosts already run it.
-3. **Minimum WordPress.** Recommended: 7.1 (current stable is 7.2), with trunk tested but non-blocking.
-4. **Mutation score gate.** Proposed: at least 85% MSI and 90% covered-code MSI on `Permissions` and `Workflow`.
-5. **Instagram reconnect burden.** Instagram delete needs a user token that lasts about 60 days. Accept a reconnect reminder every two months, or have Phase 5 test a non-expiring system-user token first.
-6. **Send holders may reschedule, unschedule and retry** (section 4.2, addition 2). Confirm, or keep these Manage-only.
+Decided on 2026-12-13 after the Phase 1 review.
+
+1. **Different-approver rule:** approvers may edit a pending target and then approve it. The setting blocks only the author and the last editor under Create rights (section 4.2).
+2. **Minimum PHP:** 8.3. CI tests 8.3, 8.4 and 8.5.
+3. **Minimum WordPress:** 7.1. CI tests 7.1 and 7.2 as blocking, trunk as non-blocking.
+4. **Mutation score gate:** at least 85% MSI and 90% covered-code MSI on `Permissions` and `Workflow`.
+5. **Instagram tokens:** Phase 5 first tests whether a non-expiring Business Integration System User token is accepted for publish and delete. Only if it is not does the plugin fall back to the 60-day user token with reconnect reminders.
+6. **Send holders may reschedule, unschedule and retry;** Create-based access requires `edit_post` on the item; approved content is not edited in place (section 4.2 additions 1 to 3).

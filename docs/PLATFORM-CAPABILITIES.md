@@ -195,6 +195,6 @@ All rows are **[P]**, read from the `discord/discord-api-docs` repository, unles
 
 1. Facebook: message length limit; multi-photo count limit; video limits; that the token endpoint enforces the PKCE verifier.
 2. Instagram: caption, hashtag and mention limits; the real publish quota; that `DELETE` (not `POST`) is the working method; whether publishing accepts the Page token or needs the user token.
-3. Instagram: whether a Business Integration System User token (non-expiring, offered by Facebook Login for Business) is accepted for delete. If it is, the 60-day reconnect goes away.
+3. Instagram (decided to test first): whether a Business Integration System User token (non-expiring, offered by Facebook Login for Business) is accepted for publish and delete. If it is, the 60-day reconnect goes away; if not, the plugin uses the user token with reconnect reminders.
 4. Threads: that role users and Threads testers can publish without App Review; behaviour of the emoji byte-count rule at the 500 limit.
 5. Discord: files per message.
