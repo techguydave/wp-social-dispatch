@@ -1,0 +1,9 @@
+// Admin screen styles. Scoped under .sd-app so nothing leaks into wp-admin.
+.sd-app {
+	max-width: 48rem;
+
+	&__version {
+		color: #646970;
+		font-size: 12px;
+	}
+}

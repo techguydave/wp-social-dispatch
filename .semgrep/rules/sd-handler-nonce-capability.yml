@@ -1,0 +1,59 @@
+# Request handlers must verify a nonce and check a capability before using input.
+# Two rules so the message says which check is missing.
+rules:
+  - id: sd-handler-missing-nonce
+    message: >-
+      This function reads request input but never verifies a nonce
+      (check_admin_referer, check_ajax_referer or wp_verify_nonce). Every admin
+      form and AJAX handler must (ARCHITECTURE.md, security rules).
+    severity: ERROR
+    languages: [php]
+    metadata:
+      category: security
+      cwe: "CWE-352: Cross-Site Request Forgery (CSRF)"
+    patterns:
+      - pattern-either:
+          - pattern: $_POST
+          - pattern: $_GET
+          - pattern: $_REQUEST
+          - pattern: $_FILES
+      - pattern-inside: |
+          function $F(...) { ... }
+      - pattern-not-inside: |
+          function $F(...) { ... <... check_admin_referer(...) ...>; ... }
+      - pattern-not-inside: |
+          function $F(...) { ... if (<... check_admin_referer(...) ...>) { ... } ... }
+      - pattern-not-inside: |
+          function $F(...) { ... <... check_ajax_referer(...) ...>; ... }
+      - pattern-not-inside: |
+          function $F(...) { ... if (<... check_ajax_referer(...) ...>) { ... } ... }
+      - pattern-not-inside: |
+          function $F(...) { ... <... wp_verify_nonce(...) ...>; ... }
+      - pattern-not-inside: |
+          function $F(...) { ... if (<... wp_verify_nonce(...) ...>) { ... } ... }
+  - id: sd-handler-missing-capability
+    message: >-
+      This function reads request input but never checks a capability
+      (current_user_can or user_can). Every admin form and AJAX handler must
+      (ARCHITECTURE.md, security rules).
+    severity: ERROR
+    languages: [php]
+    metadata:
+      category: security
+      cwe: "CWE-862: Missing Authorization"
+    patterns:
+      - pattern-either:
+          - pattern: $_POST
+          - pattern: $_GET
+          - pattern: $_REQUEST
+          - pattern: $_FILES
+      - pattern-inside: |
+          function $F(...) { ... }
+      - pattern-not-inside: |
+          function $F(...) { ... <... current_user_can(...) ...>; ... }
+      - pattern-not-inside: |
+          function $F(...) { ... if (<... current_user_can(...) ...>) { ... } ... }
+      - pattern-not-inside: |
+          function $F(...) { ... <... user_can(...) ...>; ... }
+      - pattern-not-inside: |
+          function $F(...) { ... if (<... user_can(...) ...>) { ... } ... }

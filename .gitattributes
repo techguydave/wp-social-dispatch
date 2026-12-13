@@ -1,0 +1,24 @@
+# Normalise line endings so checks behave the same on every OS.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.zip binary
+*.woff2 binary
+
+# Lockfiles are machine-written; collapse them in diffs.
+composer.lock linguist-generated=true -diff
+package-lock.json linguist-generated=true -diff
+tools/*/composer.lock linguist-generated=true -diff
+
+# Keep development files out of `git archive` exports. Release ZIPs are built
+# by bin/build-zip.sh from .distignore, which is the authoritative list.
+/.github export-ignore
+/.semgrep export-ignore
+/tests export-ignore
+/tools export-ignore
+/docs export-ignore
+/bin export-ignore
+/assets/src export-ignore

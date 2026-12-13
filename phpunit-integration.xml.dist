@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<!--
+	Integration and security suites: run inside wp-env with a real WordPress.
+	Run with: npm run test:php (or npm run test:php:security)
+-->
+<phpunit
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+	bootstrap="tests/php/bootstrap-integration.php"
+	colors="true"
+	beStrictAboutOutputDuringTests="true"
+	failOnRisky="true"
+	failOnWarning="true"
+	cacheResultFile=".cache/phpunit-integration.result.cache"
+>
+	<testsuites>
+		<testsuite name="integration">
+			<directory>tests/php/Integration</directory>
+		</testsuite>
+		<testsuite name="security">
+			<directory>tests/php/Security</directory>
+		</testsuite>
+	</testsuites>
+	<coverage processUncoveredFiles="true">
+		<include>
+			<directory suffix=".php">src</directory>
+		</include>
+	</coverage>
+</phpunit>

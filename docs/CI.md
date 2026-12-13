@@ -1,0 +1,154 @@
+# CI/CD
+
+This page explains what each workflow checks, how to run the same checks
+locally, and which checks GitHub only runs on public repositories.
+
+All workflows follow the same rules:
+
+- every third-party action is pinned to a full commit SHA, with the version in a comment;
+- top-level `permissions: contents: read`, and any extra permission is added on the job that needs it, with a comment saying why;
+- `step-security/harden-runner` runs first in every job, in audit mode;
+- no `pull_request_target`, and checkouts use `persist-credentials: false`;
+- no secrets are used by any job that runs on pull requests, so fork pull requests never see one;
+- the release job uses no dependency caches.
+
+Dependabot (`.github/dependabot.yml`) proposes weekly updates for Composer
+(the plugin and `tools/psalm`), npm and GitHub Actions. Pinned tool downloads
+in `.github/scripts/install-tool.sh` (gitleaks, actionlint) are updated by hand,
+together with their SHA-256.
+
+## Workflows
+
+### `ci.yml`: every push to `main`, every pull request, nightly
+
+| Job | What it runs | What it protects |
+|---|---|---|
+| Lint and version check | `php -l`, `composer validate --strict`, PHPCS (WordPress, WordPress-Docs, PHPCompatibilityWP for PHP 8.3+), `bin/version.php check`, ESLint (with required JSDoc), Stylelint, `npm run build` | Coding and documentation standards; the version is valid SemVer and matches everywhere |
+| PHPStan | PHPStan at `level: max` with WordPress stubs | Type errors and wrong WordPress API use |
+| Psalm taint analysis | Psalm 7 taint analysis of the plugin, then of `tests/taint-canary` | User input reaching SQL, HTML, redirects, headers or outbound HTTP. The canary must still be detected, so a broken Psalm setup cannot pass silently |
+| Semgrep | `bin/semgrep-check.sh` (custom rules, each with fixtures that must and must not match), then the registry rule packs `p/php` and `p/javascript` | Project rules: `$wpdb->prepare()`, REST `permission_callback`, nonce and capability checks in handlers, escaped output, HTTP only through the wrapper, no `unserialize`, `eval` or shell calls, the `sd_` prefix |
+| Unit tests, coverage and mutation testing | PHPUnit unit suite with PCOV coverage; `bin/check-coverage.php` (at least 90% line coverage for `src/Permissions` and `src/Workflow`); Infection (MSI at least 85%, covered-code MSI at least 90%) | Permission and state-machine rules are tested, and the tests fail when the code is changed |
+| Integration and security | PHPUnit integration and security suites in wp-env, for PHP 8.3, 8.4 and 8.5 against WordPress 7.1, 7.2 and trunk. Trunk is allowed to fail | Behaviour inside real WordPress, including access-control tests |
+| End-to-end | Playwright against wp-env | The admin UI works for administrators and is refused to others |
+| Package | Builds the ZIP stamped `X.Y.Z-dev.<run>+<sha>`, runs gitleaks on its contents, runs Plugin Check on it, and uploads it | Nothing from the development tree or no secret ships; WordPress.org plugin checks pass |
+| Dependency audit and licences | `composer audit` (plugin and Psalm tool), `npm audit --audit-level=high`, `bin/check-licenses.php` | No known-vulnerable dependency; shipped dependencies are GPL-compatible |
+| Secret scan | gitleaks on the pull request's commits, then on the full history, with `.gitleaks.toml` (adds rules for `SD_ENCRYPTION_KEY`, Bluesky app passwords and Discord webhook URLs) | No credential is committed |
+| Workflow security | actionlint (with shellcheck), zizmor in its strictest (`pedantic`) persona | Workflow mistakes and insecure workflow patterns |
+
+### `codeql.yml`: pushes, pull requests, weekly
+
+CodeQL for JavaScript and for GitHub Actions workflows. CodeQL has no PHP
+support, so PHP security analysis comes from Psalm taint analysis and Semgrep.
+
+### `dependency-review.yml`: pull requests
+
+Blocks pull requests that add runtime dependencies with high-severity
+vulnerabilities or licences outside the allowlist.
+
+### `scorecard.yml`: weekly and on pushes to `main`
+
+OpenSSF Scorecard, with results published to code scanning.
+
+### `nightly.yml`: nightly
+
+An OWASP ZAP baseline (passive) scan of the plugin's admin page while logged in
+as an administrator. `tests/zap/auth-cookie.php` creates a session, and
+`tests/zap/keep-session.php` stops the spider from logging itself out. The scan
+reports without failing for now, and the report is kept as the `zap-baseline`
+artefact. Phase 7 (hardening) turns failures on once the rules are tuned.
+
+The full CI pipeline also runs nightly, from the schedule in `ci.yml`, to
+catch WordPress trunk changes and dependency drift.
+
+### `release.yml`: tags `vX.Y.Z` and `vX.Y.Z-pre`
+
+1. Checks that the tag equals the plugin version, that the version is greater
+   than every existing release tag, and that `CHANGELOG.md` has a section for it.
+2. Builds the ZIP from the tagged commit (`bin/build-zip.sh`), then runs gitleaks
+   on its contents.
+3. Writes a CycloneDX SBOM and SHA-256 checksums.
+4. Attests build provenance for the ZIP.
+5. Creates the GitHub Release with the changelog section as notes. Pre-release
+   tags (for example `v1.0.0-rc.1`) create a pre-release.
+
+## Checks that need a public repository
+
+The repository is private. GitHub only offers these features to public
+repositories, or to private ones with GitHub Advanced Security (or GitHub
+Enterprise Cloud for attestations). Each job checks
+`github.event.repository.visibility` and is skipped while the repository is
+private. All of them start working, unchanged, if the repository is made public.
+
+| Check | Why it is skipped on a private repository | What covers it meanwhile |
+|---|---|---|
+| CodeQL | The CodeQL licence covers private repositories only with Advanced Security | ESLint, Semgrep `p/javascript` and zizmor |
+| Dependency review | Needs Advanced Security on private repositories | `composer audit`, `npm audit`, licence check |
+| Scorecard | Results can only be published for public repositories | zizmor and actionlint cover the workflow checks Scorecard makes |
+| Artifact attestation | Needs a public repository or Enterprise Cloud | The release still publishes SHA-256 checksums and an SBOM |
+
+zizmor runs with `advanced-security: false`, so its findings are printed in the
+log and fail the job instead of being uploaded to code scanning.
+
+## Tool choices and limits
+
+- **No CodeQL for PHP.** CodeQL does not support PHP. Psalm taint analysis and
+  the Semgrep rules take its place.
+- **Psalm lives in `tools/psalm`.** Psalm 7 needs PHP 8.3.16 or later, and its
+  dependencies would otherwise constrain the plugin's. Its own `composer.json`
+  keeps them apart. CI runs it on PHP 8.4.
+- **PHPCompatibility 9.3.5** is the latest stable release and has no sniffs for
+  PHP 8.x features. PHPStan (with `phpVersion: 80300`) and the PHP 8.3 to 8.5
+  test matrix catch incompatibilities instead.
+- **The `sd_` prefix** is shorter than the three characters WPCS's
+  `PrefixAllGlobals` sniff requires. That sniff is turned off, and the Semgrep
+  rule `sd-prefix` checks the prefix instead.
+- **Casts and Semgrep.** Semgrep's PHP parser does not reliably keep casts, so
+  the `sd-unescaped-output` rule asks for `absint()` or `intval()` rather than
+  `(int)`. PHPCS's `EscapeOutput` sniff is the main escaping check.
+- **Backticks** (shell execution) are blocked by PHPCS
+  (`Generic.PHP.BacktickOperator`), because Semgrep does not model them.
+- **harden-runner** runs in audit mode. It sends job network telemetry to
+  StepSecurity, which is the only third-party service the pipeline reports to.
+  It reads no secrets. Once the allowed hosts per job are known, the mode can
+  change to `block`.
+
+## Running the checks locally
+
+```sh
+composer install && npm ci
+composer ci          # lint, PHPStan, Psalm taint and canary, unit tests, coverage, Infection, licences
+npm run lint && npm run build
+npm run env:test:start
+npm run test:php     # integration and security suites in wp-env
+npm run test:e2e     # Playwright
+bin/semgrep-check.sh # needs semgrep 1.189.0 (pip install semgrep==1.189.0)
+```
+
+Psalm needs PHP 8.3.16 or later. With an older PHP, run it in Docker:
+
+```sh
+docker run --rm -v "$PWD":/app -w /app php:8.4-cli \
+  php tools/psalm/vendor/bin/psalm --config=psalm.xml --taint-analysis --no-cache
+```
+
+## Repository settings to turn on
+
+These are settings in GitHub, not files in the repository.
+
+- **Secret scanning and push protection.** Settings → Advanced Security (or
+  Code security) → Secret Protection, then Push protection. On a private
+  repository this needs GitHub Secret Protection; gitleaks in CI covers it
+  otherwise.
+- **Private vulnerability reporting.** Settings → Advanced Security → Private
+  vulnerability reporting (used by `SECURITY.md`).
+- **Branch ruleset for `main`.** Settings → Rules → Rulesets → New branch
+  ruleset, target the default branch, and turn on:
+  - restrict deletions and block force pushes;
+  - require a pull request before merging, with one approval, dismiss stale
+    approvals, and require review from code owners;
+  - require status checks to pass, with the branch up to date: every job in
+    `ci.yml` except the trunk cells of the integration matrix;
+  - require signed commits;
+  - require linear history.
+
+  Rulesets on private repositories need GitHub Pro, Team or Enterprise.

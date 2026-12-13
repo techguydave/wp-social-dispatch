@@ -1,0 +1,28 @@
+# Dependencies (installed from the lock files)
+/vendor/
+/node_modules/
+/tools/*/vendor/
+
+# Build output
+/build/
+/.cache/
+/reports/
+/dist/
+
+# Local environment
+.wp-env*.override.json
+.env
+*.local
+
+# Test and tool output
+/artifacts/
+/test-results/
+/playwright-report/
+/tests/e2e/.auth/
+.phpunit.result.cache
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

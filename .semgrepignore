@@ -1,0 +1,13 @@
+# Paths the custom Semgrep rules skip. Replaces Semgrep's default list, which
+# would also skip tests/ (the PHP tests are scanned like plugin code).
+/vendor/
+/tools/*/vendor/
+/node_modules/
+/build/
+/dist/
+/.cache/
+/reports/
+/artifacts/
+# Deliberately vulnerable or rule-violating fixtures.
+/tests/taint-canary/
+/.semgrep/tests/

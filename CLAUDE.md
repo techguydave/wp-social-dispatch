@@ -1,0 +1,106 @@
+# Social Dispatch: working notes for Claude
+
+WordPress plugin (slug `social-dispatch`, prefix `sd_` / `SD_`, namespace
+`SocialDispatch\`) that shares content to Facebook Pages, Instagram, Threads,
+Bluesky and Discord through official APIs only. Requires WordPress 7.1+ and
+PHP 8.3+.
+
+Read before changing behaviour:
+
+- `docs/ARCHITECTURE.md`: data model, state machine, permissions and the truth table, threat model, decisions made.
+- `docs/PLATFORM-CAPABILITIES.md`: what each platform API allows. Never use scraping, unofficial or private APIs, or headless-browser posting.
+- `docs/CI.md`: what each CI job checks.
+
+## Commands
+
+| Task | Command |
+|---|---|
+| Install | `composer install && composer install --working-dir=tools/psalm && npm ci` |
+| All PHP checks | `composer ci` |
+| PHPCS / fix | `composer lint:php` / `composer lint:php:fix` |
+| PHPStan | `composer analyse:phpstan` |
+| Psalm taint + canary | `composer analyse:taint && composer analyse:taint:canary` (PHP 8.3.16+; see docs/CI.md for Docker) |
+| Unit tests | `composer test:unit` |
+| Coverage gate | `composer test:coverage && composer coverage:check` |
+| Mutation tests | `composer infection` |
+| Semgrep rules | `bin/semgrep-check.sh` |
+| JS/CSS lint, build | `npm run lint`, `npm run build` |
+| WordPress test env | `npm run env:test:start`, then `npm run test:php`, `npm run test:e2e` |
+| Version check / bump | `composer version:check`, `composer version:bump -- <major\|minor\|patch\|X.Y.Z[-pre]>` |
+| Release ZIP | `bin/build-zip.sh` |
+
+## Conventions
+
+- PSR-4 classes in `src/` (`SocialDispatch\…`). WPCS's file-name rules are
+  turned off for `src/` and `tests/` because PSR-4 needs `ClassName.php`.
+- Everything global starts with `sd_` (functions, options, transients, meta
+  keys, hooks, scheduled actions) or `SD_` (constants). WPCS's
+  `PrefixAllGlobals` sniff rejects prefixes shorter than three characters, so
+  it is off and `.semgrep/rules/sd-prefix.yml` enforces the prefix.
+- `$wpdb->prepare()` must wrap every query with a variable, inline in the call
+  (`$wpdb->get_var( $wpdb->prepare( … ) )`). The Semgrep rule rejects a
+  prepared query stored in a variable first, so every query can be checked
+  where it runs.
+- Every REST route has a real `permission_callback`. Every admin form and AJAX
+  handler checks a nonce and a capability. Sanitise input, escape output for its
+  context; for numbers in output use `absint()`/`intval()`, not casts.
+- All outbound HTTP goes through the HTTP wrapper in `src/Http/` (Phase 3).
+- No `unserialize`, `eval`, shell execution, telemetry, or calls to any host
+  other than the platforms' APIs.
+- Never log, return or render tokens or secrets.
+- Translation-ready: every user-facing string uses the `social-dispatch` text domain.
+
+## Commenting standard
+
+- Every PHP file starts with a file docblock saying what it is for, with
+  `@package` and `@since`.
+- Every class, method, function, property, constant and enum case has a
+  docblock with `@since`. Hooks have a docblock where they fire and an entry in
+  `docs/HOOKS.md`.
+- Inline comments explain why, not what.
+- No commented-out code. A TODO must name a tracked issue (`TODO(#12): …`).
+- Test names and docblocks say which rule they protect (for example
+  "Example 7" or "Rule: effective rights are the union of role and user grants").
+- JavaScript follows the same rules through ESLint's jsdoc plugin.
+
+## Tests
+
+- Unit tests (`tests/php/Unit`) need no WordPress. Integration
+  (`tests/php/Integration`) and security (`tests/php/Security`) suites run in
+  wp-env's test environment. E2E tests live in `tests/e2e/specs`.
+- `src/Permissions` and `src/Workflow` need at least 90% line coverage, and
+  Infection must score at least 85% MSI and 90% covered-code MSI. Raise the
+  floors when the code allows; never lower them to make a build pass.
+- Do not suppress a tool finding to get a green build: fix the cause. If a
+  suppression is unavoidable, explain why next to it and in the PR.
+
+## Versioning (SemVer 2.0.0)
+
+The `Version:` header in `social-dispatch.php` is the source of truth;
+`bin/version.php` keeps `SD_VERSION`, `readme.txt`, `package.json` and
+`CHANGELOG.md` in step, and CI fails if they disagree.
+
+- **MAJOR**: a breaking change to hooks (name, arguments, meaning), REST routes
+  or responses, stored data (tables, options, meta) without an automatic
+  migration, or raised minimum WordPress or PHP versions.
+- **MINOR**: new backwards-compatible features, hooks, routes or platforms.
+- **PATCH**: backwards-compatible fixes, including security fixes.
+- Pre-releases use `-rc.N`, `-beta.N`. CI builds are stamped
+  `X.Y.Z-dev.<run>+<sha>` and are never releases.
+
+Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
+
+## Decisions so far
+
+- WordPress 7.1+, PHP 8.3+, Graph API v27.0; Action Scheduler 4.2 is the only
+  runtime dependency.
+- Approvers may edit a target and then approve it; the "different approver"
+  setting only blocks approving a target you authored or edited under Create
+  rights (ARCHITECTURE.md §4.2).
+- Create-based access also requires `edit_post` on the WordPress item. No
+  in-place edits after authorisation. Send holders may reschedule, unschedule
+  and retry.
+- Psalm is isolated in `tools/psalm` because Psalm 7 needs PHP 8.3.16+.
+- Tool caches go in `.cache/`, reports in `reports/`; `build/` holds only the
+  built JavaScript and CSS that ship.
+- Instagram: test a system-user token in Phase 5 before accepting 60-day reconnects.

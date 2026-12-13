@@ -1,0 +1,13 @@
+{
+	"name": "techguydave/social-dispatch-tools-psalm",
+	"description": "Isolated install of Psalm for taint analysis. Kept apart from the plugin's dependencies so its requirements never affect them.",
+	"license": "GPL-2.0-or-later",
+	"require": {
+		"php-stubs/wordpress-stubs": "7.2.0",
+		"vimeo/psalm": "7.38.0"
+	},
+	"config": {
+		"allow-plugins": false,
+		"sort-packages": true
+	}
+}

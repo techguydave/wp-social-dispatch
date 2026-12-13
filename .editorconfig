@@ -1,0 +1,23 @@
+# Editor settings, matching the WordPress coding standards.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = tab
+
+[*.{yml,yaml}]
+indent_style = space
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[{composer.json,composer.lock,tools/*/composer.json,tools/*/composer.lock}]
+indent_style = space
+indent_size = 4
+
+[package*.json]
+indent_style = tab
