@@ -11,5 +11,6 @@
 		"WP_DEBUG_DISPLAY": false,
 		"SCRIPT_DEBUG": false
 	},
-	"port": 8889
+	"port": 8889,
+	"testsPort": 8890
 }

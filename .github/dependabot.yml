@@ -1,5 +1,7 @@
 # Weekly dependency updates. Composer and npm updates are grouped so one pull
 # request carries each week's patch and minor bumps; majors come separately.
+# A release must be 7 days old before it is proposed, so a compromised release
+# is usually caught and pulled before it reaches this repository.
 version: 2
 updates:
   - package-ecosystem: composer
@@ -7,6 +9,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       composer-minor-patch:
@@ -17,6 +21,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 2
 
   - package-ecosystem: npm
@@ -24,6 +30,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       npm-minor-patch:
@@ -34,6 +42,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       actions:

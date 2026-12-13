@@ -12,6 +12,8 @@
 /.distignore
 /.nvmrc
 /.semgrep
+/.semgrepignore
+/.phpcs.cache
 /.gitleaks.toml
 /.stylelintrc.json
 /.wp-env*.json

@@ -22,7 +22,7 @@
 
 	<arg name="extensions" value="php"/>
 	<arg name="parallel" value="8"/>
-	<arg name="cache" value=".cache/phpcs"/>
+	<arg name="cache" value=".phpcs.cache"/>
 	<arg value="sp"/>
 
 	<!-- Supported versions: PHP 8.3+ and WordPress 7.1+. -->
