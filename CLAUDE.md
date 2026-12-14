@@ -10,6 +10,7 @@ Read before changing behaviour:
 - `docs/ARCHITECTURE.md`: data model, state machine, permissions and the truth table, threat model, decisions made.
 - `docs/PLATFORM-CAPABILITIES.md`: what each platform API allows. Never use scraping, unofficial or private APIs, or headless-browser posting.
 - `docs/CI.md`: what each CI job checks.
+- `docs/SPEC-DIFFERENCES.md`: what could not be done or differs from the original brief, and why. Add to it when a decision departs from the brief.
 
 ## Commands
 
@@ -18,6 +19,7 @@ Read before changing behaviour:
 | Install | `composer install && composer install --working-dir=tools/psalm && composer install --working-dir=tools/infection && npm ci` |
 | All PHP checks | `composer ci` |
 | PHPCS / fix | `composer lint:php` / `composer lint:php:fix` |
+| Commenting standard | `composer lint:docblocks` |
 | PHPStan | `composer analyse:phpstan` |
 | Psalm taint + canary | `composer analyse:taint && composer analyse:taint:canary` (PHP 8.3.16+; see docs/CI.md for Docker) |
 | Unit tests | `composer test:unit` |
@@ -63,6 +65,7 @@ Read before changing behaviour:
 - Test names and docblocks say which rule they protect (for example
   "Example 7" or "Rule: effective rights are the union of role and user grants").
 - JavaScript follows the same rules through ESLint's jsdoc plugin.
+- `bin/check-docblocks.php` (part of `composer lint`) fails the build on a PHP declaration without a docblock or without `@since`.
 
 ## Tests
 
@@ -123,4 +126,5 @@ Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
 - Trashing or deleting a WordPress post never deletes anything on a platform (threat 23): targets are kept, nothing is sent from a trashed post, and the user gets a warning with a link.
 - Bluesky video is capped at 50 MB by the plugin (the file is read into memory); Bluesky's own limit is higher.
 - Phase 7 (screens): the Social Queue is a React screen drawn with WordPress's list-table markup, not a `WP_List_Table`, because section 4.4 is decided per target in PHP; `GET /queue` scans at most 2,000 targets and says so with `capped`. The permissions screen saves through `POST /grants/batch`; connect, reconnect, check and disconnect stay immediate. Platform icons live in `assets/icons/platforms.json` (Simple Icons, CC0, unaltered, one colour) and are read by PHP and JavaScript alike; never load one from another host.
+- Phase 8 (hardening): `Rest\Gate` answers 401 to every logged-out request under the REST namespace before WordPress validates arguments, and hides the routes from the public index; keep it when adding routes. The global settings are changed only through `Settings::update()` (`POST /settings`), which takes known keys of the right type and public post types only. `Crypto\Rotator` re-encrypts after a key change and never overwrites what it cannot read. Uninstall lives in `Uninstaller`, uses no other class and names every key literally: when a new option, transient, table or meta key is added, check it is removed there. There is no WP-CLI command (no stubs for PHPStan; docs/SPEC-DIFFERENCES.md). The review record is in ARCHITECTURE.md section 10.
 - The audit log is read only by users with the Administrator role (`socdis_view_audit`, Dave's decision 2026-12-14), not by everyone with `socdis_manage_settings`. The Social Dispatch menu opens on the dashboard (`page=social-dispatch`); the queue is `page=social-dispatch-queue`.

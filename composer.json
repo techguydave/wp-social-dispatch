@@ -50,11 +50,13 @@
         "lint": [
             "@composer validate --strict --no-check-publish",
             "@lint:php",
+            "@lint:docblocks",
             "@version:check",
             "@version:test"
         ],
         "lint:php": "phpcs",
         "lint:php:fix": "phpcbf",
+        "lint:docblocks": "@php bin/check-docblocks.php src bin tests/php social-dispatch.php uninstall.php",
         "analyse": [
             "@analyse:phpstan",
             "@analyse:taint",

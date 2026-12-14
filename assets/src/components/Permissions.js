@@ -41,6 +41,7 @@ import { AccountHealth } from './AccountHealth';
 import { Confirm } from './Confirm';
 import { ConnectAccount } from './ConnectAccount';
 import { useFeedback } from './Feedback';
+import { GeneralSettings } from './GeneralSettings';
 import { PlatformIcon } from './PlatformIcon';
 
 /**
@@ -859,6 +860,7 @@ export function Permissions() {
 					} }
 				/>
 			) }
+			<GeneralSettings />
 		</div>
 	);
 }

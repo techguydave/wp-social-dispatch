@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- General settings on the Settings screen, with their own Save button: which content types can be shared, whether people who manage the settings hold every right on every account, email notifications, how long the audit log is kept, and whether deleting the plugin removes its data. Until now these could only be changed in the database.
+- "Re-encrypt with the current key" on the Settings screen, for after the encryption key was changed in `wp-config.php`. It reports how many stored secrets were moved, never overwrites one it cannot read, and says when `SOCDIS_ENCRYPTION_KEY_PREVIOUS` can be removed.
+- REST routes `GET` and `POST /settings` and `POST /tools/rotate-key`, for users who can manage the plugin's settings.
+
+### Changed
+
+- The README is complete: installing, first steps, permissions, settings, the encryption key, removing the plugin and troubleshooting, besides the setup steps for each platform. `docs/SPEC-DIFFERENCES.md` lists what could not be done or differs from the original brief.
+
+### Fixed
+
+- Deleting the plugin with "remove all data" on now also removes the Instagram app's stored secret, social posts in the trash and unfinished ones, and the plugin's temporary data, on every site of a network that asked for it.
+
+### Security
+
+- Requests from visitors who are not logged in are refused for the whole REST namespace before their arguments are looked at, and the plugin's routes are no longer listed to them in the site's REST index.
+- Every endpoint and action was reviewed against the threat model; the record is in `docs/ARCHITECTURE.md`, section 10.
+
 ## [0.2.0-beta.2] - 2026-12-14
 
 ### Added

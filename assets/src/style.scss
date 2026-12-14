@@ -73,6 +73,39 @@
 		max-width: 64rem;
 	}
 
+	.socdis-settings {
+		margin-top: 16px;
+
+		.components-base-control,
+		.components-toggle-control {
+			margin-bottom: 16px;
+		}
+
+		&__group {
+			margin: 0 0 16px;
+			padding: 0;
+			border: 0;
+
+			legend {
+				font-weight: 600;
+				padding: 0;
+			}
+
+			.components-base-control {
+				margin-bottom: 4px;
+			}
+		}
+
+		&__days {
+			max-width: 22em;
+		}
+
+		&__save {
+			align-items: center;
+			margin-bottom: 24px;
+		}
+	}
+
 	.socdis-connect {
 		margin-top: 16px;
 		max-width: 720px;
