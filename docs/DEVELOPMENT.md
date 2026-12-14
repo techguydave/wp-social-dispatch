@@ -46,6 +46,11 @@ environment, add `define( 'SOCDIS_ENABLE_MOCK_ADAPTER', true );` to its
 `wp-config.php`; a form to add a mock account then appears under
 Accounts and permissions. Never define it on a live site.
 
+A mock account imitates no particular network. The text you type is only its
+label (any name, no `@` needed); the plugin gives it its own internal ID, so
+several mock accounts can exist side by side. Nothing shared to one leaves the
+site.
+
 ### Development builds (no `wp-config.php` needed)
 
 On a site whose `wp-config.php` you cannot edit, install a development build

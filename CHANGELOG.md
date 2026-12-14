@@ -25,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Content is checked against each platform's limits (length, number and type of media, file size) before it can be submitted or sent.
 - Reconnect an account without losing its grants or queued posts.
 - For developers: the `socdis_register_adapters` filter adds or removes platforms, and the mock platform now behaves like a real one (`[fail]`, `[retry]`, `[auth]` and `[async]` in the text choose the outcome).
+- The mock account form now explains what a mock account is and what to type: any name you like, since it imitates no particular network and is not a handle.
 - A Site Health test, "Social Dispatch encryption key", that says where the key comes from and warns when changing the WordPress security keys would make stored credentials unreadable.
 
 ### Changed

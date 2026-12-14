@@ -467,6 +467,14 @@ export function Permissions() {
 				/>
 			) }
 			{ boot().mockEnabled && (
+				<p className="socdis-muted">
+					{ __(
+						'A mock account is a stand-in for trying out permissions, approvals and the queue. It is not connected to Facebook, Instagram, Threads, Bluesky, Discord or any other network, and nothing shared to it leaves this site. Type any name you will recognise it by, such as "Test page". The name is only a label: it is not a handle, so it needs no @ and does not have to match a real account. You can add as many as you like.',
+						'social-dispatch'
+					) }
+				</p>
+			) }
+			{ boot().mockEnabled && (
 				<div className="socdis-row">
 					<TextControl
 						__next40pxDefaultSize
@@ -475,6 +483,7 @@ export function Permissions() {
 							'New mock account (for testing)',
 							'social-dispatch'
 						) }
+						placeholder={ __( 'Test page', 'social-dispatch' ) }
 						value={ mockLabel }
 						onChange={ setMockLabel }
 					/>
