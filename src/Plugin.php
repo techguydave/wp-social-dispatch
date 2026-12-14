@@ -23,6 +23,7 @@ use SocialDispatch\Access\WpUserDirectory;
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\Cipher;
+use SocialDispatch\Crypto\KeyHealth;
 use SocialDispatch\Crypto\KeyRing;
 use SocialDispatch\Database\Migrator;
 use SocialDispatch\Grants\GrantRepository;
@@ -131,6 +132,7 @@ final class Plugin {
 		SocialPost::register();
 		$this->meta_capabilities()->register();
 		add_action( 'deleted_user', array( $this, 'forget_deleted_user' ) );
+		add_filter( 'site_status_tests', array( $this, 'add_site_health_tests' ) );
 		add_action( 'action_scheduler_init', array( ActionSchedulerQueue::class, 'ensure_recurring' ) );
 		add_action( ActionSchedulerQueue::PRUNE_AUDIT, array( $this, 'prune_audit_log' ) );
 
@@ -289,10 +291,26 @@ final class Plugin {
 	}
 
 	/**
-	 * Tells settings managers how to add the encryption key when it is missing.
+	 * Adds the encryption key test to Site Health.
 	 *
-	 * Section 7: without a valid key, connecting accounts is refused, and the
-	 * settings screen shows the exact line to add with a freshly generated key.
+	 * The key ring is only built when Site Health asks, not on every request.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $tests Site Health's tests.
+	 * @return mixed The tests with ours added.
+	 */
+	public function add_site_health_tests( mixed $tests ): mixed {
+		return ( new KeyHealth( $this->key_ring() ) )->add_test( $tests );
+	}
+
+	/**
+	 * Tells settings managers how to add an encryption key when there is none.
+	 *
+	 * Section 7: the key normally comes from SOCDIS_ENCRYPTION_KEY or, without
+	 * it, from WordPress's own security keys, so most sites never see this.
+	 * When neither gives a usable key, connecting accounts is refused, and
+	 * this shows the exact line to add with a freshly generated key.
 	 *
 	 * @since 0.2.0
 	 *
@@ -304,7 +322,7 @@ final class Plugin {
 		}
 		printf(
 			'<div class="notice notice-warning inline"><p>%s</p><p><code>%s</code></p></div>',
-			esc_html__( 'Social Dispatch needs an encryption key before accounts can be connected. Add this line to wp-config.php, above "That\'s all, stop editing!":', 'social-dispatch' ),
+			esc_html__( 'Social Dispatch needs an encryption key before accounts can be connected. The SOCDIS_ENCRYPTION_KEY in wp-config.php is not valid, or it is not set and the WordPress security keys (LOGGED_IN_KEY and LOGGED_IN_SALT) are missing, too short or not unique. Add or replace this line in wp-config.php, above "That\'s all, stop editing!":', 'social-dispatch' ),
 			esc_html( "define( 'SOCDIS_ENCRYPTION_KEY', '" . KeyRing::generate() . "' );" )
 		);
 	}
@@ -436,6 +454,17 @@ final class Plugin {
 	}
 
 	/**
+	 * The encryption keys: the wp-config.php constant, or a key derived from the salts.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return KeyRing The service.
+	 */
+	public function key_ring(): KeyRing {
+		return $this->service( KeyRing::class, static fn (): KeyRing => KeyRing::from_constants() );
+	}
+
+	/**
 	 * Credential encryption.
 	 *
 	 * @since 0.2.0
@@ -443,7 +472,7 @@ final class Plugin {
 	 * @return Cipher The service.
 	 */
 	public function cipher(): Cipher {
-		return $this->service( Cipher::class, fn (): Cipher => new Cipher( KeyRing::from_constants() ) );
+		return $this->service( Cipher::class, fn (): Cipher => new Cipher( $this->key_ring() ) );
 	}
 
 	/**

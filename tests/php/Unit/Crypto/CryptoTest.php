@@ -94,6 +94,152 @@ final class CryptoTest extends TestCase {
 	}
 
 	/**
+	 * Builds a set of unique, full-length salt constants like a real wp-config.php.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array<string, string> Salts by constant name.
+	 */
+	private static function salts(): array {
+		$salts = array();
+		foreach ( array( 'AUTH_KEY', 'AUTH_SALT', 'SECURE_AUTH_KEY', 'SECURE_AUTH_SALT', 'LOGGED_IN_KEY', 'LOGGED_IN_SALT', 'NONCE_KEY', 'NONCE_SALT' ) as $name ) {
+			$salts[ $name ] = hash( 'sha256', 'test salt ' . $name );
+		}
+		return $salts;
+	}
+
+	/**
+	 * Section 7: the derived key is HKDF-SHA256 over LOGGED_IN_KEY and
+	 * LOGGED_IN_SALT with a fixed label. The expected value is pinned,
+	 * because any change to the derivation makes stored credentials unreadable.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_derived_key_is_stable_and_depends_on_both_salts(): void {
+		$salts   = self::salts();
+		$derived = KeyRing::derive( $salts );
+		$this->assertSame( 'HWYc6u4zmjv9bJ//NqcdbcnM321iY/YbvEIGkhY5NiQ=', $derived );
+		$this->assertSame( $derived, KeyRing::derive( $salts ) );
+		$this->assertSame( $derived, KeyRing::derive( array_merge( $salts, array( 'AUTH_KEY' => hash( 'sha256', 'other' ) ) ) ), 'Only the logged-in pair feeds the key.' );
+
+		foreach ( array( 'LOGGED_IN_KEY', 'LOGGED_IN_SALT' ) as $name ) {
+			$changed = KeyRing::derive( array_merge( $salts, array( $name => hash( 'sha256', 'rotated' ) ) ) );
+			$this->assertNotNull( $changed );
+			$this->assertNotSame( $derived, $changed, $name );
+		}
+
+		$swapped = KeyRing::derive(
+			array_merge(
+				$salts,
+				array(
+					'LOGGED_IN_KEY'  => $salts['LOGGED_IN_SALT'],
+					'LOGGED_IN_SALT' => $salts['LOGGED_IN_KEY'],
+				)
+			)
+		);
+		$this->assertNotSame( $derived, $swapped );
+	}
+
+	/**
+	 * Rule: salts WordPress itself would distrust (missing, placeholder,
+	 * copied) or that are too short never produce a key, because WordPress
+	 * then keeps its real salts in the database, beside the ciphertext.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_untrustworthy_salts_derive_no_key(): void {
+		$salts = self::salts();
+		$this->assertNull( KeyRing::derive( array() ) );
+
+		foreach ( array( 'LOGGED_IN_KEY', 'LOGGED_IN_SALT' ) as $name ) {
+			$missing = $salts;
+			unset( $missing[ $name ] );
+			$this->assertNull( KeyRing::derive( $missing ), "$name missing" );
+			$this->assertNull( KeyRing::derive( array_merge( $salts, array( $name => 12345 ) ) ), "$name not a string" );
+			$this->assertNull( KeyRing::derive( array_merge( $salts, array( $name => 'put your unique phrase here' ) ) ), "$name placeholder" );
+			$this->assertNull( KeyRing::derive( array_merge( $salts, array( $name => str_repeat( 'x', 31 ) ) ) ), "$name 31 characters" );
+			$this->assertNotNull( KeyRing::derive( array_merge( $salts, array( $name => str_repeat( 'x', 32 ) ) ) ), "$name 32 characters" );
+			$this->assertNull( KeyRing::derive( array_merge( $salts, array( $name => $salts['NONCE_KEY'] ) ) ), "$name copies another salt" );
+		}
+
+		$same = array_merge( $salts, array( 'LOGGED_IN_SALT' => $salts['LOGGED_IN_KEY'] ) );
+		$this->assertNull( KeyRing::derive( $same ), 'key and salt identical' );
+
+		$long_placeholder = array(
+			'LOGGED_IN_KEY'  => $salts['LOGGED_IN_KEY'],
+			'LOGGED_IN_SALT' => 'put your unique phrase here',
+		);
+		$this->assertNull( KeyRing::derive( $long_placeholder ) );
+	}
+
+	/**
+	 * Rule: the constant wins; the derived key is used only when no constant
+	 * is set at all, and a malformed constant never falls back silently.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_key_source_priority(): void {
+		$constant = KeyRing::generate();
+		$derived  = KeyRing::derive( self::salts() );
+		$this->assertNotNull( $derived );
+
+		$pinned = new KeyRing( $constant, null, $derived );
+		$this->assertSame( KeyRing::SOURCE_CONSTANT, $pinned->source() );
+		$this->assertSame( ( new KeyRing( $constant ) )->current_id(), $pinned->current_id() );
+
+		$zero_config = new KeyRing( null, null, $derived );
+		$this->assertSame( KeyRing::SOURCE_SALTS, $zero_config->source() );
+		$this->assertTrue( $zero_config->has_current() );
+		$this->assertSame( ( new KeyRing( $derived ) )->current_id(), $zero_config->current_id() );
+		$this->assertFalse( $zero_config->has_previous() );
+
+		$malformed = new KeyRing( 'not a key', null, $derived );
+		$this->assertSame( KeyRing::SOURCE_NONE, $malformed->source() );
+		$this->assertFalse( $malformed->has_current() );
+		$this->assertTrue( $malformed->has_previous(), 'The derived key still reads old values.' );
+
+		$none = new KeyRing( null, null, null );
+		$this->assertSame( KeyRing::SOURCE_NONE, $none->source() );
+		$this->assertFalse( $none->has_current() );
+		$this->assertSame( KeyRing::SOURCE_NONE, ( new KeyRing( null, $constant, 'junk' ) )->source(), 'A previous key never becomes current.' );
+	}
+
+	/**
+	 * Section 7, "Moving to the constant": values stored under the derived
+	 * key stay readable after SOCDIS_ENCRYPTION_KEY is added, new values use
+	 * the constant, and a change of salts makes the old values unreadable
+	 * rather than corrupt.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_derived_key_survives_adding_the_constant_but_not_a_salt_change(): void {
+		$salts    = self::salts();
+		$derived  = KeyRing::derive( $salts );
+		$constant = KeyRing::generate();
+		$stored   = ( new Cipher( new KeyRing( null, null, $derived ) ) )->encrypt( new Secret( 'token' ), 'b' );
+
+		$pinned = new Cipher( new KeyRing( $constant, null, $derived ) );
+		$this->assertSame( 'token', $pinned->decrypt( $stored, 'b' )->reveal() );
+		$this->assertTrue( $pinned->needs_rotation( $stored ) );
+		$rotated = $pinned->rotate( $stored, 'b' );
+		$this->assertSame( 'token', ( new Cipher( new KeyRing( $constant ) ) )->decrypt( $rotated, 'b' )->reveal() );
+
+		$after_salt_change = new Cipher( new KeyRing( null, null, KeyRing::derive( array_merge( $salts, array( 'LOGGED_IN_SALT' => hash( 'sha256', 'rotated' ) ) ) ) ) );
+		$this->assertTrue( $after_salt_change->ready() );
+		$this->expectException( CryptoException::class );
+		$this->expectExceptionMessage( 'not configured' );
+		$after_salt_change->decrypt( $stored, 'b' );
+	}
+
+	/**
 	 * Section 7: round trip in the sd1 format with a fresh nonce each time.
 	 *
 	 * @since 0.2.0

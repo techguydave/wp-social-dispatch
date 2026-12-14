@@ -360,10 +360,17 @@ interface AuthStrategy {
 
 ## 7. Credentials and encryption
 
-- Key: the constant `SOCDIS_ENCRYPTION_KEY` in `wp-config.php`, a base64-encoded 32-byte value. If it is missing or malformed, connecting accounts and saving app secrets is refused, and the settings screen shows the exact line to add with a freshly generated key.
+- Key: a 32-byte key from the first source that applies.
+  1. The constant `SOCDIS_ENCRYPTION_KEY` in `wp-config.php`, a base64-encoded 32-byte value. If it is defined but malformed, there is no key: someone who set it asked for a pinned key, so the plugin does not quietly fall back.
+  2. Otherwise, a key derived from WordPress's own `LOGGED_IN_KEY` and `LOGGED_IN_SALT` with HKDF-SHA256 (key as input, salt as HKDF salt, context `social-dispatch/credential-key/v1`). This needs no setup. The same pair is what Site Kit and the WordPress Secrets API proposal fall back to.
+  3. Otherwise there is no key: connecting accounts and saving app secrets is refused, and the plugin's screen shows the exact line to add with a freshly generated key.
+- Salt rules: the constants are read directly, never through `wp_salt()`. When a salt is missing, the placeholder or a copy of another salt, WordPress generates one and stores it in the database, and a key derived from that would sit beside the data it protects (attacker X5). So both values must be defined, at least 32 characters, not the placeholder, and not equal to any other salt constant; otherwise step 2 is skipped.
+- Salt changes: a site on the derived key loses access to every stored credential if `LOGGED_IN_KEY` or `LOGGED_IN_SALT` changes (some hosts and security plugins rotate them, as does `wp config shuffle-salts`). Nothing is corrupted: the stored key id no longer matches, decryption is refused, and accounts must be reconnected and app secrets entered again. Restoring the old salts restores access. A Site Health test (`socdis_encryption_key`) reports which source is in use and recommends the constant for sites that want to rule this out.
+- Moving to the constant: the derived key stays in the key ring for reading whenever the salts are usable, so adding `SOCDIS_ENCRYPTION_KEY` later breaks nothing. New values use the constant; old ones stay readable until they are re-encrypted, and until then they still depend on the salts.
+- Multisite: salts and the constant are network-wide, so every site in a network shares one key.
 - Cipher: libsodium XChaCha20-Poly1305 (`sodium_crypto_aead_xchacha20poly1305_ietf_*`), random 24-byte nonce per value. The additional authenticated data binds each ciphertext to its location (`account:{id}:credentials` or `option:{name}`), so a ciphertext copied to another row fails to decrypt.
 - Stored format: `sd1:{key id}:{base64 nonce + ciphertext}`. The key id is the first 8 hex characters of the key's hash.
-- Rotation: define the new key as `SOCDIS_ENCRYPTION_KEY` and the old one as `SOCDIS_ENCRYPTION_KEY_PREVIOUS`. Reads try the key matching the stored key id. A WP-CLI command and a settings button re-encrypt everything; the screen then says the previous key can be removed.
+- Rotation: define the new key as `SOCDIS_ENCRYPTION_KEY` and the old one as `SOCDIS_ENCRYPTION_KEY_PREVIOUS` (not needed when the old key was the derived one). Reads try the key matching the stored key id. A WP-CLI command and a settings button re-encrypt everything; the screen then says the previous key can be removed.
 - Secrets are wrapped in a `Secret` value object whose string cast and `jsonSerialize` return `[redacted]`. A scrubber removes known token shapes and all stored secret values from anything bound for the audit log, `last_error`, notices or the debug log.
 
 ## 8. Outbound HTTP
@@ -455,7 +462,7 @@ Out of scope: an attacker who is already a WordPress administrator, can write fi
 | 11 | Stored XSS through post text, overrides, labels, rejection comments, template tokens or platform error text | X3, X6 | A7 | Sanitise on input, escape for context on output; React renders text nodes only and never uses `dangerouslySetInnerHTML` for these fields; platform messages are treated as untrusted text |
 | 12 | SQL injection through queue and audit filters | X2, X3 | A7 | `$wpdb->prepare()` for every variable; sort and filter columns chosen from fixed lists |
 | 13 | SSRF through link-card URLs, webhook URLs or PDS hosts | X3, X6 | A7 | Section 8: allowlists, public-address validation, pinned resolution, re-validated redirects, size and type caps |
-| 14 | Read tokens from the database or a backup | X5 | A1 | Encrypted at rest with a key held outside the database; ciphertexts bound to their row |
+| 14 | Read tokens from the database or a backup | X5 | A1 | Encrypted at rest with a key held outside the database (the key is never derived from salts WordPress keeps in the database); ciphertexts bound to their row |
 | 15 | Tokens leaking into logs, REST responses, HTML, JavaScript globals or error messages | X2, X3 | A1 | `Secret` wrapper; scrubber on all log and error paths; accounts are serialised through an explicit field list; a test scans database, log, REST output and admin HTML after a full send cycle |
 | 16 | Malicious file passed off as media | X3 | A7 | Media comes only from the Media Library by attachment ID; MIME type is detected from content (`wp_check_filetype_and_ext`, `finfo`) and size is checked server-side against the platform's limits |
 | 17 | Ping `@everyone` or inject mentions on Discord | X3 | A3 | `allowed_mentions` is always sent with nothing allowed |
