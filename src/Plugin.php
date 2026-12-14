@@ -4,9 +4,9 @@
  *
  * Sits at the top of the architecture (docs/ARCHITECTURE.md, section 1): the
  * main plugin file calls Plugin::instance()->boot(), and this class registers
- * every WordPress hook the plugin needs. In Phase 2 it only provides the admin
- * shell page, the global settings capability and translation loading; later
- * phases add the REST controllers, queue, adapters and screens here.
+ * every WordPress hook the plugin needs, and builds the core services (storage,
+ * permissions, workflow, audit) on first use. Later phases add the REST
+ * controllers, job handlers, adapters and screens here.
  *
  * @package SocialDispatch
  * @since   0.1.0
@@ -15,6 +15,26 @@
 declare( strict_types = 1 );
 
 namespace SocialDispatch;
+
+use SocialDispatch\Access\MetaCapabilities;
+use SocialDispatch\Access\NoPlatformFeatures;
+use SocialDispatch\Access\TargetAuthorizer;
+use SocialDispatch\Access\WpUserDirectory;
+use SocialDispatch\Accounts\AccountRepository;
+use SocialDispatch\Audit\AuditLog;
+use SocialDispatch\Crypto\Cipher;
+use SocialDispatch\Crypto\KeyRing;
+use SocialDispatch\Database\Migrator;
+use SocialDispatch\Grants\GrantRepository;
+use SocialDispatch\Grants\GrantService;
+use SocialDispatch\Permissions\Resolver;
+use SocialDispatch\PostTypes\SocialPost;
+use SocialDispatch\Queue\ActionSchedulerQueue;
+use SocialDispatch\Support\SystemClock;
+use SocialDispatch\Targets\EffectiveContent;
+use SocialDispatch\Targets\TargetRepository;
+use SocialDispatch\Targets\TransitionHooks;
+use SocialDispatch\Workflow\Workflow;
 
 /**
  * Boots the plugin and owns its top-level WordPress hooks.
@@ -68,6 +88,14 @@ final class Plugin {
 	private bool $booted = false;
 
 	/**
+	 * Services built so far, by name.
+	 *
+	 * @since 0.2.0
+	 * @var array<string, object>
+	 */
+	private array $services = array();
+
+	/**
 	 * Returns the shared instance.
 	 *
 	 * @since 0.1.0
@@ -98,6 +126,14 @@ final class Plugin {
 		add_action( 'admin_menu', array( $this, 'register_admin_page' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_assets' ) );
 
+		// Schema updates run before anything reads the tables, including cron and jobs.
+		add_action( 'plugins_loaded', array( Migrator::class, 'maybe_migrate' ), 5 );
+		SocialPost::register();
+		$this->meta_capabilities()->register();
+		add_action( 'deleted_user', array( $this, 'forget_deleted_user' ) );
+		add_action( 'action_scheduler_init', array( ActionSchedulerQueue::class, 'ensure_recurring' ) );
+		add_action( ActionSchedulerQueue::PRUNE_AUDIT, array( $this, 'prune_audit_log' ) );
+
 		/**
 		 * Fires once Social Dispatch has registered its own hooks.
 		 *
@@ -126,6 +162,7 @@ final class Plugin {
 		if ( null !== $role ) {
 			$role->add_cap( self::CAP_MANAGE_SETTINGS );
 		}
+		Migrator::migrate();
 	}
 
 	/**
@@ -159,9 +196,8 @@ final class Plugin {
 	/**
 	 * Adds the top-level admin page.
 	 *
-	 * Only users with the settings capability see it for now. Phase 3 widens
-	 * this to anyone holding at least one per-account grant; users with no
-	 * grants must keep seeing no plugin menus at all.
+	 * Settings managers and anyone holding at least one per-account grant see
+	 * it; users with no grants see no plugin menus at all (section 4.4).
 	 *
 	 * @since 0.1.0
 	 *
@@ -171,7 +207,7 @@ final class Plugin {
 		add_menu_page(
 			__( 'Social Dispatch', 'social-dispatch' ),
 			__( 'Social Dispatch', 'social-dispatch' ),
-			self::CAP_MANAGE_SETTINGS,
+			MetaCapabilities::USE_PLUGIN,
 			self::MENU_SLUG,
 			array( $this, 'render_admin_page' ),
 			'dashicons-share',
@@ -189,10 +225,12 @@ final class Plugin {
 	public function render_admin_page(): void {
 		// The menu already requires the capability, but screens re-check on the
 		// server so that a direct request never relies on the menu being hidden.
-		if ( ! current_user_can( self::CAP_MANAGE_SETTINGS ) ) {
+		if ( ! current_user_can( MetaCapabilities::USE_PLUGIN ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to access this page.', 'social-dispatch' ), 403 );
 		}
-		echo '<div class="wrap"><h1>' . esc_html__( 'Social Dispatch', 'social-dispatch' ) . '</h1><div id="social-dispatch-root"></div></div>';
+		echo '<div class="wrap"><h1>' . esc_html__( 'Social Dispatch', 'social-dispatch' ) . '</h1>';
+		$this->render_key_notice();
+		echo '<div id="social-dispatch-root"></div></div>';
 	}
 
 	/**
@@ -248,5 +286,204 @@ final class Plugin {
 			);
 			wp_style_add_data( self::SCRIPT_HANDLE, 'rtl', 'replace' );
 		}
+	}
+
+	/**
+	 * Tells settings managers how to add the encryption key when it is missing.
+	 *
+	 * Section 7: without a valid key, connecting accounts is refused, and the
+	 * settings screen shows the exact line to add with a freshly generated key.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	private function render_key_notice(): void {
+		if ( ! current_user_can( self::CAP_MANAGE_SETTINGS ) || $this->cipher()->ready() ) {
+			return;
+		}
+		printf(
+			'<div class="notice notice-warning inline"><p>%s</p><p><code>%s</code></p></div>',
+			esc_html__( 'Social Dispatch needs an encryption key before accounts can be connected. Add this line to wp-config.php, above "That\'s all, stop editing!":', 'social-dispatch' ),
+			esc_html( "define( 'SOCDIS_ENCRYPTION_KEY', '" . KeyRing::generate() . "' );" )
+		);
+	}
+
+	/**
+	 * Orphans a deleted user's targets and removes their user grants (Example 17).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $user_id The deleted user.
+	 * @return void
+	 */
+	public function forget_deleted_user( $user_id ): void {
+		$user_id = absint( $user_id );
+		$this->targets()->orphan_author( $user_id );
+		$this->grants()->remove_user( $user_id );
+		$this->resolver()->flush();
+		$this->audit()->log( 'user.deleted', 'ok', get_current_user_id(), null, null, null, array( 'deleted_user_id' => $user_id ) );
+	}
+
+	/**
+	 * Runs the daily audit retention job.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function prune_audit_log(): void {
+		$this->audit()->prune( Settings::audit_retention_days() );
+	}
+
+	/**
+	 * The state machine.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return Workflow The service.
+	 */
+	public function workflow(): Workflow {
+		return $this->service(
+			Workflow::class,
+			fn (): Workflow => new Workflow(
+				$this->targets(),
+				$this->authorizer(),
+				$this->audit(),
+				new ActionSchedulerQueue(),
+				new EffectiveContent(),
+				new SystemClock(),
+				new TransitionHooks()
+			)
+		);
+	}
+
+	/**
+	 * Effective grants.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return Resolver The service.
+	 */
+	public function resolver(): Resolver {
+		return $this->service( Resolver::class, fn (): Resolver => new Resolver( $this->grants(), new WpUserDirectory(), Settings::admins_get_all() ) );
+	}
+
+	/**
+	 * Target permission checks.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return TargetAuthorizer The service.
+	 */
+	public function authorizer(): TargetAuthorizer {
+		return $this->service( TargetAuthorizer::class, fn (): TargetAuthorizer => new TargetAuthorizer( $this->resolver(), $this->accounts(), new NoPlatformFeatures() ) );
+	}
+
+	/**
+	 * Grant changes.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return GrantService The service.
+	 */
+	public function grant_service(): GrantService {
+		return $this->service( GrantService::class, fn (): GrantService => new GrantService( $this->grants(), $this->accounts(), $this->resolver(), $this->audit() ) );
+	}
+
+	/**
+	 * Account storage.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return AccountRepository The service.
+	 */
+	public function accounts(): AccountRepository {
+		return $this->service( AccountRepository::class, fn (): AccountRepository => new AccountRepository( $this->cipher() ) );
+	}
+
+	/**
+	 * Target storage.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return TargetRepository The service.
+	 */
+	public function targets(): TargetRepository {
+		return $this->service( TargetRepository::class, fn (): TargetRepository => new TargetRepository() );
+	}
+
+	/**
+	 * Grant storage.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return GrantRepository The service.
+	 */
+	public function grants(): GrantRepository {
+		return $this->service( GrantRepository::class, fn (): GrantRepository => new GrantRepository() );
+	}
+
+	/**
+	 * The audit log.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return AuditLog The service.
+	 */
+	public function audit(): AuditLog {
+		return $this->service( AuditLog::class, fn (): AuditLog => new AuditLog() );
+	}
+
+	/**
+	 * Credential encryption.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return Cipher The service.
+	 */
+	public function cipher(): Cipher {
+		return $this->service( Cipher::class, fn (): Cipher => new Cipher( KeyRing::from_constants() ) );
+	}
+
+	/**
+	 * The map_meta_cap handler.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return MetaCapabilities The service.
+	 */
+	public function meta_capabilities(): MetaCapabilities {
+		return $this->service( MetaCapabilities::class, fn (): MetaCapabilities => new MetaCapabilities( $this->resolver(), $this->authorizer(), $this->targets() ) );
+	}
+
+	/**
+	 * Forgets every built service, so the next call rebuilds it. For tests and after settings change.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function reset_services(): void {
+		$this->services = array();
+	}
+
+	/**
+	 * Returns a service, building it once.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @template T of object
+	 * @param class-string<T> $name    The service class.
+	 * @param callable(): T   $factory Builds it.
+	 * @return T The service.
+	 */
+	private function service( string $name, callable $factory ): object {
+		if ( ! isset( $this->services[ $name ] ) ) {
+			$this->services[ $name ] = $factory();
+		}
+		$service = $this->services[ $name ];
+		assert( $service instanceof $name );
+		return $service;
 	}
 }

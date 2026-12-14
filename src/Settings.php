@@ -1,0 +1,75 @@
+<?php
+/**
+ * The plugin's global settings.
+ *
+ * Stored in the `socdis_settings` option. Only `socdis_manage_settings`
+ * holders may change them (docs/ARCHITECTURE.md, section 9).
+ *
+ * @package SocialDispatch
+ * @since   0.2.0
+ */
+
+declare( strict_types = 1 );
+
+namespace SocialDispatch;
+
+/**
+ * Typed access to the settings option, with defaults.
+ *
+ * @since 0.2.0
+ */
+final class Settings {
+
+	/**
+	 * The option name.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const OPTION = 'socdis_settings';
+
+	/**
+	 * Whether users with `socdis_manage_settings` hold all five actions on every active account (default on).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return bool The setting.
+	 */
+	public static function admins_get_all(): bool {
+		return (bool) ( self::all()['admins_get_all'] ?? true );
+	}
+
+	/**
+	 * Days to keep audit entries (default 365, at least 30).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return int Days.
+	 */
+	public static function audit_retention_days(): int {
+		return max( 30, absint( self::all()['audit_retention_days'] ?? 365 ) );
+	}
+
+	/**
+	 * Whether uninstalling removes all data (default off).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return bool The setting.
+	 */
+	public static function remove_data_on_uninstall(): bool {
+		return ! empty( self::all()['remove_data_on_uninstall'] );
+	}
+
+	/**
+	 * The stored option as an array.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array<mixed> The settings.
+	 */
+	private static function all(): array {
+		$value = get_option( self::OPTION, array() );
+		return is_array( $value ) ? $value : array();
+	}
+}

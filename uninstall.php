@@ -5,8 +5,8 @@
  * WordPress runs this file when an administrator deletes the plugin. Data is
  * removed only when the "Remove all data on uninstall" setting is on, so that
  * deleting and reinstalling (for example to fix a broken update) never loses
- * accounts, grants, targets or the audit log by accident. Later phases add the
- * custom tables and options to the removal list.
+ * accounts, grants, targets or the audit log by accident. Credentials are
+ * wiped whenever an account is disconnected, whatever this setting says.
  *
  * @package SocialDispatch
  * @since   0.1.0
@@ -31,4 +31,29 @@ if ( null !== $socdis_admin ) {
 	$socdis_admin->remove_cap( 'socdis_manage_settings' );
 }
 
+// Queued jobs go first, so none runs against a table that no longer exists.
+if ( function_exists( 'as_unschedule_all_actions' ) ) {
+	foreach ( array( 'socdis_job_send', 'socdis_job_poll', 'socdis_job_edit', 'socdis_job_delete', 'socdis_job_refresh_token', 'socdis_job_health', 'socdis_job_prune_audit' ) as $socdis_hook ) {
+		as_unschedule_all_actions( $socdis_hook, array(), 'social-dispatch' );
+	}
+}
+
+global $wpdb;
+foreach ( array( 'socdis_accounts', 'socdis_targets', 'socdis_grants', 'socdis_audit_log' ) as $socdis_table ) {
+	$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $wpdb->prefix . $socdis_table ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange -- removing the plugin's own tables is the point of uninstalling with data removal on.
+}
+
+$socdis_posts = get_posts(
+	array(
+		'post_type'      => 'socdis_social_post',
+		'post_status'    => 'any',
+		'posts_per_page' => -1,
+		'fields'         => 'ids',
+	)
+);
+foreach ( $socdis_posts as $socdis_post_id ) {
+	wp_delete_post( (int) $socdis_post_id, true );
+}
+
+delete_option( 'socdis_db_version' );
 delete_option( 'socdis_settings' );
