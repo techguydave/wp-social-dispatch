@@ -108,8 +108,8 @@ final class InstagramAdapter implements Adapter, AuthStrategy {
 			// JPEG only: Instagram refuses PNG, WebP and GIF, and the plugin does not convert.
 			image_types: array( 'image/jpeg' ),
 			video_types: array( 'video/mp4', 'video/quicktime' ),
-			image_bytes: 8 * MB_IN_BYTES,
-			video_bytes: 300 * MB_IN_BYTES,
+			image_bytes: 8_000_000,
+			video_bytes: 300_000_000,
 			alt_limit: 1000,
 			can_delete: true,
 			async: true,

@@ -110,4 +110,4 @@ Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
   the plugin's own `composer.json` must keep resolving on PHP 8.2.
 - Tool caches go in `.cache/`, reports in `reports/`; `build/` holds only the
   built JavaScript and CSS that ship.
-- Instagram: test a system-user token in Phase 5 before accepting 60-day reconnects.
+- Instagram uses the 60-day user token (expiry stored with the account). Whether a non-expiring system-user token works was not tested in Phase 5: no live account was available. Adapters are tested against scripted answers (`tests/php/Integration/Adapters/FakeRequester.php`), never the network.

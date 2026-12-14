@@ -30,7 +30,7 @@ Researched on 2026-12-13 from each platform's official documentation. Every adap
 1. **Instagram delete needs one more permission and a different token.** `instagram_manage_contents` is required, and the call takes a Facebook **User** access token, not a Page token. User tokens last about 60 days and have no silent refresh, so Instagram accounts need a reconnect roughly every two months or delete stops working. The brief's choice of Facebook Login is confirmed: Meta's page says "This api only supports Instagram API with Facebook login only."
 2. **Edit sync works on two platforms only.** Discord edits fully. Facebook edits the post text, and only for posts this app created. Instagram, Threads and Bluesky cannot edit; the UI will say so and offer "delete and repost".
 3. **Threads hosts have changed.** The docs now use `threads.com` and `graph.threads.com`, not `threads.net`. The SSRF allowlist uses the new hosts.
-4. **PKCE is not available on Threads.** Its authorization docs list no PKCE parameters and call `state` optional. The plugin always sends and verifies `state`. Facebook Login documents PKCE only in its OIDC code flow; the adapter will use it and Phase 5 must confirm the token endpoint enforces the verifier.
+4. **PKCE is not available on Threads.** Its authorization docs list no PKCE parameters and call `state` optional. The plugin always sends and verifies `state`. Facebook Login documents PKCE only in its OIDC code flow; Meta describes that flow as still in testing and ties it to the `openid` permission, which the plugin does not request (it is not needed to post, and an unexpected permission can make the login dialog fail). The adapter sends the challenge and the verifier anyway, so they take effect wherever Meta honours them, but the flow's protection rests on the single-use `state`, the WordPress nonce inside it and the app secret.
 5. **A Meta app in Development mode publishes content only role users can see.** The app must be switched to Live for the public to see posts. No App Review is needed for your own Pages and accounts (Standard Access).
 6. **Bluesky media limits have grown.** Images are now 2 MB each (was 1 MB) and video 300 MB (was 100 MB).
 7. **Threads counts emoji by UTF-8 bytes**, not graphemes. The live counter for Threads uses that rule.
@@ -95,8 +95,8 @@ Researched on 2026-12-13 from each platform's official documentation. Every adap
 
 **Gotchas**
 
-- Meta's delete section shows `POST` in its request syntax but `DELETE` in its heading and cURL example. The adapter uses `DELETE`; Phase 5 confirms with a live call.
-- Local development: Meta cannot fetch media from `localhost`. Use a tunnel, or the mock adapter. See the README (Phase 5).
+- Meta's delete section shows `POST` in its request syntax but `DELETE` in its heading and cURL example. The adapter uses `DELETE`; not yet confirmed with a live call.
+- Local development: Meta cannot fetch media from `localhost`. Use a tunnel, or the mock adapter. See the README, "Connecting accounts".
 - Media URLs must stay reachable until the container reaches `FINISHED`. Protected uploads directories and hotlink protection break publishing.
 - PNG, WebP and GIF uploads must be rejected at validation time, or converted to JPEG by an explicit user action. The plugin rejects.
 
@@ -191,10 +191,16 @@ All rows are **[P]**, read from the `discord/discord-api-docs` repository, unles
 
 ---
 
-## Items to confirm with live calls in Phase 5
+## Items to confirm with live calls
+
+Phase 5 was built and tested against recorded answers shaped like the documentation's examples; no live account or app was available. Everything below is therefore still open, and the first real post on each platform should be treated as a test.
 
 1. Facebook: message length limit; multi-photo count limit; video limits; that the token endpoint enforces the PKCE verifier.
 2. Instagram: caption, hashtag and mention limits; the real publish quota; that `DELETE` (not `POST`) is the working method; whether publishing accepts the Page token or needs the user token.
 3. Instagram (decided to test first): whether a Business Integration System User token (non-expiring, offered by Facebook Login for Business) is accepted for publish and delete. If it is, the 60-day reconnect goes away; if not, the plugin uses the user token with reconnect reminders.
 4. Threads: that role users and Threads testers can publish without App Review; behaviour of the emoji byte-count rule at the 500 limit.
 5. Discord: files per message.
+6. Facebook: that `POST /{page-id}/videos` with `file_url` is accepted on `graph.facebook.com` with a Page token; that `alt_text_custom` is accepted on `POST /{page-id}/photos`; that `business_management` and `publish_video` are granted without review to people with a role on the app.
+7. Facebook and Instagram: that the token exchange accepts its parameters in a POST body (the documentation shows GET; POST keeps the app secret out of URLs).
+8. Threads: that `threads_delete` is offered to testers; that the redirect address with a query string is accepted as a Redirect Callback URL.
+9. Bluesky: handles on custom domains hosted by Bluesky sign in through `bsky.social`.

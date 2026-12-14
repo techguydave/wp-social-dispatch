@@ -102,7 +102,7 @@ final class ThreadsAdapter implements Adapter, AuthStrategy {
 	 * @since 0.2.0
 	 * @var int
 	 */
-	private const REFRESH_AFTER = WEEK_IN_SECONDS;
+	private const REFRESH_AFTER = 7 * DAY_IN_SECONDS;
 
 	/**
 	 * Lifetime assumed for a long-lived token when Threads does not state one, in seconds.
@@ -165,8 +165,8 @@ final class ThreadsAdapter implements Adapter, AuthStrategy {
 			mix_media: true,
 			image_types: array( 'image/jpeg', 'image/png' ),
 			video_types: array( 'video/mp4', 'video/quicktime' ),
-			image_bytes: 8 * MB_IN_BYTES,
-			video_bytes: GB_IN_BYTES,
+			image_bytes: 8_000_000,
+			video_bytes: 1_000_000_000,
 			alt_limit: 1000,
 			can_delete: true,
 			async: true,

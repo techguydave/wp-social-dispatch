@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 3, and the REST routes and screens marked as built in section 9 as of Phase 4; job handlers, adapters, account connection and notifications are not yet. Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
+Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 3, the REST routes and screens marked in section 9 as of Phase 4, and the send and poll job handlers, the five platform adapters, the mock adapter and account connection as of Phase 5. Edit and delete jobs, token-refresh and health jobs, and notifications are not built yet (Phase 6). Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
 
 **Baseline:** WordPress 7.2 is the current stable release. Plugin header: `Requires at least: 7.1`, `Requires PHP: 8.2`, `Update URI: false`. CI tests PHP 8.2 to 8.5 against WordPress 7.1, 7.2 and trunk (see [Decisions made](#12-decisions-made)).
 
@@ -302,7 +302,7 @@ Action Scheduler is bundled through Composer. All hooks use the group `social-di
 | Hook | Arguments | Purpose |
 |---|---|---|
 | `socdis_job_send` | target ID, actor ID | T9 to T12 |
-| `socdis_job_poll` | target ID, attempt | Follow-up for Instagram and Threads containers and Bluesky video |
+| `socdis_job_poll` | target ID, attempt | Follow-up for Instagram and Threads containers; attempt 0 is the watchdog for a send that never reported back |
 | `socdis_job_edit` | target ID, actor ID | T15 |
 | `socdis_job_delete` | target ID, actor ID, repost flag | T17, T18, T19 |
 | `socdis_job_refresh_token` | account ID | Token refresh |
@@ -320,42 +320,49 @@ Action Scheduler is bundled through Composer. All hooks use the group `social-di
 
 **Retry and backoff.** Adapters classify failures as `retryable` (network error, 5xx, 429), `auth` (token rejected) or `permanent` (validation, 4xx). Retryable failures re-queue with delays of 1, 5, 15, 60 and 180 minutes plus up to 20% jitter, then fail. A 429 uses the platform's own wait (`Retry-After`, `retry_after`, `estimated_time_to_regain_access`) when it is longer. `auth` failures mark the account `needs_reconnect`, fail the target and notify administrators.
 
-**Rate limits.** Before publishing, the queue consults a per-account budget kept in the account's `health` data (Instagram and Threads publish quotas, the Threads delete quota, Bluesky points, Discord bucket headers). When the budget is spent, the job is re-queued for the reset time instead of calling the API.
+**Rate limits.** As built in Phase 5, the plugin does not keep its own per-account budget: when a platform says the limit is reached, the adapter returns a retryable failure carrying the platform's own wait, and the job is re-queued for then. Reading quotas ahead of time (Instagram and Threads publish quotas, the Threads delete quota) belongs to the health job of Phase 6.
 
-**Asynchronous publishing.** The send job creates the container, stores its ID in `remote_state`, and queues `socdis_job_poll` for 30 seconds later. Polls repeat once a minute for up to 5 attempts, as Meta recommends, then publish or fail. No web request ever waits on a container.
+**Asynchronous publishing.** The send job creates the container and checks it once; media that is ready at once (most images) is published in the same job. Otherwise the container's ID is stored in `remote_state` and `socdis_job_poll` is queued for 30 seconds later. Polls repeat once a minute for up to 5 attempts, as Meta recommends, then publish or fail. For a carousel the state holds the item containers until all are ready, then the parent. No web request ever waits on a container.
 
-**Idempotency.** If a send job dies after the platform accepted the post, the retry must not double-post. Threads returns the existing post for an already published container. For the others the adapter records "request sent" in `remote_state` before the call, and a retry that finds this marker without a result fails the target with "may have been published, check the platform" instead of posting again.
+**Idempotency.** If a send job dies after the platform accepted the post, the retry must not double-post. The send job records "request sent" in `remote_state` before calling the adapter and queues a watchdog poll (attempt 0) for 15 minutes later; a watchdog that finds the marker without a result fails the target with "may have been published, check the platform" instead of posting again. A container that reports `PUBLISHED` is never published a second time. A success whose answer cannot be read is a permanent failure for the same reason.
 
 ## 6. Adapter interface
+
+As built in Phase 5 (`src/Adapters/`):
 
 ```php
 namespace SocialDispatch\Adapters;
 
 interface Adapter {
     public function slug(): string;
+    public function name(): string;                        // shown to users, translated
     public function capabilities(): Capabilities;          // this platform's row of the matrix
     public function auth(): AuthStrategy;                  // how accounts connect
-    public function validate( Content $content, Account $account ): ValidationResult;
-    public function publish( Content $content, Account $account ): PublishResult;   // done | pending | error
-    public function poll_status( Target $target, Account $account ): PublishResult;
-    public function edit( Target $target, Content $content, Account $account ): EditResult;
-    public function delete( Target $target, Account $account ): DeleteResult;
-    public function check_health( Account $account ): HealthResult;
+    public function validate( Content $content ): array;   // problems in words; empty when sendable
+    public function publish( Content $content, Connection $connection ): PublishResult;   // done | pending | failed
+    public function poll_status( Target $target, Connection $connection ): PublishResult;
+    public function edit( Target $target, Content $content, Connection $connection ): Result;
+    public function delete( Target $target, Connection $connection ): Result;
+    public function check_health( Connection $connection ): Result;
 }
 
 interface AuthStrategy {
-    public function type(): string;                        // oauth2 | credentials | webhook
-    public function begin( ConnectRequest $request ): ConnectStep;        // redirect URL or form fields
-    public function complete( ConnectRequest $request ): ConnectedAccounts;
-    public function refresh( Account $account ): RefreshResult;
+    public function type(): string;                        // oauth2 | form
+    public function fields(): array;                       // form fields, for type "form"
+    public function app(): string;                         // key of the app ID and secret it needs, or ''
+    public function authorize_url( ConnectRequest $request ): string;
+    public function complete( ConnectRequest $request ): array;   // list<ConnectedAccount>
 }
 ```
 
-- `connect/authorize` and `refresh` from the brief live on `AuthStrategy`. This is what lets Bluesky add an OAuth strategy later beside the app-password one without touching the adapter's publishing code.
-- Adapters register through the `socdis_register_adapters` filter, which receives and returns a map of slug to class name. Core never names a platform.
-- Adapters receive an `Http\Client` bound to their own host allowlist. They cannot call `wp_remote_*` directly; a Semgrep rule enforces this.
+- A `Connection` is an account together with its decrypted credentials. It is the only way an adapter reads a token, it registers every credential with the scrubber, and `Connection::update()` is how an adapter stores a renewed token (Bluesky sessions, Threads tokens). There is no separate `refresh()` on the strategy: an adapter renews when it uses a token, which needs no scheduled job; the daily health job of Phase 6 will call `check_health()` for accounts that have been idle.
+- Failures carry one of three kinds, `retryable`, `auth` or `permanent`, and an optional wait (`Failure`). One `Result` type serves edit, delete and health; the separate result classes sketched in Phase 1 had nothing to tell apart.
+- `connect/authorize` from the brief lives on `AuthStrategy`. This is what lets Bluesky add an OAuth strategy later beside the app-password one without touching the adapter's publishing code.
+- Adapters register through the `socdis_register_adapters` filter, which receives and returns a map of slug to a factory callable or a class name. Core never names a platform outside `Plugin::core_adapters()`.
+- Adapters receive an `Http\Requester` (the guarded `Http\Client`) bound to their own host allowlist: `discord.com`, `bsky.social`, `graph.facebook.com`, `graph.threads.com`. They cannot call `wp_remote_*` directly; a Semgrep rule enforces this. Bluesky also gets the public-fetch client, to read a linked page's title for its link card.
+- Facebook Pages and Instagram share `Meta\MetaLogin` (one Meta app, one login) and `Meta\Graph` (requests and error classification); Instagram and Threads share `Meta\ContainerFlow` (create containers, wait, publish). App IDs and secrets are stored encrypted by `AppCredentials` in the options `socdis_app_meta` and `socdis_app_threads`.
 - `Capabilities` is a value object (limits, `can_edit`, `can_delete`, `async`, `counts_graphemes`, `needs_public_media`, media rules). The editor's counters, previews and validation read it through REST, so a new adapter needs no JavaScript changes for basic support.
-- `MockAdapter` implements everything in memory or to a log, can be told to fail, delay or go async, and is registered only when the mock platform is on. `Support\MockPlatform` is the one place that decides: `SOCDIS_ENABLE_MOCK_ADAPTER` wins when it is defined (`true` turns it on, anything else off); otherwise it is on only in a CI development build, recognised by the `X.Y.Z-dev.<run>.g<sha>` version that `bin/build-zip.sh --dev` stamps. `bin/version.php` refuses to bump to or tag such a version, so a stable, beta or release-candidate build never turns it on by itself. Tests and dry runs use it. Phase 4 ships only the way to add a mock account (`POST /accounts/mock` and its form on the permissions screen); the adapter itself arrives with the job handlers in Phase 5.
+- `MockAdapter` implements everything in memory or to a log, can be told to fail, delay or go async, and is registered only when the mock platform is on. `Support\MockPlatform` is the one place that decides: `SOCDIS_ENABLE_MOCK_ADAPTER` wins when it is defined (`true` turns it on, anything else off); otherwise it is on only in a CI development build, recognised by the `X.Y.Z-dev.<run>.g<sha>` version that `bin/build-zip.sh --dev` stamps. `bin/version.php` refuses to bump to or tag such a version, so a stable, beta or release-candidate build never turns it on by itself. Tests and dry runs use it. A mock account is added with `POST /accounts/mock` or its form on the permissions screen. Text containing `[fail]`, `[retry]`, `[auth]` or `[async]` makes the mock adapter answer with that outcome; what it "posted" is kept in the option `socdis_mock_log`.
 - Future adapters fit the same shape. Strava, for example, would report `can_delete` as true and implement `publish` and `delete` as "append to activity description" and "restore original".
 
 ## 7. Credentials and encryption
@@ -396,7 +403,10 @@ Namespace `social-dispatch/v1`. Cookie authentication with the REST nonce. Every
 | `GET /accounts` | Any grant holder, filtered to visible accounts; never includes credentials | Phase 4 |
 | `POST /accounts/{id}` (label, "different approver" setting), `POST /accounts/{id}/disconnect` | `socdis_manage_settings` | Phase 4 |
 | `POST /accounts/mock` | `socdis_manage_settings`; the route is registered only when the mock platform is on (section 6) | Phase 4 |
-| `/accounts` (connect, reconnect), `/oauth/*` | `socdis_manage_settings` | Phase 5 |
+| `GET /platforms` (platforms, their limits, form fields, redirect address, whether the app is set up; never a secret) | `socdis_manage_settings` | Phase 5 |
+| `POST /platforms/app` (store an app ID and secret) | `socdis_manage_settings` | Phase 5 |
+| `POST /accounts/connect` (connect or reconnect; returns the accounts, or the platform's login URL) | `socdis_manage_settings` | Phase 5 |
+| `admin-post.php?action=socdis_oauth_callback` (not REST: where a platform sends the user back) | Logged in, `socdis_manage_settings`, single-use state and nonce | Phase 5 |
 | `GET`, `POST`, `DELETE /grants`, `GET /users/{id}/grants` | `socdis_manage_settings` | Phase 4 |
 | `POST /items` (a standalone social post) | `edit_posts` and Create on an active account | Phase 4 |
 | `GET`, `POST /items/{id}`, `POST /items/{id}/targets`, `POST /items/{id}/publish` | Per section 4.4 | Phase 4 |
@@ -423,7 +433,7 @@ Admin forms that are not REST (`admin-post.php` handlers such as the OAuth callb
 
 **OAuth callback.** `state` is 32 random bytes, stored hashed in a transient keyed to the user ID with a 10-minute life, and deleted on first use. The callback also requires the logged-in user to match and hold `socdis_manage_settings`. The redirect URI is a fixed `admin-post.php?action=socdis_oauth_callback&platform=…` URL, HTTPS only, compared exactly. PKCE (S256) is used where the platform supports it; the verifier is stored with the state record. An authorization code is exchanged once; a replay finds no state record and is refused.
 
-**Rate limits per user:** connect attempts (Phase 5), grant changes (60 a minute) and bulk actions (10 a minute) each have a sliding-window counter. Exceeding it returns `429` and writes an audit entry.
+**Rate limits per user:** connect attempts (10 a minute), grant changes (60 a minute) and bulk actions (10 a minute) each have a sliding-window counter. Exceeding it returns `429` and writes an audit entry.
 
 ## 10. Threat model
 
@@ -506,5 +516,5 @@ Decided on 2026-12-13 after the Phase 1 review.
 2. **Minimum PHP:** 8.2 (lowered from 8.3 on 2026-12-14 so the plugin runs on hosts still on 8.2). CI tests 8.2, 8.3, 8.4 and 8.5. Code must not use PHP 8.3-only features such as typed class constants, `#[\Override]`, `json_validate()` or dynamic class constant fetch.
 3. **Minimum WordPress:** 7.1. CI tests 7.1 and 7.2 as blocking, trunk as non-blocking.
 4. **Mutation score gate:** at least 85% MSI and 90% covered-code MSI on `Permissions` and `Workflow`.
-5. **Instagram tokens:** Phase 5 first tests whether a non-expiring Business Integration System User token is accepted for publish and delete. Only if it is not does the plugin fall back to the 60-day user token with reconnect reminders.
+5. **Instagram tokens:** the plan was to test in Phase 5 whether a non-expiring Business Integration System User token is accepted for publish and delete. Phase 5 was built without access to live accounts, so that test has not been run; the adapter uses the 60-day user token and records its expiry. The test stays open (PLATFORM-CAPABILITIES.md, "Items to confirm with live calls").
 6. **Send holders may reschedule, unschedule and retry;** Create-based access requires `edit_post` on the item; approved content is not edited in place (section 4.2 additions 1 to 3).
