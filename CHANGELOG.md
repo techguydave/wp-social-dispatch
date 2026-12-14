@@ -15,6 +15,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Block editor sidebar to share a post or page to your accounts without leaving the editor.
 - Per-user rate limits on grant changes and bulk actions.
 - For developers: a mock account can be added for testing when `SOCDIS_ENABLE_MOCK_ADAPTER` is `true`, or in a development build (the ZIP that CI builds for every merge to `main`, versioned `X.Y.Z-dev.<run>.g<sha>`), which needs no change to `wp-config.php`. Releases, betas and release candidates never turn it on by themselves.
+- A Site Health test, "Social Dispatch encryption key", that says where the key comes from and warns when changing the WordPress security keys would make stored credentials unreadable.
+
+### Changed
+
+- The encryption key no longer needs a line in wp-config.php. Without `SOCDIS_ENCRYPTION_KEY`, the key is derived from WordPress's own `LOGGED_IN_KEY` and `LOGGED_IN_SALT`. Setting `SOCDIS_ENCRYPTION_KEY` still works, takes priority, and protects stored credentials from a change of those security keys.
 
 ## [0.2.0-beta.1] - 2026-12-14
 
