@@ -48,8 +48,9 @@ Researched on 2026-12-13 from each platform's official documentation. Every adap
 | Auth | Authorization-code flow at `https://www.facebook.com/v27.0/dialog/oauth`, token exchange at `https://graph.facebook.com/v27.0/oauth/access_token`. `state` is supported and returned unchanged. The redirect URI at token exchange must equal the one used to start the flow. | P |
 | PKCE | `code_challenge` and `code_challenge_method=S256` are documented for the OIDC code flow. | P |
 | Tokens | A short-lived user token is exchanged (`grant_type=fb_exchange_token`) for a long-lived one lasting about 60 days. `GET /{user-id}/accounts` with that token returns a Page token per Page. "Long-lived Page access token do not have an expiration date and only expire or are invalidated under certain conditions." | P |
+| App settings | The redirect address must be listed, exactly and with its query string, under Valid OAuth Redirect URIs (strict mode is always on), and its host under App domains; otherwise the dialog answers "Can't load URL". | P |
 | Refresh | None needed for Page tokens. They are invalidated if the user changes password, loses their Page role, or removes the app, so health checks must detect that. | P |
-| Permissions | `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`. Add `publish_video` for video. Add `business_management` if the Page sits in a business portfolio. | P (business_management: U) |
+| Permissions | `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`; the Video API guide lists the same three for publishing a video to a Page. `publish_video` is for live video (permissions reference) and is not asked for: Facebook Login rejected it as an invalid scope on a Pages app (seen 2026-12-14), although the Pages API posts guide still mentions it for video. Add `business_management` if the Page sits in a business portfolio. | P (business_management: U) |
 | Page tasks | The connecting user must be able to perform `CREATE_CONTENT`, `MANAGE` and `MODERATE` on the Page. | P |
 | Post types | Text, link (`message` + `link` on `/{page-id}/feed`), photo (`/{page-id}/photos`), multi-photo (photos uploaded with `published=false`, then attached to a feed post), video (Video API). | P; multi-photo: U |
 | Text limit | 63,206 characters. | U |
@@ -200,7 +201,7 @@ Phases 5 and 6 were built and tested against recorded answers shaped like the do
 3. Instagram (decided to test first): whether a Business Integration System User token (non-expiring, offered by Facebook Login for Business) is accepted for publish and delete. If it is, the 60-day reconnect goes away; if not, the plugin uses the user token with reconnect reminders.
 4. Threads: that role users and Threads testers can publish without App Review; behaviour of the emoji byte-count rule at the 500 limit.
 5. Discord: files per message.
-6. Facebook: that `POST /{page-id}/videos` with `file_url` is accepted on `graph.facebook.com` with a Page token; that `alt_text_custom` is accepted on `POST /{page-id}/photos`; that `business_management` and `publish_video` are granted without review to people with a role on the app.
+6. Facebook: that `POST /{page-id}/videos` with `file_url` is accepted on `graph.facebook.com` with a Page token; that `alt_text_custom` is accepted on `POST /{page-id}/photos`; that `business_management` is granted without review to people with a role on the app; that a video is published without `publish_video`.
 7. Facebook and Instagram: that the token exchange accepts its parameters in a POST body (the documentation shows GET; POST keeps the app secret out of URLs).
 8. Threads: that `threads_delete` is offered to testers; that the redirect address with a query string is accepted as a Redirect Callback URL.
 9. Bluesky: handles on custom domains hosted by Bluesky sign in through `bsky.social`.

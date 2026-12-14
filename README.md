@@ -50,10 +50,11 @@ Not supported yet: mentions, and accounts hosted on a server other than Bluesky'
 Facebook Pages and Instagram share one Meta app. You create it once, in your own Meta developer account; it stays private to you and needs no App Review as long as only people with a role on the app use it for Pages and accounts they manage.
 
 1. Go to [Meta for Developers: create an app](https://developers.facebook.com/apps/creation/), register as a developer if asked, and choose **Create app**. When asked what the app is for, pick the use cases for managing Pages and, if you want Instagram, managing messaging and content on Instagram (the Instagram API **with Facebook Login**). Meta renames these screens from time to time; you are looking for the option that mentions Pages.
-2. In the app's dashboard, under the Facebook Login settings, add the redirect address to **Valid OAuth Redirect URIs**. Social Dispatch shows the exact address to copy when you choose Facebook Pages or Instagram on the connect form. It must match character for character.
-3. Under **App settings → Basic**, copy the **App ID** and **App secret**.
-4. In Social Dispatch, choose **Facebook Pages** (or Instagram), enter the App ID and App secret once, and save. Both platforms use the same pair.
-5. Switch the app from Development to **Live** mode before real use. Posts made by an app in Development mode are visible only to people with a role on the app, and become public when you switch, so delete test posts first.
+2. Under **App settings → Basic**, add your site's domain (for example `example.org`; the connect form shows yours) to **App domains** and save. If Meta refuses the domain, first choose **Add platform** at the bottom of that page, pick **Website** and enter your site's address as the Site URL.
+3. In the app's dashboard, under the Facebook Login settings (**Facebook Login for Business** on some apps), check that **Client OAuth login** and **Web OAuth login** are on, add the redirect address to **Valid OAuth Redirect URIs** and save. Social Dispatch shows the exact address to copy when you choose Facebook Pages or Instagram on the connect form. It looks like `https://example.org/wp-admin/admin-post.php?action=socdis_oauth_callback&platform=facebook` and must match character for character, including everything after the question mark.
+4. Under **App settings → Basic**, copy the **App ID** and **App secret**.
+5. In Social Dispatch, choose **Facebook Pages** (or Instagram), enter the App ID and App secret once, and save. Both platforms use the same pair.
+6. Switch the app from Development to **Live** mode before real use. Posts made by an app in Development mode are visible only to people with a role on the app, and become public when you switch, so delete test posts first.
 
 ### Facebook Pages
 
@@ -61,7 +62,12 @@ Facebook Pages and Instagram share one Meta app. You create it once, in your own
 2. Choose **Facebook Pages → Connect**. Facebook asks you to log in and to pick the Pages to share. You must be able to create content on each Page.
 3. Every Page you pick becomes its own account in Social Dispatch. Label them and set their grants.
 
-Social Dispatch asks for `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `publish_video` and `business_management` (the last is what lets Pages inside a business portfolio appear). It keeps one Page token per Page and discards your personal token. Page tokens do not expire, but stop working if you change your Facebook password, lose your role on the Page or remove the app; the account is then marked "needs reconnecting".
+Social Dispatch asks for `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` and `business_management` (the last is what lets Pages inside a business portfolio appear). It keeps one Page token per Page and discards your personal token. Page tokens do not expire, but stop working if you change your Facebook password, lose your role on the Page or remove the app; the account is then marked "needs reconnecting".
+
+If Facebook's login shows an error:
+
+- **Invalid Scopes: …** The app does not offer the permission named. Add it to the app under **Use cases → Customize**, then connect again.
+- **Can't load URL: the domain of this URL isn't included in the app's domains.** The app domain or the redirect address is missing or differs from what Social Dispatch shows. Repeat steps 2 and 3 of "create the Meta app".
 
 Limits: text, a link (Facebook builds the preview), up to 10 photos, or one video. Photos and video cannot be mixed in one post.
 

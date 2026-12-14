@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- Facebook Pages: connecting no longer stops at "Invalid Scopes: publish_video". That permission is for live video and is no longer asked for.
+- Facebook Pages: the setup steps on the connect form and in the README now say which App domain and redirect address to enter in the Meta app, with your site's own domain shown, and what to do when Facebook answers "Can't load URL".
+
 ### Added
 
 - REST API (`social-dispatch/v1`) for accounts, grants, items, targets, bulk actions and the queue. Every route checks a capability, and refusals do not reveal whether something exists.
