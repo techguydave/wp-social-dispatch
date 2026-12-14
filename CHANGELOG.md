@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0-beta.1] - 2026-12-14
+
 ### Added
 
 - Database tables for accounts, targets, grants and the audit log, created on activation and upgraded by numbered migrations.
