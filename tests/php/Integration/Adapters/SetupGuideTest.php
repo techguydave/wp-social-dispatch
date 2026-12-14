@@ -57,6 +57,28 @@ final class SetupGuideTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Rule: Facebook's steps name this site's own domain for the Meta app's App domains, and its notes list exactly the permissions the login asks for.
+	 *
+	 * Meta refuses the login with "Can't load URL" when the redirect address's host is not among the app's domains.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_facebook_steps_name_the_site_domain_and_the_scopes_asked_for(): void {
+		$setup  = Plugin::instance()->registry()->all()['facebook']->auth()->setup();
+		$domain = (string) wp_parse_url( \SocialDispatch\Accounts\ConnectService::redirect_uri( 'facebook' ), PHP_URL_HOST );
+
+		$this->assertNotSame( '', $domain );
+		$this->assertStringContainsString( $domain . ' to App domains', implode( ' ', $setup['steps'] ) );
+		foreach ( \SocialDispatch\Adapters\Meta\FacebookAdapter::SCOPES as $scope ) {
+			$this->assertStringContainsString( $scope, $setup['notes'][0] );
+		}
+		$this->assertNotContains( 'publish_video', \SocialDispatch\Adapters\Meta\FacebookAdapter::SCOPES, 'publish_video is for live video; Facebook Login rejects it as an invalid scope.' );
+		$this->assertStringNotContainsString( 'publish_video', $setup['notes'][0] );
+	}
+
+	/**
 	 * Rule: the platforms route hands the steps to the form, and only to users who manage the plugin.
 	 *
 	 * @since 0.2.0
