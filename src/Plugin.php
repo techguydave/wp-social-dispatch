@@ -37,6 +37,7 @@ use SocialDispatch\Rest\GrantsController;
 use SocialDispatch\Rest\ItemsController;
 use SocialDispatch\Rest\TargetPresenter;
 use SocialDispatch\Rest\TargetsController;
+use SocialDispatch\Support\MockPlatform;
 use SocialDispatch\Support\RateLimiter;
 use SocialDispatch\Support\SystemClock;
 use SocialDispatch\Targets\EffectiveContent;
@@ -357,7 +358,7 @@ final class Plugin {
 			array(
 				'restNamespace'  => Controller::REST_NAMESPACE,
 				'manageSettings' => current_user_can( self::CAP_MANAGE_SETTINGS ),
-				'mockEnabled'    => defined( 'SOCDIS_ENABLE_MOCK_ADAPTER' ) && true === constant( 'SOCDIS_ENABLE_MOCK_ADAPTER' ),
+				'mockEnabled'    => MockPlatform::enabled(),
 				'adminUrl'       => admin_url( 'admin.php?page=' . self::MENU_SLUG ),
 				'version'        => SOCDIS_VERSION,
 			),

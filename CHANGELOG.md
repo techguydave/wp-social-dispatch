@@ -14,7 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Accounts and permissions screen: the grant matrix for roles and users on each account, account labels, the "different approver" setting and disconnect.
 - Block editor sidebar to share a post or page to your accounts without leaving the editor.
 - Per-user rate limits on grant changes and bulk actions.
-- For developers: with `SOCDIS_ENABLE_MOCK_ADAPTER` set to `true`, a mock account can be added for testing.
+- For developers: a mock account can be added for testing when `SOCDIS_ENABLE_MOCK_ADAPTER` is `true`, or in a development build (the ZIP that CI builds for every merge to `main`, versioned `X.Y.Z-dev.<run>.g<sha>`), which needs no change to `wp-config.php`. Releases, betas and release candidates never turn it on by themselves.
 
 ## [0.2.0-beta.1] - 2026-12-14
 

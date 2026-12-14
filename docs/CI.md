@@ -59,6 +59,15 @@ because Psalm itself needs 8.3.16 or later.
 | Secret scan | gitleaks on the pull request's commits, then on the full history, with `.gitleaks.toml` (adds rules for `SOCDIS_ENCRYPTION_KEY`, Bluesky app passwords and Discord webhook URLs) | No credential is committed |
 | Workflow security | actionlint (with shellcheck), zizmor in its strictest (`pedantic`) persona | Workflow mistakes and insecure workflow patterns |
 
+### `dev-build.yml`: pushes to `main`
+
+Builds the plugin ZIP from the merged commit, stamped
+`X.Y.Z-dev.<run>.g<sha>`, and uploads it as a workflow artifact (kept 30 days,
+never a GitHub Release). The `-dev.` stamp turns the mock platform on, so the
+build can be tried on a site whose `wp-config.php` cannot be edited
+(docs/DEVELOPMENT.md). It repeats no checks: the pull request's CI run already
+tested the same files, so this is one short job.
+
 ### `codeql.yml`: pushes, pull requests, weekly
 
 CodeQL for JavaScript and for GitHub Actions workflows. CodeQL has no PHP

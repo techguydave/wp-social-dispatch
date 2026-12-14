@@ -21,6 +21,7 @@ use SocialDispatch\Crypto\CryptoException;
 use SocialDispatch\Crypto\Secret;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\Plugin;
+use SocialDispatch\Support\MockPlatform;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -89,8 +90,8 @@ final class AccountsController extends Controller {
 			)
 		);
 
-		// Section 6: the mock platform exists only where a developer turned it on.
-		if ( defined( 'SOCDIS_ENABLE_MOCK_ADAPTER' ) && true === constant( 'SOCDIS_ENABLE_MOCK_ADAPTER' ) ) {
+		// Section 6: the mock platform exists only where a developer turned it on, or in a CI development build.
+		if ( MockPlatform::enabled() ) {
 			register_rest_route(
 				self::REST_NAMESPACE,
 				'/accounts/mock',
