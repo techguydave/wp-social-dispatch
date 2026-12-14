@@ -1,6 +1,6 @@
 # Architecture
 
-Status: design for review (Phase 1). Nothing here is built yet. Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
+Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 3; REST routes, job handlers, adapters, notifications and screens are not yet. Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
 
 **Baseline:** WordPress 7.2 is the current stable release. Plugin header: `Requires at least: 7.1`, `Requires PHP: 8.2`, `Update URI: false`. CI tests PHP 8.2 to 8.5 against WordPress 7.1, 7.2 and trunk (see [Decisions made](#12-decisions-made)).
 
@@ -21,7 +21,7 @@ Adapter registry ──► Adapter (Discord | Bluesky | Facebook | Instagram | T
 Http\Client (the only outbound path; SSRF guard) ──► platform APIs
 ```
 
-PHP namespace `SocialDispatch\`, PSR-4 from `src/`. Sub-namespaces: `Accounts`, `Adapters`, `Audit`, `Crypto`, `Http`, `Permissions`, `Queue`, `Rest`, `Targets`, `Workflow`, `Admin`. Mutation testing covers `Permissions` and `Workflow`.
+PHP namespace `SocialDispatch\`, PSR-4 from `src/`. Sub-namespaces: `Access` (WordPress glue for permissions: `map_meta_cap`, the target authoriser), `Accounts`, `Adapters`, `Admin`, `Audit`, `Crypto`, `Database` (schema and migrations), `Grants`, `Http`, `Permissions`, `PostTypes`, `Queue`, `Rest`, `Support`, `Targets`, `Workflow`. `Permissions` and `Workflow` hold only rules with no WordPress calls, so the unit suite covers them fully; mutation testing covers them.
 
 ## 2. Data model
 
@@ -137,7 +137,9 @@ sent ──edit──► syncing_edit ──► sent          sent ──delete�
 
 Rules that hold for every transition:
 
-- Transitions happen only in `Workflow::apply()`, which takes the target, the transition and the actor, checks the table above, and writes state and audit entry in one database transaction. No other code writes `state`.
+- Transitions happen only in `Workflow`: `apply()` for user transitions, `begin_send()` for T9 and T9a, `record()` for what jobs report (T10 to T12, T15, T17, T18 and the second half of T19), and `create()` for T1. Each takes the target, the transition and the actor, checks the table above, and writes state, audit entry and job changes in one database transaction, with a conditional `UPDATE ... WHERE state = %s` as the claim. No other code writes `state`.
+- T9 also returns the target to `pending_approval` (T9a) when its content no longer matches the authorisation hash. On an account that is no longer active, T9 is followed at once by T12.
+- An edit made in `draft`, or in `pending_approval` by someone without Approve, is an edit under Create rights and sets `last_draft_editor_id`. An Approve holder's edit of a pending target is a review edit (section 4.2).
 - A target on a disconnected account is read-only: every transition is refused.
 - Trashing or deleting the WordPress item performs no transition. Target rows are kept. The trash screen warns when any target is `sent` and links to the Social Queue filtered to that item.
 - Editing a target's content in `approved`, `scheduled` or `failed` is not possible in place. The author withdraws it to `draft` first (T6), which clears the authorisation. This keeps "what was approved" equal to "what is sent"; T9 also verifies the hash as a second line of defence.

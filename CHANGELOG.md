@@ -6,9 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- Database tables for accounts, targets, grants and the audit log, created on activation and upgraded by numbered migrations.
+- Per-account permissions: effective grants from user and role grants, the permission truth table (tested against the one in docs/ARCHITECTURE.md), and `socdis_*` meta capabilities resolved through `map_meta_cap`.
+- The per-target state machine: every transition, its permission check and guards, with state, audit entry and job changes written in one transaction. Send jobs re-check the authoriser and the approved content before sending.
+- Credential encryption (XChaCha20-Poly1305 with a key in wp-config.php, bound to its row, with key rotation), a `Secret` wrapper and a scrubber that keeps tokens out of logs and errors.
+- The guarded HTTP client: host allowlists, HTTPS only, public-address checks with DNS pinning, re-checked redirects, size and type caps.
+- The audit log, with daily retention pruning.
+- The private `socdis_social_post` post type.
+- The `socdis_target_transitioned` action.
+
 ### Changed
 
 - The plugin now installs and runs on PHP 8.2 (the minimum was 8.3). CI tests PHP 8.2 to 8.5.
+- The admin menu is now shown to anyone holding a grant on any account, not only to settings managers. Users with no grants still see nothing.
+- Uninstalling with "remove all data" on now also drops the plugin's tables, queued jobs and social posts.
 
 ### Fixed
 

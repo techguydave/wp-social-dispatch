@@ -15,8 +15,11 @@ parameters:
 		- tests/php
 		- tests/zap
 		- bin
+	scanFiles:
+		- vendor/woocommerce/action-scheduler/functions.php
 	scanDirectories:
 		- vendor/wp-phpunit/wp-phpunit/includes
+		- vendor/woocommerce/action-scheduler/classes
 	bootstrapFiles:
 		- tests/php/phpstan-bootstrap.php
 	tmpDir: .cache/phpstan

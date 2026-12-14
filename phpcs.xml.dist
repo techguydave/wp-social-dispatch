@@ -33,6 +33,40 @@
 	<rule ref="WordPress-Docs"/>
 	<rule ref="PHPCompatibilityWP"/>
 
+	<!--
+		The plugin's own capabilities: socdis_manage_settings is a role
+		capability; the rest are meta capabilities resolved by
+		SocialDispatch\Access\MetaCapabilities through map_meta_cap.
+		socdis_made_up is used by a security test that proves unknown
+		socdis_ capabilities are refused.
+	-->
+	<rule ref="WordPress.WP.Capabilities">
+		<properties>
+			<property name="custom_capabilities" type="array">
+				<element value="socdis_manage_settings"/>
+				<element value="socdis_use_plugin"/>
+				<element value="socdis_create"/>
+				<element value="socdis_send"/>
+				<element value="socdis_approve"/>
+				<element value="socdis_manage"/>
+				<element value="socdis_delete"/>
+				<element value="socdis_view_content_target"/>
+				<element value="socdis_edit_content_target"/>
+				<element value="socdis_submit_target"/>
+				<element value="socdis_withdraw_target"/>
+				<element value="socdis_send_target"/>
+				<element value="socdis_approve_target"/>
+				<element value="socdis_reject_target"/>
+				<element value="socdis_reschedule_target"/>
+				<element value="socdis_unschedule_target"/>
+				<element value="socdis_retry_target"/>
+				<element value="socdis_delete_target"/>
+				<element value="socdis_delete_and_repost_target"/>
+				<element value="socdis_made_up"/>
+			</property>
+		</properties>
+	</rule>
+
 	<rule ref="WordPress.WP.I18n">
 		<properties>
 			<property name="text_domain" type="array">

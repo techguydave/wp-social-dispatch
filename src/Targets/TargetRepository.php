@@ -1,0 +1,287 @@
+<?php
+/**
+ * Reads and writes the socdis_targets table.
+ *
+ * See docs/ARCHITECTURE.md, sections 2, 3 and 5.
+ *
+ * @package SocialDispatch
+ * @since   0.2.0
+ */
+
+declare( strict_types = 1 );
+
+namespace SocialDispatch\Targets;
+
+use SocialDispatch\Database\Schema;
+use SocialDispatch\Workflow\State;
+use SocialDispatch\Workflow\TargetStore;
+
+/**
+ * Target storage. Only the Workflow changes `state`, through update_if_state().
+ *
+ * @since 0.2.0
+ */
+final class TargetRepository implements TargetStore {
+
+	/**
+	 * Columns update_if_state() may write.
+	 *
+	 * @since 0.2.0
+	 * @var list<string>
+	 */
+	private const WRITABLE = array(
+		'state',
+		'last_draft_editor_id',
+		'override',
+		'scheduled_at',
+		'authorized_by',
+		'authorized_via',
+		'authorized_hash',
+		'remote_id',
+		'remote_url',
+		'remote_state',
+		'attempts',
+		'last_error',
+		'rejection_comment',
+		'sent_at',
+		'deleted_at',
+	);
+
+	/**
+	 * Columns that hold JSON.
+	 *
+	 * @since 0.2.0
+	 * @var list<string>
+	 */
+	private const JSON_COLUMNS = array( 'override', 'remote_state' );
+
+	/**
+	 * Columns that hold UTC datetimes, written from Unix times.
+	 *
+	 * @since 0.2.0
+	 * @var list<string>
+	 */
+	private const TIME_COLUMNS = array( 'scheduled_at', 'sent_at', 'deleted_at' );
+
+	/**
+	 * How deep atomically() calls are nested, so only the outermost one commits.
+	 *
+	 * @since 0.2.0
+	 * @var int
+	 */
+	private int $depth = 0;
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $target_id The target.
+	 * @return Target|null The target.
+	 */
+	public function find( int $target_id ): ?Target {
+		$wpdb = Schema::db();
+		if ( $target_id <= 0 ) {
+			return null;
+		}
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', Schema::targets(), $target_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; never cached, because jobs must see the latest state.
+		$row = Schema::row( $row );
+		return null === $row ? null : self::hydrate( $row );
+	}
+
+	/**
+	 * Lists the targets of a WordPress item.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $item_id The item.
+	 * @return list<Target> The targets, by ID.
+	 */
+	public function for_item( int $item_id ): array {
+		$wpdb    = Schema::db();
+		$rows    = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE item_id = %d ORDER BY id', Schema::targets(), $item_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+		$targets = array();
+		foreach ( Schema::rows( $rows ) as $row ) {
+			$targets[] = self::hydrate( $row );
+		}
+		return $targets;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int    $item_id     Item.
+	 * @param int    $account_id  Account.
+	 * @param int    $author_id   Author.
+	 * @param string $author_name Author name.
+	 * @return int The new ID, or 0 on a duplicate.
+	 */
+	public function insert_draft( int $item_id, int $account_id, int $author_id, string $author_name ): int {
+		$wpdb  = Schema::db();
+		$now   = Schema::to_datetime( time() );
+		$added = $wpdb->query( $wpdb->prepare( 'INSERT IGNORE INTO %i (item_id, account_id, author_id, author_name, state, attempts, created_at, updated_at) VALUES (%d, %d, %d, %s, %s, 0, %s, %s)', Schema::targets(), $item_id, $account_id, $author_id, mb_substr( $author_name, 0, 190 ), State::Draft->value, $now, $now ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+		return 1 === $added ? (int) $wpdb->insert_id : 0;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int                  $target_id The target.
+	 * @param State                $expected  The state the caller saw.
+	 * @param array<string, mixed> $changes   Column values.
+	 * @return bool Whether exactly this row was updated.
+	 */
+	public function update_if_state( int $target_id, State $expected, array $changes ): bool {
+		$wpdb = Schema::db();
+		$data = array( 'updated_at' => Schema::to_datetime( time() ) );
+		foreach ( $changes as $column => $value ) {
+			if ( ! in_array( $column, self::WRITABLE, true ) ) {
+				continue;
+			}
+			if ( $value instanceof State ) {
+				$value = $value->value;
+			} elseif ( in_array( $column, self::JSON_COLUMNS, true ) ) {
+				$value = null === $value ? null : wp_json_encode( $value );
+			} elseif ( in_array( $column, self::TIME_COLUMNS, true ) ) {
+				$value = Schema::to_datetime( is_int( $value ) ? $value : null );
+			}
+			$data[ $column ] = $value;
+		}
+
+		$updated = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the WHERE on state is the atomic claim (section 5).
+			Schema::targets(),
+			$data,
+			array(
+				'id'    => $target_id,
+				'state' => $expected->value,
+			)
+		);
+		return 1 === $updated;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param callable(): bool $work The work.
+	 * @return bool The work's result; false when it threw.
+	 */
+	public function atomically( callable $work ): bool {
+		$wpdb  = Schema::db();
+		$outer = 0 === $this->depth;
+		if ( $outer ) {
+			$wpdb->query( 'START TRANSACTION' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- transaction control.
+		}
+		++$this->depth;
+		try {
+			$ok = $work();
+		} catch ( \Throwable $e ) {
+			$ok = false;
+		} finally {
+			--$this->depth;
+		}
+		if ( $outer && $ok ) {
+			$wpdb->query( 'COMMIT' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- transaction control.
+		} elseif ( $outer ) {
+			$wpdb->query( 'ROLLBACK' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- transaction control.
+		}
+		return $ok;
+	}
+
+	/**
+	 * Marks a deleted user's targets as orphaned (Example 17); the name snapshot stays.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $user_id The deleted user.
+	 * @return void
+	 */
+	public function orphan_author( int $user_id ): void {
+		$wpdb = Schema::db();
+		$wpdb->update( Schema::targets(), array( 'author_id' => 0 ), array( 'author_id' => $user_id ), array( '%d' ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+		$wpdb->update( Schema::targets(), array( 'last_draft_editor_id' => null ), array( 'last_draft_editor_id' => $user_id ), null, array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+	}
+
+	/**
+	 * Builds a Target from a row.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array<string, mixed> $row The row.
+	 * @return Target The target.
+	 */
+	private static function hydrate( array $row ): Target {
+		return new Target(
+			Schema::int( $row['id'] ?? 0 ),
+			Schema::int( $row['item_id'] ?? 0 ),
+			Schema::int( $row['account_id'] ?? 0 ),
+			Schema::int( $row['author_id'] ?? 0 ),
+			is_string( $row['author_name'] ?? null ) ? $row['author_name'] : '',
+			self::nullable_int( $row['last_draft_editor_id'] ?? null ),
+			State::tryFrom( is_string( $row['state'] ?? null ) ? $row['state'] : '' ) ?? State::Draft,
+			self::json( $row['override'] ?? null ),
+			Schema::to_timestamp( $row['scheduled_at'] ?? null ),
+			self::nullable_int( $row['authorized_by'] ?? null ),
+			self::nullable_string( $row['authorized_via'] ?? null ),
+			self::nullable_string( $row['authorized_hash'] ?? null ),
+			Schema::int( $row['attempts'] ?? 0 ),
+			self::nullable_string( $row['remote_id'] ?? null ),
+			self::nullable_string( $row['remote_url'] ?? null ),
+			self::nullable_string( $row['last_error'] ?? null ),
+			self::nullable_string( $row['rejection_comment'] ?? null ),
+			self::json( $row['remote_state'] ?? null )
+		);
+	}
+
+	/**
+	 * Reads a nullable integer column.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $value Column value.
+	 * @return int|null The integer.
+	 */
+	private static function nullable_int( $value ): ?int {
+		return is_numeric( $value ) ? Schema::int( $value ) : null;
+	}
+
+	/**
+	 * Reads a nullable text column.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $value Column value.
+	 * @return string|null The text.
+	 */
+	private static function nullable_string( $value ): ?string {
+		return is_string( $value ) ? $value : null;
+	}
+
+	/**
+	 * Decodes a nullable JSON column.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $value Column value.
+	 * @return array<string, mixed>|null The object, or null.
+	 */
+	private static function json( $value ): ?array {
+		if ( ! is_string( $value ) ) {
+			return null;
+		}
+		$decoded = json_decode( $value, true );
+		if ( ! is_array( $decoded ) ) {
+			return null;
+		}
+		$clean = array();
+		foreach ( $decoded as $key => $item ) {
+			$clean[ (string) $key ] = $item;
+		}
+		return $clean;
+	}
+}

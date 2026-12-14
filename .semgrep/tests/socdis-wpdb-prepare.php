@@ -19,3 +19,9 @@ $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM t WHERE a = %d', $id ) );
 
 // ok: socdis-wpdb-unprepared-query
 $wpdb->query( 'SELECT 1' );
+
+// ok: socdis-wpdb-unprepared-query
+$wpdb->query( $wpdb->prepare( 'DELETE FROM t WHERE a < %d', $id ) ?? '' );
+
+// ruleid: socdis-wpdb-unprepared-query
+$wpdb->query( $wpdb->prepare( 'DELETE FROM t WHERE a < %d', $id ) ?? $id );

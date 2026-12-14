@@ -20,3 +20,6 @@ rules:
           regex: ^(query|get_results|get_row|get_col|get_var)$
       - pattern-not: $WPDB->$METHOD("...", ...)
       - pattern-not: $WPDB->$METHOD($WPDB->prepare(...), ...)
+      # prepare() returns null for a malformed query; `?? ''` hands query() an
+      # empty string instead, which still runs nothing.
+      - pattern-not: $WPDB->$METHOD($WPDB->prepare(...) ?? '', ...)

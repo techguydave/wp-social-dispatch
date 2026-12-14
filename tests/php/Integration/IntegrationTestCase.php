@@ -1,0 +1,116 @@
+<?php
+/**
+ * Shared setup for tests that use the plugin's tables.
+ *
+ * @package SocialDispatch\Tests
+ * @since   0.2.0
+ */
+
+declare( strict_types = 1 );
+
+namespace SocialDispatch\Tests\Integration;
+
+use SocialDispatch\Crypto\Secret;
+use SocialDispatch\Database\Schema;
+use SocialDispatch\Plugin;
+use WP_UnitTestCase;
+
+/**
+ * Empties the plugin's tables around each test.
+ *
+ * The Workflow commits its own transactions, which also commits the test
+ * framework's per-test transaction; emptying the tables keeps tests apart.
+ *
+ * @since 0.2.0
+ */
+abstract class IntegrationTestCase extends WP_UnitTestCase {
+
+	/**
+	 * Empties the tables and forgets cached grants.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		parent::set_up();
+		self::empty_tables();
+		Plugin::instance()->resolver()->flush();
+	}
+
+	/**
+	 * Empties the tables again.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		self::empty_tables();
+		parent::tear_down();
+	}
+
+	/**
+	 * Deletes every row from the plugin's tables.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	private static function empty_tables(): void {
+		$wpdb = Schema::db();
+		foreach ( Schema::all() as $table ) {
+			$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $table ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test cleanup of the plugin's own tables.
+		}
+	}
+
+	/**
+	 * Connects a test account.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $remote_id Platform-side ID.
+	 * @return int The account ID.
+	 */
+	protected function account( string $remote_id = 'page-1' ): int {
+		return Plugin::instance()->accounts()->connect( 'mock', $remote_id, 'Test page', 'Test', new Secret( '{"token":"EAAtesttoken' . $remote_id . '"}' ), null, 1 );
+	}
+
+	/**
+	 * Gives a principal actions on an account, as an administrator would.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int    $account_id Account.
+	 * @param string $type       'role' or 'user'.
+	 * @param string $principal  Role slug or user ID.
+	 * @param string ...$actions  Action names.
+	 * @return void
+	 */
+	protected function grant( int $account_id, string $type, string $principal, string ...$actions ): void {
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		foreach ( $actions as $action ) {
+			$this->assertTrue( Plugin::instance()->grant_service()->grant( $admin, $account_id, $type, $principal, $action ) );
+		}
+	}
+
+	/**
+	 * Reads audit events, oldest first.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return list<array{event: string, result: string}> The entries.
+	 */
+	protected function audit_events(): array {
+		$wpdb = Schema::db();
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT event, result FROM %i ORDER BY id', Schema::audit_log() ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test read of the plugin's own table.
+		$out  = array();
+		foreach ( Schema::rows( $rows ) as $row ) {
+			$out[] = array(
+				'event'  => is_string( $row['event'] ?? null ) ? $row['event'] : '',
+				'result' => is_string( $row['result'] ?? null ) ? $row['result'] : '',
+			);
+		}
+		return $out;
+	}
+}

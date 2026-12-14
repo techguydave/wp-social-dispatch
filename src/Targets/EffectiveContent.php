@@ -1,0 +1,135 @@
+<?php
+/**
+ * Works out what a target will actually post.
+ *
+ * See docs/ARCHITECTURE.md, section 2 ("Base content versus override"): the
+ * item's base content merged with the target's override.
+ *
+ * @package SocialDispatch
+ * @since   0.2.0
+ */
+
+declare( strict_types = 1 );
+
+namespace SocialDispatch\Targets;
+
+use SocialDispatch\Database\Schema;
+use SocialDispatch\PostTypes\SocialPost;
+use SocialDispatch\Workflow\ContentInspector;
+
+/**
+ * Resolves, fingerprints and minimally validates a target's content.
+ *
+ * Platform-specific rules (lengths, media limits) come with the adapters; in
+ * the meantime this only refuses content with nothing to post.
+ *
+ * @since 0.2.0
+ */
+final class EffectiveContent implements ContentInspector {
+
+	/**
+	 * The resolved content: text, ordered media attachment IDs, alt text by attachment, and link.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Target $target The target.
+	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string} The content.
+	 */
+	public function resolve( Target $target ): array {
+		$base     = self::base( $target->item_id );
+		$override = $target->override ?? array();
+
+		$text  = is_string( $override['text'] ?? null ) ? $override['text'] : $base['text'];
+		$link  = is_string( $override['link'] ?? null ) ? $override['link'] : $base['link'];
+		$media = $base['media'];
+		if ( is_array( $override['media'] ?? null ) ) {
+			$media = array();
+			foreach ( $override['media'] as $id ) {
+				$id = Schema::int( $id );
+				if ( $id > 0 ) {
+					$media[] = $id;
+				}
+			}
+		}
+		$alt = array();
+		if ( is_array( $override['alt'] ?? null ) ) {
+			foreach ( $override['alt'] as $id => $value ) {
+				if ( is_string( $value ) ) {
+					$alt[ absint( $id ) ] = $value;
+				}
+			}
+			ksort( $alt );
+		}
+
+		return array(
+			'text'  => $text,
+			'media' => $media,
+			'alt'   => $alt,
+			'link'  => $link,
+		);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Target $target The target.
+	 * @return string SHA-256 of the resolved content in a fixed key order.
+	 */
+	public function hash( Target $target ): string {
+		$encoded = wp_json_encode( $this->resolve( $target ) );
+		return hash( 'sha256', false === $encoded ? '' : $encoded );
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Target $target The target.
+	 * @return string|null A user-safe reason, or null when valid.
+	 */
+	public function problem( Target $target ): ?string {
+		$content = $this->resolve( $target );
+		if ( '' === trim( $content['text'] ) && array() === $content['media'] && '' === $content['link'] ) {
+			return __( 'There is nothing to post: add text, media or a link.', 'social-dispatch' );
+		}
+		return null;
+	}
+
+	/**
+	 * The item's base content.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $item_id The WordPress item.
+	 * @return array{text: string, media: list<int>, link: string} The base content.
+	 */
+	private static function base( int $item_id ): array {
+		$post = get_post( $item_id );
+		if ( ! $post instanceof \WP_Post ) {
+			return array(
+				'text'  => '',
+				'media' => array(),
+				'link'  => '',
+			);
+		}
+		$thumbnail = absint( get_post_thumbnail_id( $post ) );
+
+		// A social post is its own content; a shared post is announced with its title and link.
+		if ( SocialPost::TYPE === $post->post_type ) {
+			return array(
+				'text'  => $post->post_content,
+				'media' => $thumbnail > 0 ? array( $thumbnail ) : array(),
+				'link'  => '',
+			);
+		}
+		$link = get_permalink( $post );
+		return array(
+			'text'  => get_the_title( $post ),
+			'media' => $thumbnail > 0 ? array( $thumbnail ) : array(),
+			'link'  => false === $link ? '' : $link,
+		);
+	}
+}

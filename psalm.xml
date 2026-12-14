@@ -30,7 +30,23 @@
 		<file name="tools/psalm/vendor/php-stubs/wordpress-stubs/wordpress-stubs.php" preloadClasses="true"/>
 		<file name="tests/php/phpstan-bootstrap.php"/>
 		<file name="tests/psalm/wordpress-taint.phpstub"/>
+		<file name="tests/psalm/wordpress-constants.phpstub"/>
+		<!-- Action Scheduler is a runtime dependency: its API is read, not analysed. -->
+		<file name="vendor/woocommerce/action-scheduler/functions.php"/>
 	</stubs>
+	<extraFiles>
+		<directory name="vendor/woocommerce/action-scheduler/classes"/>
+		<directory name="vendor/woocommerce/action-scheduler/deprecated"/>
+	</extraFiles>
+	<issueHandlers>
+		<!--
+			#[\Override] only takes effect from PHP 8.3 and the plugin supports 8.2.
+			Semgrep's PHP parser also misreads a class that uses it, which breaks
+			the socdis-wpdb-unprepared-query rule. Psalm is here for taint
+			analysis; PHPStan checks overrides through the interfaces.
+		-->
+		<MissingOverrideAttribute errorLevel="suppress"/>
+	</issueHandlers>
 	<globals>
 		<var name="wpdb" type="\wpdb"/>
 		<var name="GLOBALS" type="array{wpdb: \wpdb}"/>

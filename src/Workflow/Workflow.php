@@ -1,0 +1,659 @@
+<?php
+/**
+ * The only code that changes a target's state.
+ *
+ * Implements the per-target state machine in docs/ARCHITECTURE.md, section 3:
+ * it checks the transition table, the permission for user transitions, and
+ * each transition's guards, then writes the state, the audit entry and any
+ * job change in one database transaction.
+ *
+ * @package SocialDispatch
+ * @since   0.2.0
+ */
+
+declare( strict_types = 1 );
+
+namespace SocialDispatch\Workflow;
+
+use SocialDispatch\Permissions\Action;
+use SocialDispatch\Permissions\TargetAbility;
+use SocialDispatch\Targets\Target;
+
+/**
+ * Applies transitions to targets.
+ *
+ * @since 0.2.0
+ */
+final class Workflow {
+
+	/**
+	 * Seconds in the past a requested time may be and still count as "now",
+	 * so that a form submitted a moment after its time is not refused.
+	 *
+	 * @since 0.2.0
+	 * @var int
+	 */
+	public const PAST_GRACE = 60;
+
+	/**
+	 * Send attempts allowed in one run: the first try plus the retries at
+	 * 1, 5, 15, 60 and 180 minutes (section 5).
+	 *
+	 * @since 0.2.0
+	 * @var int
+	 */
+	public const MAX_ATTEMPTS = 6;
+
+	/**
+	 * Builds the workflow.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param TargetStore        $targets  Target storage.
+	 * @param Authorizer         $auth     Permission checks.
+	 * @param AuditSink          $audit    Audit log.
+	 * @param JobQueue           $queue    Background jobs.
+	 * @param ContentInspector   $content  Content validation and hashing.
+	 * @param Clock              $clock    Current time.
+	 * @param TransitionListener $listener Told about committed transitions.
+	 */
+	public function __construct(
+		private readonly TargetStore $targets,
+		private readonly Authorizer $auth,
+		private readonly AuditSink $audit,
+		private readonly JobQueue $queue,
+		private readonly ContentInspector $content,
+		private readonly Clock $clock,
+		private readonly TransitionListener $listener,
+	) {
+	}
+
+	/**
+	 * T1: adds an account to an item, creating a draft target.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int    $item_id    The WordPress item.
+	 * @param int    $account_id The account.
+	 * @param int    $actor_id   The creating user.
+	 * @param string $actor_name The creating user's display name.
+	 * @return Outcome OK with the new target; denied; or conflict when one already exists.
+	 */
+	public function create( int $item_id, int $account_id, int $actor_id, string $actor_name ): Outcome {
+		if ( ! $this->auth->can_create( $actor_id, $account_id, $item_id ) ) {
+			$this->audit->record(
+				'target.create',
+				'denied',
+				$actor_id,
+				null,
+				array(
+					'item_id'    => $item_id,
+					'account_id' => $account_id,
+				)
+			);
+			return Outcome::refused( Outcome::DENIED );
+		}
+
+		$id = 0;
+		$ok = $this->targets->atomically(
+			function () use ( $item_id, $account_id, $actor_id, $actor_name, &$id ): bool {
+				$id = $this->targets->insert_draft( $item_id, $account_id, $actor_id, $actor_name );
+				if ( $id <= 0 ) {
+					return false;
+				}
+				$this->audit->record( 'target.create', 'ok', $actor_id, $this->targets->find( $id ) );
+				return true;
+			}
+		);
+
+		if ( ! $ok ) {
+			return Outcome::refused( Outcome::CONFLICT, 'already_exists' );
+		}
+		return Outcome::ok( $this->targets->find( $id ) );
+	}
+
+	/**
+	 * Applies a user-started transition (T2 to T8, T13, T14, T16, T19).
+	 *
+	 * Arguments by transition:
+	 * - send, reschedule: `scheduled_at` (Unix time; send defaults to now);
+	 * - reject: `comment` (required);
+	 * - edit: `override` (the new override array);
+	 * - delete_and_repost: `confirm` (must be true).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int                  $target_id  The target.
+	 * @param Transition           $transition The transition.
+	 * @param int                  $actor_id   The acting user.
+	 * @param array<string, mixed> $args       Transition arguments.
+	 * @return Outcome What happened.
+	 */
+	public function apply( int $target_id, Transition $transition, int $actor_id, array $args = array() ): Outcome {
+		$ability = $transition->ability();
+		$target  = $this->targets->find( $target_id );
+		if ( null === $ability || null === $target ) {
+			return Outcome::refused( Outcome::DENIED );
+		}
+
+		if ( ! $transition->leaves( $target->state ) ) {
+			// Say "wrong state" only to someone allowed to see the target at all.
+			if ( $this->auth->can( $actor_id, TargetAbility::ViewContent, $target ) ) {
+				return Outcome::refused( Outcome::INVALID_STATE );
+			}
+			return Outcome::refused( Outcome::DENIED );
+		}
+
+		if ( ! $this->auth->can( $actor_id, $ability, $target ) ) {
+			$this->audit->record( 'target.' . $transition->value, 'denied', $actor_id, $target, array( 'state' => $target->state->value ) );
+			return Outcome::refused( Outcome::DENIED );
+		}
+
+		$plan = $this->plan_user_transition( $transition, $target, $actor_id, $args );
+		if ( $plan instanceof Outcome ) {
+			return $plan;
+		}
+
+		return $this->commit( $target, $transition, $actor_id, $plan['changes'], $plan['jobs'], $plan['context'] );
+	}
+
+	/**
+	 * Changes the content of a draft or pending target, without a state change.
+	 *
+	 * Rule: an edit counts as an author's edit (and so blocks approval under
+	 * the different-approver rule) when it is made in draft, or in pending by
+	 * someone without Approve. An Approve holder's edit of a pending target is
+	 * a review edit (section 4.2).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int                  $target_id The target.
+	 * @param int                  $actor_id  The editing user.
+	 * @param array<string, mixed> $override  The new override.
+	 * @return Outcome What happened.
+	 */
+	public function edit_content( int $target_id, int $actor_id, array $override ): Outcome {
+		$target = $this->targets->find( $target_id );
+		if ( null === $target ) {
+			return Outcome::refused( Outcome::DENIED );
+		}
+		if ( State::Draft !== $target->state && State::PendingApproval !== $target->state ) {
+			if ( $this->auth->can( $actor_id, TargetAbility::ViewContent, $target ) ) {
+				return Outcome::refused( Outcome::INVALID_STATE );
+			}
+			return Outcome::refused( Outcome::DENIED );
+		}
+		if ( ! $this->auth->can( $actor_id, TargetAbility::EditContent, $target ) ) {
+			$this->audit->record( 'target.edit_content', 'denied', $actor_id, $target );
+			return Outcome::refused( Outcome::DENIED );
+		}
+
+		$review  = State::PendingApproval === $target->state && $this->auth->holds( $actor_id, $target->account_id, Action::Approve );
+		$changes = array( 'override' => $override );
+		if ( ! $review ) {
+			$changes['last_draft_editor_id'] = $actor_id;
+		}
+
+		$ok = $this->targets->atomically(
+			function () use ( $target, $actor_id, $changes, $review ): bool {
+				if ( ! $this->targets->update_if_state( $target->id, $target->state, $changes ) ) {
+					return false;
+				}
+				$this->audit->record( 'target.edit_content', 'ok', $actor_id, $target, array( 'review_edit' => $review ) );
+				return true;
+			}
+		);
+
+		return $ok ? Outcome::ok( $this->targets->find( $target_id ) ) : Outcome::refused( Outcome::CONFLICT );
+	}
+
+	/**
+	 * T9 and T9a: what a send job does first.
+	 *
+	 * Claims the target for sending when its authoriser still holds the right
+	 * and its content still matches what was authorised. Otherwise the target
+	 * returns to pending approval (T9a). On an account that is no longer
+	 * active it is claimed and failed at once (T9 then T12).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $target_id The target.
+	 * @return Outcome OK with the target in `sending` (or `pending_approval`, `failed`); invalid_state when the job is stale.
+	 */
+	public function begin_send( int $target_id ): Outcome {
+		$target = $this->targets->find( $target_id );
+		if ( null === $target ) {
+			return Outcome::refused( Outcome::DENIED );
+		}
+		if ( State::Scheduled !== $target->state ) {
+			return Outcome::refused( Outcome::INVALID_STATE );
+		}
+
+		$authoriser = $target->authorized_by ?? 0;
+		$right      = 'send' === $target->authorized_via ? Action::Send : Action::Approve;
+
+		if ( ! $this->auth->account_active( $target->account_id ) ) {
+			$claimed = $this->commit( $target, Transition::Claim, $authoriser, array( 'attempts' => $target->attempts + 1 ), array(), array() );
+			if ( ! $claimed->is_ok() || null === $claimed->target ) {
+				return $claimed;
+			}
+			return $this->commit( $claimed->target, Transition::Fail, 0, array( 'last_error' => 'account_not_active' ), array(), array( 'reason' => 'account_not_active' ) );
+		}
+
+		if ( $authoriser <= 0 || ! $this->auth->holds( $authoriser, $target->account_id, $right ) ) {
+			return $this->revoke( $target, 'authorization_revoked' );
+		}
+
+		if ( null === $target->authorized_hash || ! hash_equals( $target->authorized_hash, $this->content->hash( $target ) ) ) {
+			return $this->revoke( $target, 'content_changed' );
+		}
+
+		return $this->commit( $target, Transition::Claim, $authoriser, array( 'attempts' => $target->attempts + 1 ), array(), array() );
+	}
+
+	/**
+	 * Records what a job found: T10, T11, T12, T15, T17, T18 and T19's repost.
+	 *
+	 * Arguments by transition:
+	 * - publish: `remote_id`, `remote_url`;
+	 * - requeue: `retry_at` (Unix time), `error`;
+	 * - fail, delete_failed: `error`;
+	 * - edit_synced: `ok` (bool), `error` when not ok;
+	 * - deleted, repost: none. Repost needs `$actor_id` to be the user who asked.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int                  $target_id  The target.
+	 * @param Transition           $transition The transition.
+	 * @param int                  $actor_id   The user the job acts for; 0 for the system.
+	 * @param array<string, mixed> $args       Transition arguments.
+	 * @return Outcome What happened.
+	 */
+	public function record( int $target_id, Transition $transition, int $actor_id, array $args = array() ): Outcome {
+		$target = $this->targets->find( $target_id );
+		if ( null === $target || null !== $transition->ability() || Transition::Claim === $transition || Transition::Revoke === $transition ) {
+			return Outcome::refused( Outcome::DENIED );
+		}
+		if ( ! $transition->leaves( $target->state ) ) {
+			return Outcome::refused( Outcome::INVALID_STATE );
+		}
+
+		$now     = $this->clock->now();
+		$error   = self::string_arg( $args, 'error' );
+		$changes = array();
+		$jobs    = array();
+		$context = array();
+
+		switch ( $transition ) {
+			case Transition::Publish:
+				$changes = array(
+					'remote_id'    => self::string_arg( $args, 'remote_id' ),
+					'remote_url'   => self::string_arg( $args, 'remote_url' ),
+					'remote_state' => null,
+					'last_error'   => null,
+					'sent_at'      => $now,
+				);
+				break;
+
+			case Transition::Requeue:
+				if ( $target->attempts >= self::MAX_ATTEMPTS ) {
+					return Outcome::refused( Outcome::GUARD_FAILED, 'attempts_exhausted' );
+				}
+				$retry_at = max( $now, self::int_arg( $args, 'retry_at' ) ?? $now );
+				$changes  = array( 'last_error' => $error );
+				$jobs[]   = array( 'send', $target->authorized_by ?? 0, $retry_at );
+				$context  = array( 'retry_at' => $retry_at );
+				break;
+
+			case Transition::Fail:
+			case Transition::DeleteFailed:
+				$changes = array( 'last_error' => $error );
+				break;
+
+			case Transition::EditSynced:
+				$synced  = true === ( $args['ok'] ?? false );
+				$changes = array(
+					'remote_state' => null,
+					'last_error'   => $synced ? null : $error,
+				);
+				if ( ! $synced ) {
+					// The platform still shows the old content, so the target must too.
+					$previous            = $target->remote_state['previous_override'] ?? null;
+					$changes['override'] = is_array( $previous ) ? $previous : null;
+				}
+				$context = array( 'synced' => $synced );
+				break;
+
+			case Transition::Deleted:
+				$changes = array(
+					'deleted_at' => $now,
+					'last_error' => null,
+				);
+				break;
+
+			case Transition::Repost:
+				$plan = $this->plan_repost( $target, $actor_id, $now );
+				if ( $plan instanceof Outcome ) {
+					return $plan;
+				}
+				$changes = $plan['changes'];
+				$jobs    = $plan['jobs'];
+				break;
+		}
+
+		return $this->commit( $target, $transition, $actor_id, $changes, $jobs, $context );
+	}
+
+	/**
+	 * Works out the changes and jobs for a user transition, or why it is refused.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Transition           $transition The transition.
+	 * @param Target               $target     The target.
+	 * @param int                  $actor_id   The acting user.
+	 * @param array<string, mixed> $args       Transition arguments.
+	 * @return array{changes: array<string, mixed>, jobs: list<array{0: string, 1: int, 2?: int|bool}>, context: array<string, mixed>}|Outcome The plan, or a refusal.
+	 */
+	private function plan_user_transition( Transition $transition, Target $target, int $actor_id, array $args ): array|Outcome {
+		$now     = $this->clock->now();
+		$changes = array();
+		$jobs    = array();
+		$context = array();
+
+		switch ( $transition ) {
+			case Transition::Submit:
+				$problem = $this->content->problem( $target );
+				if ( null !== $problem ) {
+					return Outcome::refused( Outcome::GUARD_FAILED, 'content_invalid', $problem );
+				}
+				$changes = array( 'rejection_comment' => null );
+				break;
+
+			case Transition::Send:
+			case Transition::Approve:
+				$problem = $this->content->problem( $target );
+				if ( null !== $problem ) {
+					return Outcome::refused( Outcome::GUARD_FAILED, 'content_invalid', $problem );
+				}
+				if ( Transition::Send === $transition ) {
+					$when = self::int_arg( $args, 'scheduled_at' ) ?? $now;
+					if ( $when < $now - self::PAST_GRACE ) {
+						return Outcome::refused( Outcome::GUARD_FAILED, 'time_in_past' );
+					}
+				} else {
+					$when = $target->scheduled_at ?? $now;
+				}
+				$when    = max( $when, $now );
+				$changes = array(
+					'scheduled_at'    => $when,
+					'authorized_by'   => $actor_id,
+					'authorized_via'  => Transition::Send === $transition ? 'send' : 'approve',
+					'authorized_hash' => $this->content->hash( $target ),
+					'attempts'        => 0,
+					'last_error'      => null,
+				);
+				$jobs[]  = array( 'send', $actor_id, $when );
+				break;
+
+			case Transition::Reject:
+				$comment = trim( self::string_arg( $args, 'comment' ) ?? '' );
+				if ( '' === $comment ) {
+					return Outcome::refused( Outcome::GUARD_FAILED, 'comment_required' );
+				}
+				$changes = array( 'rejection_comment' => $comment );
+				break;
+
+			case Transition::Withdraw:
+				$changes = self::cleared_authorisation();
+				if ( State::Scheduled === $target->state ) {
+					$jobs[] = array( 'cancel_send', 0 );
+				}
+				break;
+
+			case Transition::Unschedule:
+				$jobs[] = array( 'cancel_send', 0 );
+				break;
+
+			case Transition::Reschedule:
+				$when = self::int_arg( $args, 'scheduled_at' );
+				if ( null === $when || $when < $now - self::PAST_GRACE ) {
+					return Outcome::refused( Outcome::GUARD_FAILED, 'time_in_past' );
+				}
+				$when    = max( $when, $now );
+				$changes = array( 'scheduled_at' => $when );
+				if ( State::Scheduled === $target->state ) {
+					$jobs[] = array( 'cancel_send', 0 );
+				}
+				// The job re-checks the authoriser, not whoever moved the time.
+				$jobs[] = array( 'send', $target->authorized_by ?? 0, $when );
+				break;
+
+			case Transition::Retry:
+				if ( null === $target->authorized_hash || ! hash_equals( $target->authorized_hash, $this->content->hash( $target ) ) ) {
+					return Outcome::refused( Outcome::GUARD_FAILED, 'content_changed' );
+				}
+				$changes = array(
+					'attempts'   => 0,
+					'last_error' => null,
+				);
+				$jobs[]  = array( 'send', $target->authorized_by ?? 0, $now );
+				break;
+
+			case Transition::Edit:
+				$override = self::array_arg( $args, 'override' );
+				if ( null === $override ) {
+					return Outcome::refused( Outcome::GUARD_FAILED, 'content_invalid' );
+				}
+				$problem = $this->content->problem( $target->with_override( $override ) );
+				if ( null !== $problem ) {
+					return Outcome::refused( Outcome::GUARD_FAILED, 'content_invalid', $problem );
+				}
+				$changes = array(
+					'override'     => $override,
+					'remote_state' => array( 'previous_override' => $target->override ),
+				);
+				$jobs[]  = array( 'edit', $actor_id );
+				break;
+
+			case Transition::Delete:
+			case Transition::DeleteAndRepost:
+				$repost = Transition::DeleteAndRepost === $transition;
+				if ( $repost && true !== ( $args['confirm'] ?? false ) ) {
+					return Outcome::refused( Outcome::GUARD_FAILED, 'confirmation_required' );
+				}
+				$jobs[]  = array( 'delete', $actor_id, $repost );
+				$context = array( 'repost' => $repost );
+				break;
+		}
+
+		return array(
+			'changes' => $changes,
+			'jobs'    => $jobs,
+			'context' => $context,
+		);
+	}
+
+	/**
+	 * Works out T19's second half: a new authorisation after the delete.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Target $target   The deleted target.
+	 * @param int    $actor_id The user who asked to delete and repost.
+	 * @param int    $now      Current time.
+	 * @return array{changes: array<string, mixed>, jobs: list<array{0: string, 1: int, 2?: int|bool}>}|Outcome The plan, or a refusal.
+	 */
+	private function plan_repost( Target $target, int $actor_id, int $now ): array|Outcome {
+		$send    = $this->auth->holds( $actor_id, $target->account_id, Action::Send );
+		$approve = $send || $this->auth->holds( $actor_id, $target->account_id, Action::Approve );
+		if ( $actor_id <= 0 || ! $approve ) {
+			$this->audit->record( 'target.repost', 'denied', $actor_id, $target );
+			return Outcome::refused( Outcome::DENIED );
+		}
+		$problem = $this->content->problem( $target );
+		if ( null !== $problem ) {
+			return Outcome::refused( Outcome::GUARD_FAILED, 'content_invalid', $problem );
+		}
+		return array(
+			'changes' => array(
+				'scheduled_at'    => $now,
+				'authorized_by'   => $actor_id,
+				'authorized_via'  => $send ? 'send' : 'approve',
+				'authorized_hash' => $this->content->hash( $target ),
+				'attempts'        => 0,
+				'remote_id'       => null,
+				'remote_url'      => null,
+				'last_error'      => null,
+			),
+			'jobs'    => array( array( 'send', $actor_id, $now ) ),
+		);
+	}
+
+	/**
+	 * T9a: returns a scheduled target to pending approval.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Target $target The scheduled target.
+	 * @param string $reason Why: "authorization_revoked" or "content_changed".
+	 * @return Outcome What happened.
+	 */
+	private function revoke( Target $target, string $reason ): Outcome {
+		return $this->commit( $target, Transition::Revoke, 0, self::cleared_authorisation(), array(), array( 'reason' => $reason ) );
+	}
+
+	/**
+	 * Writes a transition: conditional state update, audit entry and jobs, in one transaction.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Target                                       $target     The target as read.
+	 * @param Transition                                   $transition The transition.
+	 * @param int                                          $actor_id   Acting user; 0 for the system.
+	 * @param array<string, mixed>                         $changes    Column changes besides the state.
+	 * @param list<array{0: string, 1: int, 2?: int|bool}> $jobs       Jobs to queue or cancel.
+	 * @param array<string, mixed>                         $context    Extra audit details.
+	 * @return Outcome OK, or conflict when another worker changed the target first.
+	 */
+	private function commit( Target $target, Transition $transition, int $actor_id, array $changes, array $jobs, array $context ): Outcome {
+		$changes['state'] = $transition->to();
+
+		$ok = $this->targets->atomically(
+			function () use ( $target, $transition, $actor_id, $changes, $jobs, $context ): bool {
+				if ( ! $this->targets->update_if_state( $target->id, $target->state, $changes ) ) {
+					return false;
+				}
+				foreach ( $jobs as $job ) {
+					$this->run_job_change( $target->id, $job );
+				}
+				$context['from'] = $target->state->value;
+				$context['to']   = $transition->to()->value;
+				$this->audit->record( 'target.' . $transition->value, 'ok', $actor_id, $target, $context );
+				return true;
+			}
+		);
+
+		if ( ! $ok ) {
+			return Outcome::refused( Outcome::CONFLICT );
+		}
+
+		$after = $this->targets->find( $target->id );
+		if ( null !== $after ) {
+			$this->listener->transitioned( $target, $after, $transition, $actor_id );
+		}
+		return Outcome::ok( $after );
+	}
+
+	/**
+	 * Queues or cancels one job.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int                                    $target_id The target.
+	 * @param array{0: string, 1: int, 2?: int|bool} $job       Kind, actor and, for send, the time or, for delete, the repost flag.
+	 * @return void
+	 */
+	private function run_job_change( int $target_id, array $job ): void {
+		$extra = $job[2] ?? null;
+		switch ( $job[0] ) {
+			case 'send':
+				$this->queue->queue_send( $target_id, $job[1], is_int( $extra ) ? $extra : $this->clock->now() );
+				break;
+			case 'cancel_send':
+				$this->queue->cancel_send( $target_id );
+				break;
+			case 'edit':
+				$this->queue->queue_edit( $target_id, $job[1] );
+				break;
+			case 'delete':
+				$this->queue->queue_delete( $target_id, $job[1], true === $extra );
+				break;
+		}
+	}
+
+	/**
+	 * The column values that clear an authorisation.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array<string, mixed> The changes.
+	 */
+	private static function cleared_authorisation(): array {
+		return array(
+			'authorized_by'   => null,
+			'authorized_via'  => null,
+			'authorized_hash' => null,
+			'attempts'        => 0,
+		);
+	}
+
+	/**
+	 * Reads a string argument.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array<string, mixed> $args The arguments.
+	 * @param string               $name The argument name.
+	 * @return string|null The value, or null when missing or not a string.
+	 */
+	private static function string_arg( array $args, string $name ): ?string {
+		$value = $args[ $name ] ?? null;
+		return is_string( $value ) ? $value : null;
+	}
+
+	/**
+	 * Reads an array argument with string keys.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array<string, mixed> $args The arguments.
+	 * @param string               $name The argument name.
+	 * @return array<string, mixed>|null The value, or null when missing or not an array.
+	 */
+	private static function array_arg( array $args, string $name ): ?array {
+		$value = $args[ $name ] ?? null;
+		if ( ! is_array( $value ) ) {
+			return null;
+		}
+		$clean = array();
+		foreach ( $value as $key => $item ) {
+			$clean[ (string) $key ] = $item;
+		}
+		return $clean;
+	}
+
+	/**
+	 * Reads an integer argument.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array<string, mixed> $args The arguments.
+	 * @param string               $name The argument name.
+	 * @return int|null The value, or null when missing or not an integer.
+	 */
+	private static function int_arg( array $args, string $name ): ?int {
+		$value = $args[ $name ] ?? null;
+		return is_int( $value ) ? $value : null;
+	}
+}

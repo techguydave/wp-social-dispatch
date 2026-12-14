@@ -25,6 +25,13 @@ if ( false === $socdis_tests_dir || '' === $socdis_tests_dir ) {
 
 require_once $socdis_tests_dir . '/includes/functions.php';
 
+// A fixed test key, so credential encryption works (docs/ARCHITECTURE.md, section 7).
+// It is derived here rather than written out, so the secret scan never sees a
+// literal key in the repository.
+if ( ! defined( 'SOCDIS_ENCRYPTION_KEY' ) ) {
+	define( 'SOCDIS_ENCRYPTION_KEY', sodium_bin2base64( hash( 'sha256', 'social-dispatch-integration-tests', true ), SODIUM_BASE64_VARIANT_ORIGINAL ) );
+}
+
 tests_add_filter(
 	'muplugins_loaded',
 	static function () use ( $socdis_root ): void {

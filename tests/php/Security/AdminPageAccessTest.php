@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Tests\Security;
 
+use SocialDispatch\Access\MetaCapabilities;
 use SocialDispatch\Plugin;
 use WPDieException;
 use WP_UnitTestCase;
@@ -57,13 +58,15 @@ final class AdminPageAccessTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The menu entry requires the settings capability, which subscribers lack.
+	 * The menu entry requires the plugin's use capability, which users without grants lack.
 	 *
 	 * WordPress records every add_menu_page() call and hides entries whose
 	 * stored capability the user lacks, so the rule to protect is that the
-	 * stored capability is socdis_manage_settings and not something broader.
+	 * stored capability is socdis_use_plugin, which map_meta_cap grants only
+	 * to settings managers and grant holders (section 4.4).
 	 *
 	 * @since 0.1.0
+	 * @since 0.2.0 The menu capability is socdis_use_plugin.
 	 *
 	 * @return void
 	 */
@@ -79,8 +82,9 @@ final class AdminPageAccessTest extends WP_UnitTestCase {
 
 		$capabilities = $this->menu_capabilities( Plugin::MENU_SLUG );
 
-		$this->assertSame( array( Plugin::CAP_MANAGE_SETTINGS ), $capabilities );
-		$this->assertFalse( user_can( $subscriber, Plugin::CAP_MANAGE_SETTINGS ) );
+		$this->assertSame( array( MetaCapabilities::USE_PLUGIN ), $capabilities );
+		$this->assertFalse( user_can( $subscriber, MetaCapabilities::USE_PLUGIN ) );
+		$this->assertTrue( user_can( self::factory()->user->create( array( 'role' => 'administrator' ) ), MetaCapabilities::USE_PLUGIN ) );
 	}
 
 	/**
