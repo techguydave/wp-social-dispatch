@@ -6,11 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Changed
-
-- The plugin prefix is now `socdis_` / `SOCDIS_` (was `sd_` / `SD_`): capabilities, hooks, options, constants and database table names. 0.1.0 was never released, so nothing needs migrating.
-
-## [0.1.0] - 2026-12-13
+## [0.1.0] - 2026-12-14
 
 ### Added
 

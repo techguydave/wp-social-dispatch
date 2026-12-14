@@ -145,11 +145,15 @@ These are settings in GitHub, not files in the repository.
 - **Branch ruleset for `main`.** Settings → Rules → Rulesets → New branch
   ruleset, target the default branch, and turn on:
   - restrict deletions and block force pushes;
-  - require a pull request before merging, with one approval, dismiss stale
-    approvals, and require review from code owners;
+  - require a pull request before merging. With a single maintainer the
+    required approvals are 0 and code-owner review is off, because GitHub does
+    not let a pull request's author approve it; raise them to one approval,
+    dismiss stale approvals and code-owner review once a second maintainer
+    joins;
   - require status checks to pass, with the branch up to date: every job in
     `ci.yml` except the trunk cells of the integration matrix;
-  - require signed commits;
-  - require linear history.
+  - require signed commits (squash merges are signed by GitHub, so unsigned
+    branch commits can still be merged);
+  - require linear history, with squash as the only merge method.
 
   Rulesets on private repositories need GitHub Pro, Team or Enterprise.
