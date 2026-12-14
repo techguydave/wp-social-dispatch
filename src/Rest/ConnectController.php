@@ -89,6 +89,7 @@ final class ConnectController extends Controller {
 					'app'        => array( 'type' => 'string' ),
 					'app_id'     => array( 'type' => 'string' ),
 					'app_secret' => array( 'type' => 'string' ),
+					'app_config' => array( 'type' => 'string' ),
 				),
 			)
 		);
@@ -120,6 +121,7 @@ final class ConnectController extends Controller {
 		foreach ( $this->registry->all() as $slug => $adapter ) {
 			$strategy = $adapter->auth();
 			$app      = $strategy->app();
+			$config   = '' === $app ? null : $strategy->app_config();
 			$out[]    = array(
 				'slug'         => $slug,
 				'name'         => $adapter->name(),
@@ -129,7 +131,9 @@ final class ConnectController extends Controller {
 				'app'          => '' === $app ? null : array(
 					'key'        => $app,
 					'app_id'     => $this->apps->id( $app ),
-					'configured' => $this->apps->has( $app ),
+					// Not ready until the extra setting is there too, so the form keeps asking for it.
+					'configured' => $this->apps->has( $app ) && ( null === $config || '' !== $this->apps->config( $app ) ),
+					'config'     => null === $config ? null : $config + array( 'value' => $this->apps->config( $app ) ),
 				),
 				'redirect_uri' => AuthStrategy::OAUTH === $strategy->type() ? ConnectService::redirect_uri( $slug ) : '',
 				'capabilities' => $adapter->capabilities()->to_array(),
@@ -139,7 +143,7 @@ final class ConnectController extends Controller {
 	}
 
 	/**
-	 * Saves a platform app's ID and secret.
+	 * Saves a platform app's ID and secret, and its extra setting where the platform has one.
 	 *
 	 * @since 0.2.0
 	 *
@@ -157,16 +161,25 @@ final class ConnectController extends Controller {
 		$key    = sanitize_key( self::string_param( $request, 'app' ) );
 		$id     = trim( self::string_param( $request, 'app_id' ) );
 		$secret = trim( self::string_param( $request, 'app_secret' ) );
+		$config = trim( self::string_param( $request, 'app_config' ) );
 		$known  = false;
+		$extra  = false;
 		foreach ( $this->registry->all() as $adapter ) {
-			$known = $known || ( '' !== $key && $adapter->auth()->app() === $key );
+			$mine  = '' !== $key && $adapter->auth()->app() === $key;
+			$known = $known || $mine;
+			$extra = $extra || ( $mine && null !== $adapter->auth()->app_config() );
 		}
 		// App IDs and secrets are plain tokens on every platform; anything else is a typing mistake or an attack.
 		if ( ! $known || 1 !== preg_match( '/^[A-Za-z0-9_.\-]{1,128}$/', $id ) || 1 !== preg_match( '/^[A-Za-z0-9_.\-]{8,256}$/', $secret ) ) {
 			return new WP_Error( 'socdis_invalid', __( 'Enter the app ID and the app secret exactly as the platform shows them.', 'social-dispatch' ), array( 'status' => 400 ) );
 		}
+		// The extra setting is an ID on the one platform that has one; an app without one stores none, whatever was sent.
+		if ( $extra && 1 !== preg_match( '/^[0-9]{5,32}$/', $config ) ) {
+			return new WP_Error( 'socdis_invalid', __( 'Enter the configuration ID as a number, exactly as the platform shows it.', 'social-dispatch' ), array( 'status' => 400 ) );
+		}
+		$config = $extra ? $config : '';
 		try {
-			$this->apps->save( $key, $id, new Secret( $secret ) );
+			$this->apps->save( $key, $id, new Secret( $secret ), $config );
 		} catch ( CryptoException $e ) {
 			return self::no_key();
 		}
@@ -176,6 +189,7 @@ final class ConnectController extends Controller {
 				'key'        => $key,
 				'app_id'     => $id,
 				'configured' => true,
+				'app_config' => $config,
 			)
 		);
 	}

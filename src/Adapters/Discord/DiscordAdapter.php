@@ -225,6 +225,15 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 0.2.0
+	 */
+	public function app_config(): ?array {
+		return null;
+	}
+
+	/**
 	 * Not an OAuth platform.
 	 *
 	 * @since 0.2.0

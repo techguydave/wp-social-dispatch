@@ -131,6 +131,15 @@ final class FakeOAuthAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 0.2.0
+	 */
+	public function app_config(): ?array {
+		return null;
+	}
+
+	/**
 	 * Builds the authorisation URL from the request, so tests can read it back.
 	 *
 	 * @since 0.2.0

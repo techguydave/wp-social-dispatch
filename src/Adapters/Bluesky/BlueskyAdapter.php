@@ -264,6 +264,15 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 0.2.0
+	 */
+	public function app_config(): ?array {
+		return null;
+	}
+
+	/**
 	 * Not an OAuth platform (yet).
 	 *
 	 * @since 0.2.0
