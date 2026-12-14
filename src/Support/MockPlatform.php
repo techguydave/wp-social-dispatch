@@ -5,7 +5,8 @@
  * See docs/ARCHITECTURE.md, section 6. The mock platform is a testing aid, so
  * it is off in every release. It is on in two cases only: a developer defined
  * `SOCDIS_ENABLE_MOCK_ADAPTER` as `true`, or the plugin is a CI development
- * build, which bin/build-zip.sh stamps `X.Y.Z-dev.<run>.g<sha>`. The second
+ * build, which bin/build-zip.sh stamps `X.Y.Z-dev.<run>.g<sha>` (or
+ * `X.Y.Z-dev.<run>.pr<number>.g<sha>` for a pull request's build). The second
  * case exists for sites whose wp-config.php cannot be edited.
  *
  * @package SocialDispatch
@@ -39,7 +40,7 @@ final class MockPlatform {
 	 *
 	 * @since 0.2.0
 	 */
-	private const DEV_VERSION = '/\A\d+\.\d+\.\d+(?:-(?:beta|rc)\.\d+)?-dev\.\d+\.g[0-9a-f]{7}\z/';
+	private const DEV_VERSION = '/\A\d+\.\d+\.\d+(?:-(?:beta|rc)\.\d+)?-dev\.\d+(?:\.pr\d+)?\.g[0-9a-f]{7}\z/';
 
 	/**
 	 * Whether the mock platform is on for this request.
@@ -81,7 +82,7 @@ final class MockPlatform {
 	 * @since 0.2.0
 	 *
 	 * @param string $version A plugin version.
-	 * @return bool True for `X.Y.Z-dev.<run>.g<sha>`, with or without a beta or rc part before `-dev`.
+	 * @return bool True for `X.Y.Z-dev.<run>.g<sha>` and `X.Y.Z-dev.<run>.pr<number>.g<sha>`, with or without a beta or rc part before `-dev`.
 	 */
 	public static function is_dev_build( string $version ): bool {
 		return 1 === preg_match( self::DEV_VERSION, $version );

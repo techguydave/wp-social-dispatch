@@ -54,7 +54,7 @@ site.
 ### Development builds (no `wp-config.php` needed)
 
 On a site whose `wp-config.php` you cannot edit, install a development build
-instead. Every merge to `main` runs the **Dev build** workflow, which uploads
+instead. Every merge to `dev` runs the **Dev build** workflow, which uploads
 `social-dispatch-X.Y.Z-dev.<run>.g<sha>.zip` as a workflow artifact: open
 Actions, **Dev build**, the latest run, and download it from Artifacts (you
 must be signed in to GitHub; artifacts are kept for 30 days). It is a normal
@@ -134,18 +134,31 @@ The plugin follows [Semantic Versioning 2.0.0](https://semver.org). The
 `bin/version.php` keeps the `SOCDIS_VERSION` constant, `readme.txt`,
 `package.json` and `CHANGELOG.md` in step with it.
 
+All work happens on `dev`, the default branch: every pull request targets it,
+version bumps included. `main` holds stable releases only and accepts one kind
+of pull request, the promotion of `dev` (docs/CI.md, "Branches").
+
 1. Add entries under `## [Unreleased]` in `CHANGELOG.md` as you work.
-2. To release, run `composer version:bump -- minor` (or `major`, `patch`, or
-   an explicit version such as `0.2.0`). This updates every version string
-   and turns the Unreleased section into a dated version section. It refuses
-   to release an empty section.
-3. Commit, open a pull request and merge it. Merging publishes the release:
-   `release.yml` sees a version on `main` that has no tag, builds it, creates
-   the tag and publishes the GitHub Release. Do not merge a version bump until
-   you mean to release it.
-4. If that run fails, fix the cause on `main` and start it again from
-   **Actions > Release > Run workflow**. (Pushing a tag by hand,
-   `git tag v0.2.0 && git push origin v0.2.0`, still works too.)
+2. To prepare a stable release, run `composer version:bump -- minor` (or
+   `major`, `patch`, or an explicit version such as `0.2.0`). This updates
+   every version string and turns the Unreleased section into a dated version
+   section. It refuses to release an empty section.
+3. Commit, open a pull request into `dev` and merge it. Nothing is released
+   yet: a stable version on `dev` waits to be promoted.
+4. Open a pull request from `dev` into `main` and merge it (as a merge
+   commit, the only method `main` allows). Merging publishes the release:
+   `release.yml` sees a stable version on `main` that has no tag, builds it,
+   creates the tag and publishes the GitHub Release. CI refuses the pull
+   request unless it comes from `dev` and brings a stable version that has no
+   tag yet.
+5. If that run fails, fix the cause through `dev` and start it again from
+   **Actions > Release > Run workflow** on the branch that releases the
+   version.
+
+Every pull request gets its own development build: CI comments on the pull
+request with a link to `social-dispatch-X.Y.Z-dev.<run>.pr<number>.g<sha>.zip`
+(kept for 14 days), which installs like the builds described under
+"Development builds" and has the mock platform on.
 
 ### Beta releases and release candidates
 
@@ -156,14 +169,17 @@ GitHub marks as a pre-release. Pre-release versions are `X.Y.Z-beta.N` and
 1. Start the first beta by naming it: `composer version:bump -- 0.2.0-beta.1`.
    The Unreleased section becomes `## [0.2.0-beta.1]`, which is that beta's
    release notes.
-2. Merge the pull request. That publishes `v0.2.0-beta.1`, as above.
+2. Merge the pull request into `dev`. That publishes `v0.2.0-beta.1` from
+   `dev`: betas and release candidates never go to `main`. Do not merge a
+   bump to a beta or release candidate until you mean to release it.
 3. For each further beta, record the fixes under `## [Unreleased]` and run
    `composer version:bump -- beta` (`0.2.0-beta.2`, and so on). Its section
    holds only what changed since the previous beta.
 4. `composer version:bump -- rc` moves from a beta to `0.2.0-rc.1`, and from
    one release candidate to the next.
 5. For the final release run `composer version:bump -- patch` (or name it:
-   `0.2.0`). The sections of its betas and release candidates are folded into
+   `0.2.0`), merge that into `dev`, then promote `dev` to `main` as described
+   above. The sections of its betas and release candidates are folded into
    one `## [0.2.0]` section, so the final release notes list everything since
    the last final release.
 
@@ -178,5 +194,5 @@ the directory's trunk must keep naming the last final release.
 ```sh
 npm run build
 bin/build-zip.sh                      # dist/social-dispatch-X.Y.Z.zip
-bin/build-zip.sh --dev 0 "$(git rev-parse HEAD)"   # stamped development build
+bin/build-zip.sh --dev 0 "$(git rev-parse HEAD)"   # stamped development build (add a pull request number as a fourth argument)
 ```

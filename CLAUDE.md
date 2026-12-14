@@ -93,6 +93,14 @@ The `Version:` header in `social-dispatch.php` is the source of truth;
   version (`php bin/version.php dev-base`), so a build sorts above the current
   release in WordPress.
 
+Branches: `dev` is the default branch and takes every pull request, version
+bumps included (squash merges). A bump to a beta or release candidate is
+released from `dev` when it merges. `main` holds stable releases only: it
+accepts one kind of pull request, `dev` into `main` as a merge commit,
+bringing a stable version that has no tag yet, and merging it publishes that
+release. Never open any other pull request against `main`
+(`.github/scripts/check-promotion.sh` fails it).
+
 Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
 
 ## Decisions so far
