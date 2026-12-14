@@ -22,6 +22,7 @@ use SocialDispatch\Access\NoPlatformFeatures;
 use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Access\WpUserDirectory;
 use SocialDispatch\Accounts\AccountRepository;
+use SocialDispatch\Admin\SocialPostsScreen;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\Cipher;
 use SocialDispatch\Crypto\KeyHealth;
@@ -141,7 +142,8 @@ final class Plugin {
 		$this->booted = true;
 
 		add_action( 'init', array( $this, 'load_textdomain' ) );
-		add_action( 'admin_menu', array( $this, 'register_admin_page' ) );
+		// Before WordPress adds the Social Posts sub-item (priority 10), so the plugin's own page comes first in its menu.
+		add_action( 'admin_menu', array( $this, 'register_admin_page' ), 9 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_assets' ) );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_editor_assets' ) );
 		add_action( 'rest_api_init', array( $this, 'register_rest_routes' ) );
@@ -149,6 +151,7 @@ final class Plugin {
 		// Schema updates run before anything reads the tables, including cron and jobs.
 		add_action( 'plugins_loaded', array( Migrator::class, 'maybe_migrate' ), 5 );
 		SocialPost::register();
+		( new SocialPostsScreen( $this->targets(), $this->accounts() ) )->register();
 		$this->meta_capabilities()->register();
 		add_action( 'deleted_user', array( $this, 'forget_deleted_user' ) );
 		add_filter( 'site_status_tests', array( $this, 'add_site_health_tests' ) );
@@ -215,7 +218,7 @@ final class Plugin {
 	}
 
 	/**
-	 * Adds the top-level admin page.
+	 * Adds the top-level admin page and its own entry in the sub-menu.
 	 *
 	 * Settings managers and anyone holding at least one per-account grant see
 	 * it; users with no grants see no plugin menus at all (section 4.4).
@@ -233,6 +236,14 @@ final class Plugin {
 			array( $this, 'render_admin_page' ),
 			'dashicons-share',
 			26
+		);
+		// Named for what the page opens on; without it WordPress would repeat "Social Dispatch" above "Social Posts".
+		add_submenu_page(
+			self::MENU_SLUG,
+			__( 'Social Dispatch', 'social-dispatch' ),
+			__( 'Social Queue', 'social-dispatch' ),
+			MetaCapabilities::USE_PLUGIN,
+			self::MENU_SLUG
 		);
 	}
 
@@ -255,18 +266,20 @@ final class Plugin {
 	}
 
 	/**
-	 * Enqueues the admin bundle on the plugin's own page only.
+	 * Enqueues the admin bundle on the plugin's own page and on the social post edit screen.
 	 *
 	 * @since 0.1.0
+	 * @since 0.2.0 Also on the "Add" and "Edit Social Post" screens.
 	 *
 	 * @param string $hook_suffix The current admin page's hook suffix.
 	 * @return void
 	 */
 	public function enqueue_admin_assets( string $hook_suffix ): void {
-		if ( 'toplevel_page_' . self::MENU_SLUG !== $hook_suffix ) {
+		$editing = in_array( $hook_suffix, array( 'post.php', 'post-new.php' ), true ) && SocialPostsScreen::is_screen();
+		if ( 'toplevel_page_' . self::MENU_SLUG !== $hook_suffix && ! $editing ) {
 			return;
 		}
-		// The composer picks media from the Media Library (threat 16), which the block editor already loads for itself.
+		// Each account's media comes from the Media Library (threat 16), which the block editor already loads for itself.
 		wp_enqueue_media();
 		$this->enqueue_bundle( self::SCRIPT_HANDLE, 'index' );
 	}

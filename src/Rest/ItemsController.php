@@ -15,6 +15,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Rest;
 
+use SocialDispatch\Access\MetaCapabilities;
 use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Permissions\Action;
@@ -135,23 +136,14 @@ final class ItemsController extends Controller {
 	 *
 	 * Rule: Create is tied to the item (section 4.2, addition 1). The user
 	 * needs Create on at least one active account, and WordPress's own right
-	 * to write posts.
+	 * to write posts; MetaCapabilities decides.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @return true|WP_Error True, or the uniform denial.
 	 */
 	public function can_compose(): bool|WP_Error {
-		$user_id = get_current_user_id();
-		if ( ! current_user_can( 'edit_posts' ) ) {
-			return self::denied();
-		}
-		foreach ( $this->accounts->all() as $account ) {
-			if ( $this->authorizer->holds( $user_id, $account->id, Action::Create ) ) {
-				return true;
-			}
-		}
-		return self::denied();
+		return current_user_can( MetaCapabilities::COMPOSE ) ? true : self::denied();
 	}
 
 	/**
@@ -214,9 +206,14 @@ final class ItemsController extends Controller {
 		if ( null === $post || SocialPost::TYPE !== $post->post_type || ! current_user_can( 'edit_post', $post->ID ) ) {
 			return self::denied();
 		}
+		// Saving the text of a post begun on the "Add Social Post" screen is what creates it, so it needs the same right as POST /items.
+		if ( 'auto-draft' === $post->post_status && ! current_user_can( MetaCapabilities::COMPOSE ) ) {
+			return self::denied();
+		}
 		wp_update_post(
 			array(
 				'ID'           => $post->ID,
+				'post_status'  => self::kept_status( $post ),
 				'post_content' => wp_slash( sanitize_textarea_field( self::string_param( $request, 'text' ) ) ),
 			)
 		);
@@ -242,6 +239,14 @@ final class ItemsController extends Controller {
 		$outcome = $this->workflow->create( $post->ID, self::int_param( $request, 'account_id' ), $user->ID, $user->display_name );
 		if ( ! $outcome->is_ok() ) {
 			return self::refusal( $outcome );
+		}
+		if ( SocialPost::TYPE === $post->post_type && 'auto-draft' === $post->post_status ) {
+			wp_update_post(
+				array(
+					'ID'          => $post->ID,
+					'post_status' => self::kept_status( $post ),
+				)
+			);
 		}
 		return $this->respond( $post->ID, true );
 	}
@@ -300,6 +305,22 @@ final class ItemsController extends Controller {
 			);
 		}
 		return $response;
+	}
+
+	/**
+	 * The WordPress status a social post has once it holds something worth keeping.
+	 *
+	 * The "Add Social Post" screen starts every post as an auto-draft, which
+	 * WordPress hides from lists and deletes after a week. The first saved
+	 * text or account turns it into a draft.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param WP_Post $post The social post.
+	 * @return string `draft` for an auto-draft, otherwise the status it has.
+	 */
+	private static function kept_status( WP_Post $post ): string {
+		return 'auto-draft' === $post->post_status ? 'draft' : $post->post_status;
 	}
 
 	/**

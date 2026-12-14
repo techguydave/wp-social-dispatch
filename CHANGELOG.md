@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - REST API (`social-dispatch/v1`) for accounts, grants, items, targets, bulk actions and the queue. Every route checks a capability, and refusals do not reveal whether something exists.
 - Social Queue screen: filter by state and account, act on one target or up to 50 at once.
-- Composer: write a standalone social post, choose accounts, set per-account text, link, media and schedule, then publish. Publishing sends where you may send and submits for approval where you may only create.
+- Social Posts, a sub-item of the Social Dispatch menu: standalone social posts have WordPress's own list screen, like Posts and Pages, with the state on each account, and their own "Add Social Post" and edit screens. There you write the text, choose accounts, set per-account text, link, media and schedule, then publish. Publishing sends where you may send and submits for approval where you may only create. The list shows the posts you may edit; posts you may review are in the Social Queue.
 - Accounts and permissions screen: the grant matrix for roles and users on each account, account labels, the "different approver" setting and disconnect.
 - Block editor sidebar to share a post or page to your accounts without leaving the editor.
 - Per-user rate limits on grant changes and bulk actions.

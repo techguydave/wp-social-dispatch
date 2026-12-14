@@ -7,7 +7,7 @@ Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 
 ## 1. Components
 
 ```
-Block editor sidebar / Composer / Social Queue / Settings   (React, @wordpress/scripts)
+Block editor sidebar / Social Posts / Social Queue / Settings   (React, @wordpress/scripts)
                  │  authenticated REST: /wp-json/social-dispatch/v1/*
                  ▼
 REST controllers ── nonce + capability check on every route
@@ -93,7 +93,7 @@ Append-only. `id`, `created_at`, `user_id`, `user_login` (snapshot), `event`, `a
 
 ### Other storage
 
-- **Post type `socdis_social_post`:** `public => false`, `publicly_queryable => false`, `exclude_from_search => true`, `has_archive => false`, `rewrite => false`, `query_var => false`, `show_in_rest => false`, `show_in_nav_menus => false`, `can_export => false`. Excluded from core sitemaps by filter. Reachable only through the plugin's REST routes.
+- **Post type `socdis_social_post`:** `public => false`, `publicly_queryable => false`, `exclude_from_search => true`, `has_archive => false`, `rewrite => false`, `query_var => false`, `show_in_rest => false`, `show_in_nav_menus => false`, `can_export => false`, `show_ui => true` under the plugin's menu. Excluded from core sitemaps by filter. Reachable only through the plugin's REST routes and, in the admin, the Social Posts screens (section 9).
 - **Options:** settings, per-platform templates, enabled post types, app credentials (encrypted), `socdis_db_version`.
 - **Transients:** OAuth `state` records, per-user rate-limit counters.
 - **User meta:** dismissed notices.
@@ -410,7 +410,14 @@ A refused request gets the same `403` body (`socdis_forbidden`) whether the item
 
 `POST /items/{id}/publish` moves every draft target of the item as far as the caller's rights allow: it sends (or schedules) where the caller holds Send and submits for approval where they hold only Create. The response lists what was done and what was skipped.
 
-**Screens.** One admin page with three tabs (Social Queue, Compose, Accounts and permissions; the last only for `socdis_manage_settings`) and a block editor sidebar on the post types in the `post_types` setting. Both are React and talk only to the routes above. Each target carries the list of actions the current user may take, computed on the server, so the screens never decide permissions themselves.
+**Screens.** The Social Dispatch menu has two sub-items. "Social Queue" is one admin page with two tabs (Social Queue, and Accounts and permissions, the last only for `socdis_manage_settings`); a row opened from the queue shows its item in place of the queue. "Social Posts" is WordPress's own list (`edit.php?post_type=socdis_social_post`), "add" and edit screens for standalone social posts, fitted to the rules above by `SocialDispatch\Admin\SocialPostsScreen`:
+
+- Users without `socdis_use_plugin` get neither the menu entry nor the screens (`403`), although the post type's capabilities are those of posts.
+- "Add Social Post" needs `socdis_compose`, the post type's `create_posts` capability: `edit_posts` and Create on an active account, the same as `POST /items`.
+- The list shows the start of each post's text where WordPress shows a title, and the state on each account. Because that text is content, users without `edit_others_posts` list only their own posts; posts they may review are in the Social Queue.
+- The edit screen holds the same item panel as the queue and the sidebar, in place of WordPress's editor and Publish box, and saves through the routes above. WordPress starts a new post as an auto-draft; the first saved text or account makes it a draft, and saving text to an auto-draft needs `socdis_compose`.
+
+A block editor sidebar sits on the post types in the `post_types` setting. All of these are React and talk only to the routes above. Each target carries the list of actions the current user may take, computed on the server, so the screens never decide permissions themselves.
 
 Admin forms that are not REST (`admin-post.php` handlers such as the OAuth callback and the grants form fallback) verify a nonce and a capability first.
 
