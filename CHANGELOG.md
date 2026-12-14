@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- The plugin now installs and runs on PHP 8.2 (the minimum was 8.3). CI tests PHP 8.2 to 8.5.
 - The admin menu is now shown to anyone holding a grant on any account, not only to settings managers. Users with no grants still see nothing.
 - Uninstalling with "remove all data" on now also drops the plugin's tables, queued jobs and social posts.
 

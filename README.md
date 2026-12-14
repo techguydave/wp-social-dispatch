@@ -7,7 +7,7 @@ delete), with approvals, scheduling, edit sync, deletion and an audit log.
 
 > Status: in development (Phase 3 of 7: the core: data model, permissions, state machine, encryption, HTTP wrapper and audit log). Not ready for use.
 
-- Requires WordPress 7.1 or later and PHP 8.3 or later.
+- Requires WordPress 7.1 or later and PHP 8.2 or later.
 - Licence: GPL-2.0-or-later.
 
 ## Documentation

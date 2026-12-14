@@ -2,7 +2,7 @@
 
 Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 3; REST routes, job handlers, adapters, notifications and screens are not yet. Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
 
-**Baseline:** WordPress 7.2 is the current stable release. Plugin header: `Requires at least: 7.1`, `Requires PHP: 8.3`, `Update URI: false`. CI tests PHP 8.3 to 8.5 against WordPress 7.1, 7.2 and trunk (see [Decisions made](#12-decisions-made)).
+**Baseline:** WordPress 7.2 is the current stable release. Plugin header: `Requires at least: 7.1`, `Requires PHP: 8.2`, `Update URI: false`. CI tests PHP 8.2 to 8.5 against WordPress 7.1, 7.2 and trunk (see [Decisions made](#12-decisions-made)).
 
 ## 1. Components
 
@@ -480,7 +480,7 @@ Out of scope: an attacker who is already a WordPress administrator, can write fi
 Decided on 2026-12-13 after the Phase 1 review.
 
 1. **Different-approver rule:** approvers may edit a pending target and then approve it. The setting blocks only the author and the last editor under Create rights (section 4.2).
-2. **Minimum PHP:** 8.3. CI tests 8.3, 8.4 and 8.5.
+2. **Minimum PHP:** 8.2 (lowered from 8.3 on 2026-12-14 so the plugin runs on hosts still on 8.2). CI tests 8.2, 8.3, 8.4 and 8.5. Code must not use PHP 8.3-only features such as typed class constants, `#[\Override]`, `json_validate()` or dynamic class constant fetch.
 3. **Minimum WordPress:** 7.1. CI tests 7.1 and 7.2 as blocking, trunk as non-blocking.
 4. **Mutation score gate:** at least 85% MSI and 90% covered-code MSI on `Permissions` and `Workflow`.
 5. **Instagram tokens:** Phase 5 first tests whether a non-expiring Business Integration System User token is accepted for publish and delete. Only if it is not does the plugin fall back to the 60-day user token with reconnect reminders.

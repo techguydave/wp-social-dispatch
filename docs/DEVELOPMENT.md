@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- PHP 8.3 or later, with the `sodium` and `json` extensions, and Composer 2
+- PHP 8.2 or later, with the `sodium` and `json` extensions, and Composer 2
 - Node.js 24 (see `.nvmrc`) and npm
 - Docker, for wp-env
 
@@ -11,6 +11,7 @@
 ```sh
 composer install
 composer install --working-dir=tools/psalm   # Psalm, for taint analysis
+composer install --working-dir=tools/infection   # Infection, for mutation testing (PHP 8.3+)
 npm ci
 npm run build
 ```
