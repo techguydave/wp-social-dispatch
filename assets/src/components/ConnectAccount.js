@@ -163,6 +163,7 @@ export function ConnectAccount( { reconnect, onDone } ) {
 	const [ busy, setBusy ] = useState( false );
 	const [ error, setError ] = useState( '' );
 	const [ done, setDone ] = useState( '' );
+	const [ away, setAway ] = useState( '' );
 
 	/**
 	 * Loads the platforms.
@@ -189,6 +190,21 @@ export function ConnectAccount( { reconnect, onDone } ) {
 	useEffect( () => {
 		load();
 	}, [] );
+
+	useEffect( () => {
+		if ( ! away ) {
+			return undefined;
+		}
+		// The login finishes in the other tab, so this one refreshes its accounts when the user comes back to it.
+		const back = () => {
+			if ( document.visibilityState === 'visible' ) {
+				setAway( '' );
+				onDone();
+			}
+		};
+		document.addEventListener( 'visibilitychange', back );
+		return () => document.removeEventListener( 'visibilitychange', back );
+	}, [ away, onDone ] );
 
 	useEffect( () => {
 		if ( reconnect ) {
@@ -230,20 +246,42 @@ export function ConnectAccount( { reconnect, onDone } ) {
 	};
 
 	/**
-	 * Connects from the form, or leaves for the platform's approval screen.
+	 * Connects from the form, or opens the platform's approval screen in a new tab.
 	 *
 	 * @return {Promise<void>} Settles when it has finished.
 	 */
-	const connect = () =>
-		run( async () => {
-			const result = await send( '/accounts/connect', {
-				platform: platform.slug,
-				fields,
-				account_id: reconnect ? reconnect.id : 0,
-			} );
+	const connect = () => {
+		// Browsers only allow a new tab during the click itself, so it is opened empty now and pointed at the platform once the address is known.
+		const tab =
+			platform.auth === 'oauth2' ? window.open( '', '_blank' ) : null;
+		return run( async () => {
+			let result;
+			try {
+				result = await send( '/accounts/connect', {
+					platform: platform.slug,
+					fields,
+					account_id: reconnect ? reconnect.id : 0,
+				} );
+			} catch ( e ) {
+				if ( tab ) {
+					tab.close();
+				}
+				throw e;
+			}
 			if ( result.redirect ) {
-				window.location.assign( result.redirect );
+				if ( ! tab ) {
+					// The browser blocked the new tab; the login still works in this one.
+					window.location.assign( result.redirect );
+					return;
+				}
+				// The platform's page must not be able to reach back into this one.
+				tab.opener = null;
+				tab.location.replace( result.redirect );
+				setAway( platform.name );
 				return;
+			}
+			if ( tab ) {
+				tab.close();
 			}
 			setFields( {} );
 			setDone(
@@ -257,6 +295,7 @@ export function ConnectAccount( { reconnect, onDone } ) {
 			);
 			onDone();
 		} );
+	};
 
 	const missing =
 		platform &&
@@ -292,6 +331,18 @@ export function ConnectAccount( { reconnect, onDone } ) {
 				{ done && (
 					<Notice status="success" onRemove={ () => setDone( '' ) }>
 						{ done }
+					</Notice>
+				) }
+				{ away && (
+					<Notice status="info" isDismissible={ false }>
+						{ sprintf(
+							/* translators: %s: platform name. */
+							__(
+								'%s opened in a new tab. Approve access there; the result is shown in that tab, and this page updates when you come back to it.',
+								'social-dispatch'
+							),
+							away
+						) }
 					</Notice>
 				) }
 				{ ! reconnect && (
@@ -385,7 +436,7 @@ export function ConnectAccount( { reconnect, onDone } ) {
 								{ sprintf(
 									/* translators: %s: platform name. */
 									__(
-										'You will be sent to %s to approve access, and brought back here.',
+										'%s opens in a new tab for you to approve access, and brings you back to this screen there.',
 										'social-dispatch'
 									),
 									platform.name
