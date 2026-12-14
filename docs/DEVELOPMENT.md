@@ -116,9 +116,10 @@ only redirect to exact-match HTTPS URLs and fetch media over the internet.
    { "config": { "WP_HOME": "https://socdis-dev.example.com", "WP_SITEURL": "https://socdis-dev.example.com" } }
    ```
 
-5. Register `https://socdis-dev.example.com/wp-admin/admin.php?page=social-dispatch&socdis_oauth=callback`
-   (the exact path is set in Phase 5) as the redirect URI in each platform's
-   developer console.
+5. Register the redirect address as the redirect URI in each platform's
+   developer console. The connect form shows it; it is
+   `https://socdis-dev.example.com/wp-admin/admin-post.php?action=socdis_oauth_callback&platform=facebook`
+   (and the same with `instagram` and `threads`).
 
 Meta apps in Development mode publish posts that only people with a role on the
 app can see. Use a test Page and test Instagram account.

@@ -12,6 +12,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Accounts;
 
+use SocialDispatch\Adapters\Connection;
 use SocialDispatch\Crypto\Cipher;
 use SocialDispatch\Crypto\CryptoException;
 use SocialDispatch\Crypto\Scrubber;
@@ -92,17 +93,18 @@ final class AccountRepository {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param string   $platform    Adapter slug.
-	 * @param string   $remote_id   Platform-side ID.
-	 * @param string   $remote_name Platform-side display name.
-	 * @param string   $label       Admin-assigned label.
-	 * @param Secret   $credentials JSON credentials.
-	 * @param int|null $expires_at  Unix time the token expires, if known.
-	 * @param int      $user_id     Connecting user.
+	 * @param string               $platform    Adapter slug.
+	 * @param string               $remote_id   Platform-side ID.
+	 * @param string               $remote_name Platform-side display name.
+	 * @param string               $label       Admin-assigned label.
+	 * @param Secret               $credentials JSON credentials.
+	 * @param int|null             $expires_at  Unix time the token expires, if known.
+	 * @param int                  $user_id     Connecting user.
+	 * @param array<string, mixed> $settings    Settings the connect step supplies, such as a Discord thread ID.
 	 * @return int The account ID.
 	 * @throws CryptoException When no encryption key is configured; nothing is stored then.
 	 */
-	public function connect( string $platform, string $remote_id, string $remote_name, string $label, Secret $credentials, ?int $expires_at, int $user_id ): int {
+	public function connect( string $platform, string $remote_id, string $remote_name, string $label, Secret $credentials, ?int $expires_at, int $user_id, array $settings = array() ): int {
 		$wpdb = Schema::db();
 		if ( ! $this->cipher->ready() ) {
 			throw new CryptoException( 'No valid encryption key is configured.' );
@@ -112,10 +114,12 @@ final class AccountRepository {
 		$existing = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE platform = %s AND remote_id = %s', Schema::accounts(), $platform, $remote_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
 
 		if ( $existing > 0 ) {
+			$before = $this->find( $existing );
 			$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
 				Schema::accounts(),
 				array(
 					'remote_name'      => $remote_name,
+					'settings'         => wp_json_encode( array_merge( null === $before ? array( 'require_different_approver' => true ) : $before->settings, $settings ) ),
 					'credentials'      => $this->cipher->encrypt( $credentials, Cipher::account_binding( $existing ) ),
 					'token_expires_at' => Schema::to_datetime( $expires_at ),
 					'status'           => Account::ACTIVE,
@@ -136,7 +140,7 @@ final class AccountRepository {
 				'remote_name'      => $remote_name,
 				'token_expires_at' => Schema::to_datetime( $expires_at ),
 				'status'           => Account::ACTIVE,
-				'settings'         => wp_json_encode( array( 'require_different_approver' => true ) ),
+				'settings'         => wp_json_encode( array_merge( array( 'require_different_approver' => true ), $settings ) ),
 				'health'           => wp_json_encode( array() ),
 				'created_by'       => $user_id,
 				'created_at'       => $now,
@@ -180,6 +184,139 @@ final class AccountRepository {
 			);
 		}
 		return $secret;
+	}
+
+	/**
+	 * Opens an account for an adapter: the account with its decrypted credentials.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $account_id The account.
+	 * @return Connection|null The connection; null when the account is missing or has no readable credentials.
+	 */
+	public function connection( int $account_id ): ?Connection {
+		$account = $this->find( $account_id );
+		if ( null === $account ) {
+			return null;
+		}
+		try {
+			$secret = $this->credentials( $account_id );
+		} catch ( CryptoException $e ) {
+			return null;
+		}
+		$decoded = null === $secret ? null : json_decode( $secret->reveal(), true );
+		if ( ! is_array( $decoded ) ) {
+			return null;
+		}
+		$credentials = array();
+		foreach ( $decoded as $name => $value ) {
+			if ( is_string( $value ) ) {
+				$credentials[ (string) $name ] = $value;
+			}
+		}
+		return new Connection(
+			$account,
+			$credentials,
+			function ( array $changed, ?int $expires_at ) use ( $account_id ): void {
+				$json = wp_json_encode( $changed );
+				$this->save_credentials( $account_id, new Secret( false === $json ? '{}' : $json ), $expires_at );
+			}
+		);
+	}
+
+	/**
+	 * Replaces an account's credentials, for example after a token refresh.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int      $account_id  The account.
+	 * @param Secret   $credentials JSON credentials.
+	 * @param int|null $expires_at  Unix time they expire, if known.
+	 * @return void
+	 * @throws CryptoException When no encryption key is configured; nothing is stored then.
+	 */
+	public function save_credentials( int $account_id, Secret $credentials, ?int $expires_at ): void {
+		$wpdb = Schema::db();
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+			Schema::accounts(),
+			array(
+				'credentials'      => $this->cipher->encrypt( $credentials, Cipher::account_binding( $account_id ) ),
+				'token_expires_at' => Schema::to_datetime( $expires_at ),
+				'updated_at'       => Schema::to_datetime( time() ),
+			),
+			array( 'id' => $account_id )
+		);
+		unset( $this->cache[ $account_id ] );
+	}
+
+	/**
+	 * Reconnects an account in place with credentials for a different platform-side ID.
+	 *
+	 * A new Discord webhook has a new ID, but replacing a deleted webhook is
+	 * still a reconnect: the account ID, grants and targets stay (section 11).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int                  $account_id  The account to reconnect.
+	 * @param string               $remote_id   The new platform-side ID.
+	 * @param string               $remote_name Platform-side display name.
+	 * @param Secret               $credentials JSON credentials.
+	 * @param int|null             $expires_at  Unix time they expire, if known.
+	 * @param array<string, mixed> $settings    Settings the connect step supplies.
+	 * @return bool False when the account is missing or another account already uses that platform-side ID.
+	 * @throws CryptoException When no encryption key is configured; nothing is stored then.
+	 */
+	public function reconnect( int $account_id, string $remote_id, string $remote_name, Secret $credentials, ?int $expires_at, array $settings = array() ): bool {
+		$wpdb    = Schema::db();
+		$account = $this->find( $account_id );
+		if ( null === $account ) {
+			return false;
+		}
+		$taken = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE platform = %s AND remote_id = %s AND id <> %d', Schema::accounts(), $account->platform, $remote_id, $account_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+		if ( $taken > 0 ) {
+			return false;
+		}
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+			Schema::accounts(),
+			array(
+				'remote_id'        => $remote_id,
+				'remote_name'      => $remote_name,
+				'credentials'      => $this->cipher->encrypt( $credentials, Cipher::account_binding( $account_id ) ),
+				'token_expires_at' => Schema::to_datetime( $expires_at ),
+				'status'           => Account::ACTIVE,
+				'settings'         => wp_json_encode( array_merge( $account->settings, $settings ) ),
+				'updated_at'       => Schema::to_datetime( time() ),
+			),
+			array( 'id' => $account_id )
+		);
+		unset( $this->cache[ $account_id ] );
+		return true;
+	}
+
+	/**
+	 * Stores what the last platform call or health check learned about an account.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int                  $account_id The account.
+	 * @param array<string, mixed> $health     Facts to merge into the stored ones. Scrubbed before storage.
+	 * @return void
+	 */
+	public function save_health( int $account_id, array $health ): void {
+		$wpdb    = Schema::db();
+		$account = $this->find( $account_id );
+		if ( null === $account ) {
+			return;
+		}
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+			Schema::accounts(),
+			array(
+				'health'     => wp_json_encode( Scrubber::shared()->scrub_array( array_merge( $account->health, $health ) ) ),
+				'updated_at' => Schema::to_datetime( time() ),
+			),
+			array( 'id' => $account_id )
+		);
+		unset( $this->cache[ $account_id ] );
 	}
 
 	/**

@@ -5,10 +5,85 @@ Threads, Bluesky and Discord through each platform's official API. Every
 connected account has its own permission grants (create, send, approve, manage,
 delete), with approvals, scheduling, edit sync, deletion and an audit log.
 
-> Status: in development (Phase 4 of 7: the core, the REST API, and the Social Queue, Social Posts, permissions and block editor screens). No platform can be connected yet, so nothing is sent. Not ready for use.
+> Status: in development (Phase 5 of 7). Accounts on all five platforms can be connected and posts are sent, scheduled and retried. Editing and deleting published posts from WordPress, notifications and account health checks come in Phase 6. The platform adapters are tested against recorded answers, not yet against the live services, so treat a first post on each platform as a test.
 
 - Requires WordPress 7.1 or later and PHP 8.2 or later.
 - Licence: GPL-2.0-or-later.
+
+## Connecting accounts
+
+Accounts are connected under **Social Dispatch → Accounts and permissions → Connect an account** by a user who can manage the plugin's settings (administrators by default). Nothing needs to go in `wp-config.php`: app IDs, app secrets, tokens and passwords are entered on that screen and stored encrypted.
+
+Three things apply to every platform:
+
+- **Who may post is set per account.** A newly connected account has no grants. Give roles or users Create, Send, Approve, Manage or Delete on it in the matrix on the same screen.
+- **Facebook, Instagram and Threads need the site on HTTPS**, because they send the user back to the site after login. They also fetch images and video themselves from your Media Library, so media URLs must be reachable from the internet without a login. A site on `localhost`, behind a password, or with hotlink protection cannot post media to them.
+- **Reconnect** on an account's row runs the same steps again and replaces its credentials in place. Grants, queued posts and history are kept.
+
+### Discord
+
+Discord posts through a channel webhook. Anyone who has the webhook URL can post to the channel, so treat it like a password.
+
+1. In Discord, open **Server Settings → Integrations → Webhooks** (you need the Manage Webhooks permission) and choose **New Webhook**.
+2. Give it a name, pick the channel, and choose **Copy Webhook URL**.
+3. In Social Dispatch, choose **Discord**, paste the URL, and connect. To post into a forum or thread rather than the channel itself, also enter that thread's ID (turn on Developer Mode in Discord, then right-click the thread and choose **Copy Thread ID**).
+
+Limits: 2,000 characters; up to 10 files of at most 20 MiB each, images or video; alt text up to 1,024 characters. Mentions in the text (`@everyone`, roles, users) are never triggered. To disconnect for good, also delete the webhook in Discord.
+
+### Bluesky
+
+Bluesky is connected with an **app password**, never with your main password. Social Dispatch refuses anything that does not look like an app password.
+
+1. In Bluesky, open **Settings → Privacy and security → App passwords** and choose **Add App Password**. Name it (for example "WordPress"), leave "Allow access to your direct messages" off, and copy the password. It looks like `abcd-efgh-ijkl-mnop` and is shown once.
+2. In Social Dispatch, choose **Bluesky**, enter your full handle (such as `example.bsky.social`, or your own domain if you use one) and the app password, and connect.
+
+Limits: 300 characters (counted as Bluesky counts them); up to 4 images of at most 2 MB each, with alt text. Larger images are swapped automatically for the largest size WordPress has that fits. Links and hashtags in the text become clickable; a post with a link and no images gets a link card. Not supported yet: video, mentions, and accounts hosted on a server other than Bluesky's own (`bsky.social`). Posts cannot be edited on Bluesky. To revoke access, delete the app password in Bluesky.
+
+### Facebook Pages and Instagram: create the Meta app
+
+Facebook Pages and Instagram share one Meta app. You create it once, in your own Meta developer account; it stays private to you and needs no App Review as long as only people with a role on the app use it for Pages and accounts they manage.
+
+1. Go to [developers.facebook.com/apps](https://developers.facebook.com/apps/), register as a developer if asked, and choose **Create app**. When asked what the app is for, pick the use cases for managing Pages and, if you want Instagram, managing messaging and content on Instagram (the Instagram API **with Facebook Login**). Meta renames these screens from time to time; you are looking for the option that mentions Pages.
+2. In the app's dashboard, under the Facebook Login settings, add the redirect address to **Valid OAuth Redirect URIs**. Social Dispatch shows the exact address to copy when you choose Facebook Pages or Instagram on the connect form. It must match character for character.
+3. Under **App settings → Basic**, copy the **App ID** and **App secret**.
+4. In Social Dispatch, choose **Facebook Pages** (or Instagram), enter the App ID and App secret once, and save. Both platforms use the same pair.
+5. Switch the app from Development to **Live** mode before real use. Posts made by an app in Development mode are visible only to people with a role on the app, and become public when you switch, so delete test posts first.
+
+### Facebook Pages
+
+1. Complete "create the Meta app" above.
+2. Choose **Facebook Pages → Connect**. Facebook asks you to log in and to pick the Pages to share. You must be able to create content on each Page.
+3. Every Page you pick becomes its own account in Social Dispatch. Label them and set their grants.
+
+Social Dispatch asks for `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `publish_video` and `business_management` (the last is what lets Pages inside a business portfolio appear). It keeps one Page token per Page and discards your personal token. Page tokens do not expire, but stop working if you change your Facebook password, lose your role on the Page or remove the app; the account is then marked "needs reconnecting".
+
+Limits: text, a link (Facebook builds the preview), up to 10 photos, or one video. Photos and video cannot be mixed in one post.
+
+### Instagram
+
+Instagram needs a **professional** (Business or Creator) account that is **linked to a Facebook Page** you manage. Personal accounts cannot be posted to through the API.
+
+1. Complete "create the Meta app" above, with the Instagram use case added.
+2. Choose **Instagram → Connect**. In Facebook's dialog, select both the Instagram account and the Page it is linked to.
+3. Each Instagram account found becomes its own account in Social Dispatch.
+
+Social Dispatch asks for `instagram_basic`, `instagram_content_publish`, `instagram_manage_contents`, `pages_show_list`, `pages_read_engagement` and `business_management`. Instagram's login **expires after about 60 days** and cannot be renewed in the background, so reconnect the account before then; the expiry date is stored with the account.
+
+Limits: every post needs at least one image or video (no text-only posts); captions up to 2,200 characters; **JPEG images only**, at most 8 MB; a single video is published as a Reel; 2 to 20 items make a carousel. Links in captions are not clickable on Instagram. Publishing takes up to a few minutes because Instagram fetches and processes the media first; the post shows as "sending" meanwhile. Posts cannot be edited.
+
+### Threads
+
+Threads has its own app ID and secret, separate from Facebook's, although you create it in the same place.
+
+1. At [developers.facebook.com/apps](https://developers.facebook.com/apps/), create an app (or open your existing one) and add the **Access the Threads API** use case.
+2. In that use case's settings, add the redirect address Social Dispatch shows for Threads to the **Redirect Callback URLs**. It must match character for character.
+3. Under **App settings → Basic**, copy the **Threads App ID** and **Threads App secret** (not the Facebook ones).
+4. Until the app has been through App Review, only **Threads testers** can connect: under **App roles → Roles**, add your Threads account as a Threads Tester, then accept the invitation in Threads under **Settings → Account → Website permissions → Invites**.
+5. In Social Dispatch, choose **Threads**, enter the Threads App ID and secret once, then **Connect** and approve in Threads.
+
+Social Dispatch asks for `threads_basic`, `threads_content_publish` and `threads_delete`. The login lasts 60 days and is renewed automatically whenever the account posts, so an account in regular use does not need reconnecting; one left unused for 60 days does.
+
+Limits: 500 characters (emoji count as more than one); JPEG or PNG images up to 8 MB and video up to 1 GB; 2 to 20 items make a carousel. A text post's link becomes its preview card. Threads allows 250 posts and 100 deletes a day per account. Posts cannot be edited.
 
 ## Documentation
 

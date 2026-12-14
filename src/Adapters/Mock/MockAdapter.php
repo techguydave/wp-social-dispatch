@@ -1,0 +1,312 @@
+<?php
+/**
+ * The mock platform.
+ *
+ * @package SocialDispatch
+ * @since   0.2.0
+ */
+
+declare( strict_types = 1 );
+
+namespace SocialDispatch\Adapters\Mock;
+
+use SocialDispatch\Adapters\Adapter;
+use SocialDispatch\Adapters\AuthStrategy;
+use SocialDispatch\Adapters\Capabilities;
+use SocialDispatch\Adapters\ConnectedAccount;
+use SocialDispatch\Adapters\Connection;
+use SocialDispatch\Adapters\ConnectRequest;
+use SocialDispatch\Adapters\Content;
+use SocialDispatch\Adapters\Failure;
+use SocialDispatch\Adapters\PublishResult;
+use SocialDispatch\Adapters\Result;
+use SocialDispatch\Adapters\Validator;
+use SocialDispatch\Targets\Target;
+
+/**
+ * A platform that posts nowhere (docs/ARCHITECTURE.md, section 6).
+ *
+ * Registered only when Support\MockPlatform says the mock platform is on. It
+ * makes no HTTP calls: a "post" is a line in a small log kept in an option.
+ * Markers in the post text make it misbehave on purpose, so every path of the
+ * send job can be tried by hand:
+ *
+ * - `[fail]`: a permanent failure.
+ * - `[retry]`: a retryable failure, every time.
+ * - `[auth]`: rejected credentials, which marks the account "needs reconnect".
+ * - `[async]`: pending first, then done on the first poll.
+ *
+ * @since 0.2.0
+ */
+final class MockAdapter implements Adapter, AuthStrategy {
+
+	/**
+	 * Platform slug.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const SLUG = 'mock';
+
+	/**
+	 * Option holding the most recent mock posts.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const LOG_OPTION = 'socdis_mock_log';
+
+	/**
+	 * How many mock posts the log keeps.
+	 *
+	 * @since 0.2.0
+	 * @var int
+	 */
+	private const LOG_SIZE = 50;
+
+	/**
+	 * The platform's slug.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return string "mock".
+	 */
+	public function slug(): string {
+		return self::SLUG;
+	}
+
+	/**
+	 * The platform's name.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return string The translated name.
+	 */
+	public function name(): string {
+		return __( 'Mock (for testing)', 'social-dispatch' );
+	}
+
+	/**
+	 * What the mock platform allows: roughly what the strictest real ones do.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return Capabilities Its limits.
+	 */
+	public function capabilities(): Capabilities {
+		return new Capabilities(
+			text_limit: 500,
+			max_media: 4,
+			max_videos: 1,
+			image_types: array( 'image/jpeg', 'image/png', 'image/gif', 'image/webp' ),
+			video_types: array( 'video/mp4' ),
+			alt_limit: 1000,
+			can_edit: true,
+			can_delete: true,
+			async: true,
+		);
+	}
+
+	/**
+	 * How mock accounts connect: a form with only a label.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return AuthStrategy This object.
+	 */
+	public function auth(): AuthStrategy {
+		return $this;
+	}
+
+	/**
+	 * The strategy type.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return string AuthStrategy::FORM.
+	 */
+	public function type(): string {
+		return AuthStrategy::FORM;
+	}
+
+	/**
+	 * The connect form's fields.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return list<array{name: string, label: string, type: string, help: string, required: bool}> One field: the label.
+	 */
+	public function fields(): array {
+		return array(
+			array(
+				'name'     => 'label',
+				'label'    => __( 'Label', 'social-dispatch' ),
+				'type'     => 'text',
+				'help'     => __( 'Any name you like, such as "Test account". A mock account imitates no real network and posts nowhere.', 'social-dispatch' ),
+				'required' => true,
+			),
+		);
+	}
+
+	/**
+	 * The app credentials needed: none.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return string Empty.
+	 */
+	public function app(): string {
+		return '';
+	}
+
+	/**
+	 * Not an OAuth platform.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param ConnectRequest $request Unused.
+	 * @return string Empty.
+	 */
+	public function authorize_url( ConnectRequest $request ): string {
+		unset( $request );
+		return '';
+	}
+
+	/**
+	 * Makes a mock account.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param ConnectRequest $request The form input.
+	 * @return list<ConnectedAccount> One account.
+	 */
+	public function complete( ConnectRequest $request ): array {
+		$label = '' === $request->input( 'label' ) ? __( 'Mock account', 'social-dispatch' ) : $request->input( 'label' );
+		return array( new ConnectedAccount( 'mock-' . wp_generate_uuid4(), $label, array() ) );
+	}
+
+	/**
+	 * Checks content against the mock limits.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Content $content The content.
+	 * @return list<string> Problems.
+	 */
+	public function validate( Content $content ): array {
+		return Validator::problems( $content, $this->capabilities(), $content->text_with_link() );
+	}
+
+	/**
+	 * "Publishes" by writing a log line, or misbehaves as the text asks.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Content    $content    The content.
+	 * @param Connection $connection The account.
+	 * @return PublishResult The outcome.
+	 */
+	public function publish( Content $content, Connection $connection ): PublishResult {
+		$text = $content->text_with_link();
+		if ( str_contains( $text, '[fail]' ) ) {
+			return PublishResult::failed( Failure::permanent( __( 'The mock platform was told to fail.', 'social-dispatch' ) ) );
+		}
+		if ( str_contains( $text, '[retry]' ) ) {
+			return PublishResult::failed( Failure::retryable( __( 'The mock platform was told to fail for now.', 'social-dispatch' ) ) );
+		}
+		if ( str_contains( $text, '[auth]' ) ) {
+			return PublishResult::failed( Failure::auth( __( 'The mock platform was told to reject the account.', 'social-dispatch' ) ) );
+		}
+		$id = self::log( $connection->account->id, $text, count( $content->media ) );
+		if ( str_contains( $text, '[async]' ) ) {
+			return PublishResult::pending( array( 'mock_id' => $id ), 30 );
+		}
+		return PublishResult::done( $id );
+	}
+
+	/**
+	 * Finishes an "[async]" post.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Target     $target     The target.
+	 * @param Connection $connection The account.
+	 * @return PublishResult Done, or failed when there is nothing to finish.
+	 */
+	public function poll_status( Target $target, Connection $connection ): PublishResult {
+		unset( $connection );
+		$id = $target->remote_state['mock_id'] ?? null;
+		if ( ! is_string( $id ) || '' === $id ) {
+			return PublishResult::failed( Failure::permanent( __( 'The mock platform has no pending post for this target.', 'social-dispatch' ) ) );
+		}
+		return PublishResult::done( $id );
+	}
+
+	/**
+	 * "Edits" a mock post.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Target     $target     The target.
+	 * @param Content    $content    The new content.
+	 * @param Connection $connection The account.
+	 * @return Result Success.
+	 */
+	public function edit( Target $target, Content $content, Connection $connection ): Result {
+		unset( $target );
+		self::log( $connection->account->id, $content->text_with_link(), count( $content->media ) );
+		return Result::ok();
+	}
+
+	/**
+	 * "Deletes" a mock post.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Target     $target     The target.
+	 * @param Connection $connection The account.
+	 * @return Result Success.
+	 */
+	public function delete( Target $target, Connection $connection ): Result {
+		unset( $target, $connection );
+		return Result::ok();
+	}
+
+	/**
+	 * A mock account is always healthy.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Connection $connection The account.
+	 * @return Result Success.
+	 */
+	public function check_health( Connection $connection ): Result {
+		unset( $connection );
+		return Result::ok();
+	}
+
+	/**
+	 * Appends a post to the log.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int    $account_id The account.
+	 * @param string $text       The text posted.
+	 * @param int    $media      How many media items it carried.
+	 * @return string The mock post's ID.
+	 */
+	private static function log( int $account_id, string $text, int $media ): string {
+		$id     = 'mock-post-' . wp_generate_uuid4();
+		$stored = get_option( self::LOG_OPTION, array() );
+		$log    = is_array( $stored ) ? array_values( $stored ) : array();
+		$log[]  = array(
+			'id'         => $id,
+			'account_id' => $account_id,
+			'text'       => $text,
+			'media'      => $media,
+			'time'       => time(),
+		);
+		update_option( self::LOG_OPTION, array_slice( $log, -self::LOG_SIZE ), false );
+		return $id;
+	}
+}

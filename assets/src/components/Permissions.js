@@ -31,6 +31,7 @@ import { addQueryArgs } from '@wordpress/url';
  */
 import { boot, errorMessage, get, send } from '../api';
 import { grantLabel } from '../labels';
+import { ConnectAccount } from './ConnectAccount';
 
 /**
  * Lists the rows of one account's matrix: every role, then every user who
@@ -73,14 +74,15 @@ export function principalRows( matrix, accountId, extra ) {
 /**
  * Shows one account: its settings and its grants.
  *
- * @param {Object}                                           props         Component props.
- * @param {Object}                                           props.account The account.
- * @param {Object}                                           props.matrix  The API's matrix data.
- * @param {(change: () => Promise<Object>) => Promise<void>} props.request Runs a request and reloads; takes a function returning a promise.
- * @param {boolean}                                          props.busy    Whether a request is running.
+ * @param {Object}                                           props             Component props.
+ * @param {Object}                                           props.account     The account.
+ * @param {Object}                                           props.matrix      The API's matrix data.
+ * @param {(change: () => Promise<Object>) => Promise<void>} props.request     Runs a request and reloads; takes a function returning a promise.
+ * @param {boolean}                                          props.busy        Whether a request is running.
+ * @param {(account: Object) => void}                        props.onReconnect Opens the reconnect form for the account.
  * @return {Element} The card.
  */
-export function AccountCard( { account, matrix, request, busy } ) {
+export function AccountCard( { account, matrix, request, busy, onReconnect } ) {
 	const [ label, setLabel ] = useState( account.label );
 	const [ find, setFind ] = useState( '' );
 	const [ found, setFound ] = useState( [] );
@@ -130,8 +132,13 @@ export function AccountCard( { account, matrix, request, busy } ) {
 				<strong>{ account.label }</strong>
 				<span className="socdis-muted">
 					{ account.platform }
-					{ ! active &&
+					{ account.status === 'disconnected' &&
 						` · ${ __( 'Disconnected', 'social-dispatch' ) }` }
+					{ account.status === 'needs_reconnect' &&
+						` · ${ __(
+							'Needs reconnecting',
+							'social-dispatch'
+						) }` }
 				</span>
 			</CardHeader>
 			<CardBody>
@@ -334,12 +341,29 @@ export function AccountCard( { account, matrix, request, busy } ) {
 					</>
 				) }
 				{ ! active && (
-					<p className="socdis-muted">
-						{ __(
-							'This account is disconnected. Its posts stay visible, and its grants are kept but ignored.',
-							'social-dispatch'
+					<>
+						<p className="socdis-muted">
+							{ account.status === 'needs_reconnect'
+								? __(
+										'The platform rejected this account’s credentials, so nothing can be sent to it. Reconnect it to carry on; its posts and grants are kept.',
+										'social-dispatch'
+									)
+								: __(
+										'This account is disconnected. Its posts stay visible, and its grants are kept but ignored.',
+										'social-dispatch'
+									) }
+						</p>
+						{ account.platform !== 'mock' && (
+							<p>
+								<Button
+									variant="secondary"
+									onClick={ () => onReconnect( account ) }
+								>
+									{ __( 'Reconnect', 'social-dispatch' ) }
+								</Button>
+							</p>
 						) }
-					</p>
+					</>
 				) }
 			</CardBody>
 		</Card>
@@ -356,6 +380,7 @@ export function Permissions() {
 	const [ busy, setBusy ] = useState( false );
 	const [ error, setError ] = useState( '' );
 	const [ mockLabel, setMockLabel ] = useState( '' );
+	const [ reconnect, setReconnect ] = useState( null );
 
 	/**
 	 * Loads the matrix.
@@ -416,7 +441,7 @@ export function Permissions() {
 			{ matrix !== null && matrix.accounts.length === 0 && (
 				<p className="socdis-muted">
 					{ __(
-						'No accounts are connected yet. Connecting Facebook, Instagram, Threads, Bluesky and Discord arrives in a later release.',
+						'No accounts are connected yet. Connect one below.',
 						'social-dispatch'
 					) }
 				</p>
@@ -429,8 +454,18 @@ export function Permissions() {
 						matrix={ matrix }
 						request={ request }
 						busy={ busy }
+						onReconnect={ setReconnect }
 					/>
 				) ) }
+			{ matrix !== null && (
+				<ConnectAccount
+					reconnect={ reconnect }
+					onDone={ () => {
+						setReconnect( null );
+						load();
+					} }
+				/>
+			) }
 			{ boot().mockEnabled && (
 				<p className="socdis-muted">
 					{ __(

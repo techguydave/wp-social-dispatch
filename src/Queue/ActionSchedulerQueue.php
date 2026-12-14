@@ -38,6 +38,14 @@ final class ActionSchedulerQueue implements JobQueue {
 	public const SEND = 'socdis_job_send';
 
 	/**
+	 * Hook that follows up on a target in `sending`: polls a pending container, or notices a dead send.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const POLL = 'socdis_job_poll';
+
+	/**
 	 * Edit job hook.
 	 *
 	 * @since 0.2.0
@@ -136,6 +144,35 @@ final class ActionSchedulerQueue implements JobQueue {
 	 */
 	public function queue_delete( int $target_id, int $actor_id, bool $repost ): void {
 		as_enqueue_async_action( self::DELETE, array( $target_id, $actor_id, $repost ), self::GROUP );
+	}
+
+	/**
+	 * Queues a follow-up check of a target that is being sent.
+	 *
+	 * Attempt 0 is the watchdog that notices a send job that died mid-call;
+	 * attempts 1 and up poll a container the platform is still processing.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $target_id The target.
+	 * @param int $attempt   Which check this is.
+	 * @param int $timestamp When to run, as a Unix time.
+	 * @return void
+	 */
+	public function schedule_poll( int $target_id, int $attempt, int $timestamp ): void {
+		as_schedule_single_action( $timestamp, self::POLL, array( $target_id, $attempt ), self::GROUP );
+	}
+
+	/**
+	 * Removes a target's pending watchdog, once its send has ended.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $target_id The target.
+	 * @return void
+	 */
+	public function cancel_watchdog( int $target_id ): void {
+		as_unschedule_all_actions( self::POLL, array( $target_id, 0 ), self::GROUP );
 	}
 
 	/**

@@ -73,3 +73,7 @@ foreach ( $socdis_posts as $socdis_post_id ) {
 
 delete_option( 'socdis_db_version' );
 delete_option( 'socdis_settings' );
+// App IDs and encrypted app secrets of the OAuth platforms, and the mock platform's log.
+delete_option( 'socdis_app_meta' );
+delete_option( 'socdis_app_threads' );
+delete_option( 'socdis_mock_log' );

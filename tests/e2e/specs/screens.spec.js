@@ -56,6 +56,56 @@ test.describe( 'Social Dispatch screens', () => {
 		).toBeChecked();
 	} );
 
+	test( 'the connect form shows each platform its own fields and never the mock platform', async ( {
+		admin,
+		page,
+	} ) => {
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch' );
+		await page
+			.getByRole( 'tab', { name: 'Accounts and permissions' } )
+			.click();
+
+		const platform = page.getByLabel( 'Platform' );
+		await expect( platform.getByRole( 'option' ) ).toContainText( [
+			'Discord',
+			'Bluesky',
+			'Facebook Pages',
+			'Instagram',
+			'Threads',
+		] );
+		await expect(
+			platform.getByRole( 'option', { name: 'Mock' } )
+		).toHaveCount( 0 );
+
+		await platform.selectOption( { label: 'Bluesky' } );
+		await expect( page.getByLabel( 'Handle' ) ).toBeVisible();
+		await expect( page.getByLabel( 'App password' ) ).toHaveAttribute(
+			'type',
+			'password'
+		);
+
+		// An OAuth platform asks for its app first, and shows the exact address to register with it.
+		await platform.selectOption( { label: 'Threads' } );
+		await expect( page.getByLabel( 'App ID' ) ).toBeVisible();
+		await expect( page.locator( '.socdis-connect-uri' ) ).toContainText(
+			'admin-post.php?action=socdis_oauth_callback&platform=threads'
+		);
+
+		// A refusal comes back as a message, not as a broken screen.
+		await platform.selectOption( { label: 'Discord' } );
+		await page
+			.getByLabel( 'Webhook URL' )
+			.fill( 'https://example.org/not-a-webhook' );
+		await page
+			.getByRole( 'button', { name: 'Connect', exact: true } )
+			.click();
+		await expect(
+			page
+				.getByRole( 'tabpanel' )
+				.getByText( 'not a Discord webhook URL' )
+		).toBeVisible();
+	} );
+
 	test( 'a social post is written on the Social Posts screen, scheduled, then unscheduled in bulk from the queue', async ( {
 		admin,
 		page,

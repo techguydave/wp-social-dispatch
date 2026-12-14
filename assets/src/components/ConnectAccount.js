@@ -1,0 +1,373 @@
+/**
+ * Connects an account: pick a platform, give what it needs, and either the
+ * account is connected at once (a form) or the browser goes to the platform
+ * to approve access (OAuth) and comes back to this screen.
+ *
+ * Only users with `socdis_manage_settings` reach this, and the server checks
+ * that on every request. Secrets typed here are sent once and never come
+ * back: the API returns only whether an app secret is stored
+ * (docs/ARCHITECTURE.md, sections 7 and 9).
+ */
+
+/**
+ * WordPress dependencies
+ */
+import {
+	Button,
+	Card,
+	CardBody,
+	CardHeader,
+	Notice,
+	SelectControl,
+	TextControl,
+} from '@wordpress/components';
+import { useEffect, useState } from '@wordpress/element';
+import { __, sprintf } from '@wordpress/i18n';
+
+/**
+ * Internal dependencies
+ */
+import { errorMessage, get, send } from '../api';
+
+/**
+ * Shows the form that stores a platform app's ID and secret.
+ *
+ * @param {Object}                props          Component props.
+ * @param {Object}                props.platform The platform, as `GET /platforms` lists it.
+ * @param {boolean}               props.busy     Whether a request is running.
+ * @param {(app: Object) => void} props.onSave   Called with `{ app, app_id, app_secret }`.
+ * @return {Element} The form.
+ */
+export function AppForm( { platform, busy, onSave } ) {
+	const [ appId, setAppId ] = useState( platform.app.app_id || '' );
+	const [ secret, setSecret ] = useState( '' );
+
+	return (
+		<div className="socdis-connect-app">
+			<p>
+				{ platform.app.configured
+					? __(
+							'An app ID and secret are stored. Enter both again to replace them.',
+							'social-dispatch'
+						)
+					: sprintf(
+							/* translators: %s: platform name. */
+							__(
+								'%s needs an app of your own first. Create it as the README describes, then enter its ID and secret here. They are stored encrypted.',
+								'social-dispatch'
+							),
+							platform.name
+						) }
+			</p>
+			<p>
+				{ __(
+					'Register this exact address in the app as an allowed redirect URI:',
+					'social-dispatch'
+				) }{ ' ' }
+				<code className="socdis-connect-uri">
+					{ platform.redirect_uri }
+				</code>
+			</p>
+			<div className="socdis-row">
+				<TextControl
+					__next40pxDefaultSize
+					__nextHasNoMarginBottom
+					label={ __( 'App ID', 'social-dispatch' ) }
+					value={ appId }
+					onChange={ setAppId }
+					autoComplete="off"
+				/>
+				<TextControl
+					__next40pxDefaultSize
+					__nextHasNoMarginBottom
+					label={ __( 'App secret', 'social-dispatch' ) }
+					type="password"
+					value={ secret }
+					onChange={ setSecret }
+					autoComplete="new-password"
+				/>
+				<Button
+					variant="secondary"
+					disabled={
+						busy || appId.trim() === '' || secret.trim() === ''
+					}
+					onClick={ () =>
+						onSave( {
+							app: platform.app.key,
+							app_id: appId.trim(),
+							app_secret: secret.trim(),
+						} )
+					}
+				>
+					{ __( 'Save app', 'social-dispatch' ) }
+				</Button>
+			</div>
+		</div>
+	);
+}
+
+/**
+ * Shows the connect card.
+ *
+ * @param {Object}     props           Component props.
+ * @param {?Object}    props.reconnect An existing account to reconnect, or null for a new connection.
+ * @param {() => void} props.onDone    Called after accounts were connected, and when a reconnect is cancelled.
+ * @return {?Element} The card; nothing when no platform can be connected.
+ */
+export function ConnectAccount( { reconnect, onDone } ) {
+	const [ platforms, setPlatforms ] = useState( null );
+	const [ slug, setSlug ] = useState( '' );
+	const [ fields, setFields ] = useState( {} );
+	const [ editApp, setEditApp ] = useState( false );
+	const [ busy, setBusy ] = useState( false );
+	const [ error, setError ] = useState( '' );
+	const [ done, setDone ] = useState( '' );
+
+	/**
+	 * Loads the platforms.
+	 *
+	 * @return {Promise<void>} Settles when they have loaded.
+	 */
+	const load = async () => {
+		try {
+			// The mock platform has its own one-field form below the accounts.
+			setPlatforms(
+				( await get( '/platforms' ) ).filter(
+					( platform ) => platform.slug !== 'mock'
+				)
+			);
+		} catch ( e ) {
+			setError(
+				errorMessage(
+					e,
+					__(
+						'The platforms could not be loaded.',
+						'social-dispatch'
+					)
+				)
+			);
+		}
+	};
+
+	useEffect( () => {
+		load();
+	}, [] );
+
+	useEffect( () => {
+		if ( reconnect ) {
+			setSlug( reconnect.platform );
+			setFields( {} );
+			setDone( '' );
+		}
+	}, [ reconnect ] );
+
+	if ( platforms === null || platforms.length === 0 ) {
+		return error ? <Notice status="error">{ error }</Notice> : null;
+	}
+
+	const platform =
+		platforms.find( ( candidate ) => candidate.slug === slug ) || null;
+	const needsApp = platform && platform.app && ! platform.app.configured;
+
+	/**
+	 * Runs a request, showing its error if it fails.
+	 *
+	 * @param {() => Promise<void>} work The request and what follows it.
+	 * @return {Promise<void>} Settles when it has finished.
+	 */
+	const run = async ( work ) => {
+		setBusy( true );
+		setError( '' );
+		setDone( '' );
+		try {
+			await work();
+		} catch ( e ) {
+			setError(
+				errorMessage(
+					e,
+					__( 'That did not work. Try again.', 'social-dispatch' )
+				)
+			);
+		}
+		setBusy( false );
+	};
+
+	/**
+	 * Connects from the form, or leaves for the platform's approval screen.
+	 *
+	 * @return {Promise<void>} Settles when it has finished.
+	 */
+	const connect = () =>
+		run( async () => {
+			const result = await send( '/accounts/connect', {
+				platform: platform.slug,
+				fields,
+				account_id: reconnect ? reconnect.id : 0,
+			} );
+			if ( result.redirect ) {
+				window.location.assign( result.redirect );
+				return;
+			}
+			setFields( {} );
+			setDone(
+				sprintf(
+					/* translators: %s: account name. */
+					__( 'Connected %s.', 'social-dispatch' ),
+					result.accounts
+						.map( ( account ) => account.label )
+						.join( ', ' )
+				)
+			);
+			onDone();
+		} );
+
+	const missing =
+		platform &&
+		platform.fields.some(
+			( field ) =>
+				field.required && ! ( fields[ field.name ] || '' ).trim()
+		);
+
+	return (
+		<Card className="socdis-connect">
+			<CardHeader>
+				<strong>
+					{ reconnect
+						? sprintf(
+								/* translators: %s: account label. */
+								__( 'Reconnect %s', 'social-dispatch' ),
+								reconnect.label
+							)
+						: __( 'Connect an account', 'social-dispatch' ) }
+				</strong>
+				{ reconnect && (
+					<Button variant="link" onClick={ onDone }>
+						{ __( 'Cancel', 'social-dispatch' ) }
+					</Button>
+				) }
+			</CardHeader>
+			<CardBody>
+				{ error && (
+					<Notice status="error" onRemove={ () => setError( '' ) }>
+						{ error }
+					</Notice>
+				) }
+				{ done && (
+					<Notice status="success" onRemove={ () => setDone( '' ) }>
+						{ done }
+					</Notice>
+				) }
+				{ ! reconnect && (
+					<SelectControl
+						__next40pxDefaultSize
+						__nextHasNoMarginBottom
+						label={ __( 'Platform', 'social-dispatch' ) }
+						value={ slug }
+						options={ [
+							{
+								value: '',
+								label: __(
+									'Choose a platform',
+									'social-dispatch'
+								),
+							},
+							...platforms.map( ( candidate ) => ( {
+								value: candidate.slug,
+								label: candidate.name,
+							} ) ),
+						] }
+						onChange={ ( value ) => {
+							setSlug( value );
+							setFields( {} );
+							setEditApp( false );
+						} }
+					/>
+				) }
+				{ platform && platform.app && ( needsApp || editApp ) && (
+					<AppForm
+						key={ platform.app.key }
+						platform={ platform }
+						busy={ busy }
+						onSave={ ( app ) =>
+							run( async () => {
+								await send( '/platforms/app', app );
+								setEditApp( false );
+								await load();
+							} )
+						}
+					/>
+				) }
+				{ platform && ! needsApp && (
+					<>
+						{ platform.fields.map( ( field ) => (
+							<TextControl
+								__next40pxDefaultSize
+								key={ field.name }
+								label={ field.label }
+								help={ field.help }
+								type={
+									field.type === 'password'
+										? 'password'
+										: 'text'
+								}
+								autoComplete={
+									field.type === 'password'
+										? 'new-password'
+										: 'off'
+								}
+								value={ fields[ field.name ] || '' }
+								onChange={ ( value ) =>
+									setFields( {
+										...fields,
+										[ field.name ]: value,
+									} )
+								}
+							/>
+						) ) }
+						{ platform.auth === 'oauth2' && (
+							<p className="socdis-muted">
+								{ sprintf(
+									/* translators: %s: platform name. */
+									__(
+										'You will be sent to %s to approve access, and brought back here.',
+										'social-dispatch'
+									),
+									platform.name
+								) }
+							</p>
+						) }
+						<div className="socdis-row">
+							<Button
+								variant="primary"
+								disabled={ busy || missing }
+								onClick={ connect }
+							>
+								{ platform.auth === 'oauth2'
+									? sprintf(
+											/* translators: %s: platform name. */
+											__(
+												'Continue to %s',
+												'social-dispatch'
+											),
+											platform.name
+										)
+									: __( 'Connect', 'social-dispatch' ) }
+							</Button>
+							{ platform.app && ! editApp && (
+								<Button
+									variant="tertiary"
+									onClick={ () => setEditApp( true ) }
+								>
+									{ __(
+										'Change app ID and secret',
+										'social-dispatch'
+									) }
+								</Button>
+							) }
+						</div>
+					</>
+				) }
+			</CardBody>
+		</Card>
+	);
+}

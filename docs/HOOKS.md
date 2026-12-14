@@ -54,16 +54,38 @@ add_action( 'socdis_target_transitioned', static function ( $after, $before, str
 
 Queued with Action Scheduler in the `social-dispatch` group
 (`src/Queue/ActionSchedulerQueue.php`). They are hooks too, so their names and
-arguments follow the same versioning rules. Handlers for the send, edit and
-delete jobs arrive with the adapters.
+arguments follow the same versioning rules. The send and poll jobs have handlers since Phase 5; the edit
+and delete jobs get theirs in Phase 6.
 
 | Hook | Arguments | Since |
 |---|---|---|
 | `socdis_job_send` | target ID, authorising user ID | 0.2.0 |
+| `socdis_job_poll` | target ID, attempt (0 for the watchdog that follows every send, 1 and up for a post waiting on its media) | 0.2.0 |
 | `socdis_job_edit` | target ID, editing user ID | 0.2.0 |
 | `socdis_job_delete` | target ID, deleting user ID, repost flag | 0.2.0 |
 | `socdis_job_prune_audit` | none (daily) | 0.2.0 |
 
 ## Filters
 
-None yet.
+### `socdis_register_adapters`
+
+Filters the platform adapters (`src/Adapters/Registry.php`). Add an entry to
+support another platform, or remove one to hide a platform on this site.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `$factories` | `array<string, callable\|string>` | Platform slug to a callable returning an object that implements `SocialDispatch\Adapters\Adapter`, or the name of such a class whose constructor needs no arguments. The key must equal the adapter's `slug()` and match `^[a-z][a-z0-9_]{0,31}$`; other entries are ignored. |
+
+Since 0.2.0. The core entries are `discord`, `bluesky`, `facebook`,
+`instagram` and `threads`, plus `mock` when the mock platform is on.
+
+```php
+add_filter( 'socdis_register_adapters', function ( array $factories ): array {
+	unset( $factories['threads'] ); // This site does not use Threads.
+	return $factories;
+} );
+```
+
+An adapter added this way must make its requests through a
+`SocialDispatch\Http\Client` limited to the platform's own hosts
+(`Client::for_hosts()`).
