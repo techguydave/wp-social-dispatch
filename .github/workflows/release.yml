@@ -75,9 +75,11 @@ jobs:
           php bin/version.php assert-tag "${TAG}" "${previous[@]}"
           version="${TAG#v}"
           grep -qE "^## \[${version//./\\.}\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for ${version}" >&2; exit 1; }
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
-          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
-          if [[ "${version}" == *-* ]]; then echo "prerelease=true"; else echo "prerelease=false"; fi >> "${GITHUB_OUTPUT}"
+          {
+            echo "version=${version}"
+            echo "tag=${TAG}"
+            if [[ "${version}" == *-* ]]; then echo "prerelease=true"; else echo "prerelease=false"; fi
+          } >> "${GITHUB_OUTPUT}"
       - name: Build assets and the ZIP
         run: |
           npm ci
