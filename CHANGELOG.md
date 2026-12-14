@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-14
+
+The first stable release since 0.1.0. It also contains everything from the 0.2.0 betas listed below; 0.2.0 itself was never released.
+
 ### Added
 
 - General settings at the top of the Settings screen, with their own Save button: which content types can be shared, whether admins (everyone who can manage the settings) have full rights on all accounts, email notifications, how long the audit log is kept, and whether deleting the plugin removes its data. Until now these could only be changed in the database.
