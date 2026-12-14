@@ -2,9 +2,10 @@
 # docs/CI.md describes each job, the tools it runs and what it protects.
 name: CI
 
+# There is no run on pushes to main. The ruleset only merges a pull request
+# that is up to date with main and green, so the merged commit holds exactly
+# the files the pull request's run tested.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
   # Nightly rerun of the whole pipeline to catch drift in WordPress trunk and dependencies.
@@ -25,6 +26,40 @@ env:
   PHP_VERSION: "8.2"
 
 jobs:
+  changes:
+    name: Plan the run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      wordpress: ${{ steps.plan.outputs.wordpress }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      # Two commits deep: a pull request is checked out as a merge commit whose
+      # first parent is the base branch, which is what the change is compared with.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # Pull requests test the oldest and newest supported PHP on each supported
+      # WordPress, and skip the WordPress jobs when only documentation or the
+      # version changed. Nightly and manual runs test everything, including trunk.
+      - name: Decide which checks this run needs
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ "${EVENT_NAME}" == "pull_request" ]]; then
+            .github/scripts/classify-change.sh HEAD^1 HEAD >> "${GITHUB_OUTPUT}"
+            echo 'matrix={"php":["8.2","8.5"],"wp":["7.1-branch","7.2-branch"]}' >> "${GITHUB_OUTPUT}"
+          else
+            echo "wordpress=true" >> "${GITHUB_OUTPUT}"
+            echo 'matrix={"php":["8.2","8.3","8.4","8.5"],"wp":["7.1-branch","7.2-branch","master"]}' >> "${GITHUB_OUTPUT}"
+          fi
+          cat "${GITHUB_OUTPUT}"
+
   lint:
     name: Lint and version check
     runs-on: ubuntu-24.04
@@ -168,15 +203,15 @@ jobs:
 
   integration:
     name: Integration and security (PHP ${{ matrix.php }}, WP ${{ matrix.wp }})
+    needs: changes
+    if: needs.changes.outputs.wordpress == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     # Trunk is allowed to fail: it shows breakage early without blocking merges.
     continue-on-error: ${{ matrix.wp == 'master' }}
     strategy:
       fail-fast: false
-      matrix:
-        php: ["8.2", "8.3", "8.4", "8.5"]
-        wp: ["7.1-branch", "7.2-branch", "master"]
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -186,32 +221,32 @@ jobs:
           persist-credentials: false
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          php-version: ${{ env.PHP_VERSION }}
+          php-version: ${{ matrix.php }}
           tools: composer:${{ env.COMPOSER_VERSION }}
           coverage: none
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - name: Install dependencies
-        run: |
-          composer install --no-progress --prefer-dist
-          npm ci
-      - name: Point the test environment at this matrix cell
+      # composer.json pins the platform to PHP 8.2, so every cell installs the
+      # same locked packages whatever PHP runs them.
+      - run: composer install --no-progress --prefer-dist
+      # The suites run on the runner's own PHP and MySQL. Starting wp-env's
+      # containers took about two minutes per cell for two seconds of tests.
+      - name: Start MySQL
+        run: sudo systemctl start mysql.service
+      - name: Fetch WordPress and its test library
+        id: wordpress
         env:
-          MATRIX_PHP: ${{ matrix.php }}
           MATRIX_WP: ${{ matrix.wp }}
         run: |
-          jq -n --arg core "WordPress/WordPress#${MATRIX_WP}" --arg php "${MATRIX_PHP}" \
-            '{core: $core, phpVersion: $php}' > .wp-env.test.override.json
-          cat .wp-env.test.override.json
-      - name: Start WordPress
-        run: npm run env:test:start
+          tests_dir="$(bin/install-wp-tests.sh "${MATRIX_WP}" | tail -n 1)"
+          echo "tests-dir=${tests_dir}" >> "${GITHUB_OUTPUT}"
       - name: Integration and security suites
-        run: npm run test:php
+        env:
+          WP_TESTS_DIR: ${{ steps.wordpress.outputs.tests-dir }}
+        run: vendor/bin/phpunit -c phpunit-integration.xml.dist
 
   e2e:
     name: End-to-end (Playwright)
+    needs: changes
+    if: needs.changes.outputs.wordpress == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -235,11 +270,17 @@ jobs:
           composer install --no-progress --prefer-dist --no-dev
           npm ci
           npm run build
+      # Without --with-deps: the runner image already has the system libraries
+      # Chromium needs, and installing them again through apt took 25 seconds.
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
       - name: Start WordPress
         run: npm run env:test:start
+      # wp-scripts would otherwise download Firefox and WebKit too, which no
+      # spec uses; Chromium is installed by the step above.
       - name: Playwright
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
         run: npm run test:e2e
       - name: Upload Playwright artefacts
         if: failure()
@@ -261,6 +302,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      # Decided here, not taken from the "Plan the run" job, so this job (the
+      # longest one) does not have to wait for another job before it starts.
+      - name: Decide whether Plugin Check is needed
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ "${EVENT_NAME}" == "pull_request" ]]; then
+            .github/scripts/classify-change.sh HEAD^1 HEAD >> "${GITHUB_OUTPUT}"
+          else
+            echo "wordpress=true" >> "${GITHUB_OUTPUT}"
+          fi
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ env.PHP_VERSION }}
@@ -306,6 +360,7 @@ jobs:
       # WordPress.org directory forbids. This plugin is not hosted there, and the
       # header stops WordPress.org from offering a same-slug plugin as an update.
       - name: Plugin Check
+        if: steps.plan.outputs.wordpress == 'true'
         uses: WordPress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1.1.9
         with:
           build-dir: dist/check/social-dispatch
@@ -398,3 +453,31 @@ jobs:
           advanced-security: false
           version: "1.33.1"
           persona: pedantic
+
+  # The one check the ruleset for main requires. It passes only when every job
+  # above passed, so jobs and matrix cells can change without a ruleset edit.
+  required:
+    name: CI passed
+    if: always()
+    needs: [changes, lint, phpstan, taint, semgrep, unit, integration, e2e, package, supply-chain, secrets, workflows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      # A skipped job is accepted only for the WordPress jobs, and only when
+      # "Plan the run" succeeded and said the change does not need them.
+      - name: Every job passed, or was skipped on purpose
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "${NEEDS}"
+          jq -e '
+            (.changes.result == "success" and .changes.outputs.wordpress == "false") as $light
+            | to_entries
+            | all(
+                .value.result == "success"
+                or ( $light and .value.result == "skipped" and ( .key == "integration" or .key == "e2e" ) )
+              )
+          ' <<< "${NEEDS}" > /dev/null

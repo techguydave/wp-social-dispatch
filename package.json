@@ -22,7 +22,7 @@
 		"env:destroy": "wp-env destroy",
 		"test:php": "wp-env run cli --config=.wp-env.test.json --env-cwd=wp-content/plugins/wp-social-dispatch vendor/bin/phpunit -c phpunit-integration.xml.dist",
 		"test:php:security": "wp-env run cli --config=.wp-env.test.json --env-cwd=wp-content/plugins/wp-social-dispatch vendor/bin/phpunit -c phpunit-integration.xml.dist --testsuite security",
-		"test:e2e": "wp-scripts test-playwright --config playwright.config.js",
+		"test:e2e": "wp-scripts test-playwright --config playwright.config.js --wp-env-config=.wp-env.test.json",
 		"ci": "composer ci && npm run lint && npm run build && npm run env:test:start && npm run test:php && npm run test:e2e",
 		"env:test:start": "wp-env start --config=.wp-env.test.json",
 		"env:test:stop": "wp-env stop --config=.wp-env.test.json"
