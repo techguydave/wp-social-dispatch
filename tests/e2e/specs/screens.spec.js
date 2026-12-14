@@ -7,8 +7,8 @@
  * nothing is stored until Save changes; an account's health can be checked; a
  * social post is sent where the user holds Send (Example 3); a bulk action
  * reports what it changed (Example 15); the queue's row actions, the calendar
- * and the audit log show the same posts; and a post can be shared from the
- * block editor.
+ * and the audit log show the same posts; a post can be shared from the block
+ * editor; and a general setting is stored only by its own Save button.
  *
  * The test site turns on the mock platform (tests/e2e/mu-plugins), so an
  * account can be added without a real platform.
@@ -53,6 +53,12 @@ test.describe( 'Social Dispatch screens', () => {
 			'admin.php',
 			'page=social-dispatch-accounts'
 		);
+
+		// The connect form is behind a button, so the screen opens on the settings and the accounts.
+		await expect( page.locator( '.socdis-connect' ) ).toHaveCount( 0 );
+		await page
+			.getByRole( 'button', { name: 'Connect an account' } )
+			.click();
 
 		// The mock platform is one of the platforms in the connect form, where the server turned it on.
 		await page.getByLabel( 'Platform' ).selectOption( 'mock' );
@@ -136,6 +142,9 @@ test.describe( 'Social Dispatch screens', () => {
 			'page=social-dispatch-accounts'
 		);
 
+		await page
+			.getByRole( 'button', { name: 'Connect an account' } )
+			.click();
 		const platform = page.getByLabel( 'Platform' );
 		await expect( platform.getByRole( 'option' ) ).toContainText( [
 			'Discord',
@@ -411,5 +420,48 @@ test.describe( 'Social Dispatch screens', () => {
 		await expect(
 			summary.locator( '.socdis-summary__list' )
 		).toContainText( 'Draft' );
+	} );
+
+	test( 'a general setting is stored only by Save settings, and the key tool reports nothing to do', async ( {
+		admin,
+		page,
+	} ) => {
+		await admin.visitAdminPage(
+			'admin.php',
+			'page=social-dispatch-accounts'
+		);
+		const settings = page.locator( '.socdis-settings' );
+		const days = settings.getByLabel( 'Days to keep audit log entries' );
+		const save = settings.getByRole( 'button', { name: 'Save settings' } );
+		await expect( days ).toBeVisible();
+		await expect( save ).toBeDisabled();
+
+		// A value the server would refuse cannot be saved.
+		await days.fill( '5' );
+		await expect( save ).toBeDisabled();
+
+		const chosen = String( 100 + ( Date.now() % 200 ) );
+		await days.fill( chosen );
+		await expect( settings ).toContainText( 'Unsaved settings.' );
+
+		// Not stored yet: a reload shows the old value.
+		await page.reload();
+		await expect( days ).not.toHaveValue( chosen );
+
+		await days.fill( chosen );
+		await save.click();
+		await expect( settings ).toContainText( 'Settings saved.' );
+		await page.reload();
+		await expect( days ).toHaveValue( chosen );
+
+		// Every secret is under the current key, so there is nothing to re-encrypt.
+		await expect( settings ).toContainText(
+			'Everything is encrypted with the current key.'
+		);
+		await expect(
+			settings.getByRole( 'button', {
+				name: 'Re-encrypt with the current key',
+			} )
+		).toBeDisabled();
 	} );
 } );

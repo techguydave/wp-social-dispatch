@@ -47,12 +47,6 @@ final class RateLimiter {
 	public const CONNECT = 'connect';
 
 	/**
-	 * Requests allowed per window, by bucket.
-	 *
-	 * @since 0.2.0
-	 * @var array<string, int>
-	 */
-	/**
 	 * Bucket for on-demand account health checks, each of which calls a platform.
 	 *
 	 * @since 0.2.0
@@ -60,11 +54,26 @@ final class RateLimiter {
 	 */
 	public const HEALTH = 'health';
 
+	/**
+	 * Bucket for saving the global settings and re-encrypting stored credentials.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const SETTINGS = 'settings';
+
+	/**
+	 * Requests allowed per window, by bucket.
+	 *
+	 * @since 0.2.0
+	 * @var array<string, int>
+	 */
 	private const LIMITS = array(
-		self::GRANTS  => 60,
-		self::BULK    => 10,
-		self::CONNECT => 10,
-		self::HEALTH  => 10,
+		self::GRANTS   => 60,
+		self::BULK     => 10,
+		self::CONNECT  => 10,
+		self::HEALTH   => 10,
+		self::SETTINGS => 10,
 	);
 
 	/**

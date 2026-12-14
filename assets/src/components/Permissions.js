@@ -41,6 +41,7 @@ import { AccountHealth } from './AccountHealth';
 import { Confirm } from './Confirm';
 import { ConnectAccount } from './ConnectAccount';
 import { useFeedback } from './Feedback';
+import { GeneralSettings } from './GeneralSettings';
 import { PlatformIcon } from './PlatformIcon';
 
 /**
@@ -607,6 +608,8 @@ export function Permissions() {
 	const [ draft, setDraft ] = useState( empty );
 	const [ busy, setBusy ] = useState( false );
 	const [ reconnect, setReconnect ] = useState( null );
+	// The connect form stays out of the way until it is asked for; reconnecting an account opens it.
+	const [ connectOpen, setConnectOpen ] = useState( false );
 	const { element: notice, notify, clear } = useFeedback();
 
 	const load = useCallback( async () => {
@@ -751,6 +754,7 @@ export function Permissions() {
 	return (
 		<div className="socdis-permissions">
 			{ notice }
+			<GeneralSettings />
 			{ matrix === null && <Spinner /> }
 			{ matrix !== null && matrix.accounts.length === 0 && (
 				<div className="socdis-empty">
@@ -764,7 +768,7 @@ export function Permissions() {
 					</p>
 					<p>
 						{ __(
-							'Connect one below. Then decide here who may write, approve and send posts for it.',
+							'Use “Connect an account” below. Then decide here who may write, approve and send posts for it.',
 							'social-dispatch'
 						) }
 					</p>
@@ -850,7 +854,18 @@ export function Permissions() {
 					</span>
 				</div>
 			) }
-			{ matrix !== null && (
+			{ matrix !== null && ! reconnect && (
+				<p className="socdis-connect-toggle">
+					<Button
+						variant="secondary"
+						aria-expanded={ connectOpen }
+						onClick={ () => setConnectOpen( ! connectOpen ) }
+					>
+						{ __( 'Connect an account', 'social-dispatch' ) }
+					</Button>
+				</p>
+			) }
+			{ matrix !== null && ( connectOpen || reconnect ) && (
 				<ConnectAccount
 					reconnect={ reconnect }
 					onDone={ () => {

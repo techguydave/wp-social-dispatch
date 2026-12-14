@@ -46,6 +46,7 @@ use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\Cipher;
 use SocialDispatch\Crypto\KeyHealth;
 use SocialDispatch\Crypto\KeyRing;
+use SocialDispatch\Crypto\Rotator;
 use SocialDispatch\Database\Migrator;
 use SocialDispatch\Grants\GrantRepository;
 use SocialDispatch\Grants\GrantService;
@@ -64,8 +65,10 @@ use SocialDispatch\Rest\AccountsController;
 use SocialDispatch\Rest\AuditController;
 use SocialDispatch\Rest\ConnectController;
 use SocialDispatch\Rest\Controller;
+use SocialDispatch\Rest\Gate;
 use SocialDispatch\Rest\GrantsController;
 use SocialDispatch\Rest\ItemsController;
+use SocialDispatch\Rest\SettingsController;
 use SocialDispatch\Rest\TargetPresenter;
 use SocialDispatch\Rest\TargetsController;
 use SocialDispatch\Support\MockPlatform;
@@ -209,6 +212,8 @@ final class Plugin {
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_assets' ) );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_editor_assets' ) );
 		add_action( 'rest_api_init', array( $this, 'register_rest_routes' ) );
+		// Threat 1: logged-out requests are refused for the whole namespace before a route is even matched.
+		( new Gate() )->register();
 
 		// Schema updates run before anything reads the tables, including cron and jobs.
 		add_action( 'plugins_loaded', array( Migrator::class, 'maybe_migrate' ), 5 );
@@ -552,6 +557,7 @@ final class Plugin {
 			new AuditController( $this->audit() ),
 			new ConnectController( $this->registry(), $this->connect_service(), $this->app_credentials(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
 			new GrantsController( $this->grant_service(), $this->grants(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
+			new SettingsController( $this->rotator(), $this->audit(), $limiter ),
 			new ItemsController( $this->workflow(), $this->targets(), $this->accounts(), $this->authorizer(), $presenter ),
 			new TargetsController( $this->workflow(), $this->targets(), $this->accounts(), $this->resolver(), $presenter, $this->audit(), $limiter ),
 		);
@@ -1111,6 +1117,29 @@ final class Plugin {
 	 */
 	public function cipher(): Cipher {
 		return $this->service( Cipher::class, fn (): Cipher => new Cipher( $this->key_ring() ) );
+	}
+
+	/**
+	 * Re-encryption of stored credentials after a key change (section 7).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return Rotator The service.
+	 */
+	public function rotator(): Rotator {
+		return $this->service(
+			Rotator::class,
+			function (): Rotator {
+				$apps = array();
+				foreach ( $this->registry()->all() as $adapter ) {
+					$app = $adapter->auth()->app();
+					if ( '' !== $app && ! in_array( $app, $apps, true ) ) {
+						$apps[] = $app;
+					}
+				}
+				return new Rotator( $this->cipher(), $this->key_ring(), $this->accounts(), $apps );
+			}
+		);
 	}
 
 	/**
