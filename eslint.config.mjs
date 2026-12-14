@@ -13,6 +13,23 @@ export default [
 		ignores: [ 'tools/**', 'dist/**', 'artifacts/**', 'test-results/**' ],
 	},
 	{
+		// WordPress loads these packages itself and @wordpress/scripts leaves
+		// them out of the bundle, so they are not installed here and the
+		// import resolver must be told they exist at run time.
+		files: [ 'assets/src/**/*.js' ],
+		settings: {
+			'import/core-modules': [
+				'@wordpress/api-fetch',
+				'@wordpress/components',
+				'@wordpress/data',
+				'@wordpress/date',
+				'@wordpress/editor',
+				'@wordpress/plugins',
+				'@wordpress/url',
+			],
+		},
+	},
+	{
 		files: [ 'assets/src/**/*.js', 'tests/e2e/**/*.js' ],
 		rules: {
 			'jsdoc/require-jsdoc': [

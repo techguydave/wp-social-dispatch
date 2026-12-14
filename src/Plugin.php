@@ -263,6 +263,8 @@ final class Plugin {
 		if ( 'toplevel_page_' . self::MENU_SLUG !== $hook_suffix ) {
 			return;
 		}
+		// The composer picks media from the Media Library (threat 16), which the block editor already loads for itself.
+		wp_enqueue_media();
 		$this->enqueue_bundle( self::SCRIPT_HANDLE, 'index' );
 	}
 
@@ -365,10 +367,11 @@ final class Plugin {
 			wp_add_inline_script( $handle, 'window.socdisBoot = ' . $boot . ';', 'before' );
 		}
 
-		if ( is_readable( SOCDIS_PLUGIN_DIR . 'build/style-' . $name . '.css' ) ) {
+		// Both bundles import the same stylesheet, which the build emits once.
+		if ( is_readable( SOCDIS_PLUGIN_DIR . 'build/style-index.css' ) ) {
 			wp_enqueue_style(
 				$handle,
-				plugins_url( 'build/style-' . $name . '.css', SOCDIS_PLUGIN_FILE ),
+				plugins_url( 'build/style-index.css', SOCDIS_PLUGIN_FILE ),
 				array( 'wp-components' ),
 				$version
 			);

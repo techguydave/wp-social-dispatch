@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 3; REST routes, job handlers, adapters, notifications and screens are not yet. Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
+Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 3, and the REST routes and screens marked as built in section 9 as of Phase 4; job handlers, adapters, account connection and notifications are not yet. Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
 
 **Baseline:** WordPress 7.2 is the current stable release. Plugin header: `Requires at least: 7.1`, `Requires PHP: 8.2`, `Update URI: false`. CI tests PHP 8.2 to 8.5 against WordPress 7.1, 7.2 and trunk (see [Decisions made](#12-decisions-made)).
 
@@ -355,7 +355,7 @@ interface AuthStrategy {
 - Adapters register through the `socdis_register_adapters` filter, which receives and returns a map of slug to class name. Core never names a platform.
 - Adapters receive an `Http\Client` bound to their own host allowlist. They cannot call `wp_remote_*` directly; a Semgrep rule enforces this.
 - `Capabilities` is a value object (limits, `can_edit`, `can_delete`, `async`, `counts_graphemes`, `needs_public_media`, media rules). The editor's counters, previews and validation read it through REST, so a new adapter needs no JavaScript changes for basic support.
-- `MockAdapter` implements everything in memory or to a log, can be told to fail, delay or go async, and is registered only when `SOCDIS_ENABLE_MOCK_ADAPTER` is defined. Tests and dry runs use it.
+- `MockAdapter` implements everything in memory or to a log, can be told to fail, delay or go async, and is registered only when `SOCDIS_ENABLE_MOCK_ADAPTER` is defined. Tests and dry runs use it. Phase 4 ships only the way to add a mock account (`POST /accounts/mock` and its form on the permissions screen); the adapter itself arrives with the job handlers in Phase 5.
 - Future adapters fit the same shape. Strava, for example, would report `can_delete` as true and implement `publish` and `delete` as "append to activity description" and "restore original".
 
 ## 7. Credentials and encryption
@@ -384,23 +384,32 @@ interface AuthStrategy {
 
 Namespace `social-dispatch/v1`. Cookie authentication with the REST nonce. Every route has a specific `permission_callback`; none is public.
 
-| Route group | Who |
-|---|---|
-| `/accounts` (list) | Any grant holder, filtered to visible accounts; never includes credentials |
-| `/accounts` (connect, reconnect, disconnect, settings), `/oauth/*` | `socdis_manage_settings` |
-| `/grants`, `/users/{id}/grants` | `socdis_manage_settings` |
-| `/items/{id}`, `/items/{id}/targets` | Per section 4.4 |
-| `/targets/{id}` and `/targets/{id}/{transition}` | The matching target-level capability |
-| `/targets/bulk` | Checked per target |
-| `/queue` | Any grant holder; rows filtered by section 4.4 |
-| `/audit` | `socdis_manage_settings` |
-| `/settings`, `/tools/rotate-key` | `socdis_manage_settings` |
+| Route group | Who | Built |
+|---|---|---|
+| `GET /accounts` | Any grant holder, filtered to visible accounts; never includes credentials | Phase 4 |
+| `POST /accounts/{id}` (label, "different approver" setting), `POST /accounts/{id}/disconnect` | `socdis_manage_settings` | Phase 4 |
+| `POST /accounts/mock` | `socdis_manage_settings`; the route is registered only when `SOCDIS_ENABLE_MOCK_ADAPTER` is `true` | Phase 4 |
+| `/accounts` (connect, reconnect), `/oauth/*` | `socdis_manage_settings` | Phase 5 |
+| `GET`, `POST`, `DELETE /grants`, `GET /users/{id}/grants` | `socdis_manage_settings` | Phase 4 |
+| `POST /items` (a standalone social post) | `edit_posts` and Create on an active account | Phase 4 |
+| `GET`, `POST /items/{id}`, `POST /items/{id}/targets`, `POST /items/{id}/publish` | Per section 4.4 | Phase 4 |
+| `GET`, `POST /targets/{id}` and `POST /targets/{id}/{transition}` | The matching target-level capability | Phase 4 |
+| `POST /targets/bulk` | Checked per target; at most 50 targets a call | Phase 4 |
+| `GET /queue` | Any grant holder; rows filtered by section 4.4 | Phase 4 |
+| `/audit` | `socdis_manage_settings` | Later |
+| `/settings`, `/tools/rotate-key` | `socdis_manage_settings` | Later |
+
+A refused request gets the same `403` body (`socdis_forbidden`) whether the item, target or account is missing or merely not visible to the caller, so the API does not reveal what exists. A logged-out request gets `401`. A transition the state machine refuses returns `409` (wrong state, or changed by someone else in the meantime) or `422` with the guard's reason.
+
+`POST /items/{id}/publish` moves every draft target of the item as far as the caller's rights allow: it sends (or schedules) where the caller holds Send and submits for approval where they hold only Create. The response lists what was done and what was skipped.
+
+**Screens.** One admin page with three tabs (Social Queue, Compose, Accounts and permissions; the last only for `socdis_manage_settings`) and a block editor sidebar on the post types in the `post_types` setting. Both are React and talk only to the routes above. Each target carries the list of actions the current user may take, computed on the server, so the screens never decide permissions themselves.
 
 Admin forms that are not REST (`admin-post.php` handlers such as the OAuth callback and the grants form fallback) verify a nonce and a capability first.
 
 **OAuth callback.** `state` is 32 random bytes, stored hashed in a transient keyed to the user ID with a 10-minute life, and deleted on first use. The callback also requires the logged-in user to match and hold `socdis_manage_settings`. The redirect URI is a fixed `admin-post.php?action=socdis_oauth_callback&platform=…` URL, HTTPS only, compared exactly. PKCE (S256) is used where the platform supports it; the verifier is stored with the state record. An authorization code is exchanged once; a replay finds no state record and is refused.
 
-**Rate limits per user:** connect attempts, grant changes and bulk actions each have a sliding-window counter. Exceeding it returns `429` and writes an audit entry.
+**Rate limits per user:** connect attempts (Phase 5), grant changes (60 a minute) and bulk actions (10 a minute) each have a sliding-window counter. Exceeding it returns `429` and writes an audit entry.
 
 ## 10. Threat model
 

@@ -38,6 +38,14 @@ npm run env:test:stop
 
 Log in at `/wp-admin` with `admin` / `password`.
 
+The test environment loads `tests/e2e/mu-plugins/socdis-e2e.php`, which
+defines a throwaway `SOCDIS_ENCRYPTION_KEY` and turns on
+`SOCDIS_ENABLE_MOCK_ADAPTER`, so the Playwright specs can add a mock account
+without real platform credentials. To do the same in the development
+environment, add `define( 'SOCDIS_ENABLE_MOCK_ADAPTER', true );` to its
+`wp-config.php`; a form to add a mock account then appears under
+Accounts and permissions. Never define it on a live site.
+
 To change the PHP or WordPress version locally, create `.wp-env.override.json`
 or `.wp-env.test.override.json` (both are git-ignored). For example:
 
