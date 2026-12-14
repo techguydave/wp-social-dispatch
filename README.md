@@ -12,7 +12,7 @@ delete), with approvals, scheduling, edit sync, deletion and an audit log.
 
 ## Connecting accounts
 
-Accounts are connected under **Social Dispatch → Accounts and permissions → Connect an account** by a user who can manage the plugin's settings (administrators by default). Nothing needs to go in `wp-config.php`: app IDs, app secrets, tokens and passwords are entered on that screen and stored encrypted.
+Accounts are connected under **Social Dispatch → Settings → Connect an account** by a user who can manage the plugin's settings (administrators by default). Nothing needs to go in `wp-config.php`: app IDs, app secrets, tokens and passwords are entered on that screen and stored encrypted.
 
 The connect form shows these same steps for the platform you choose, with a direct link to the page where its app or app password is created.
 

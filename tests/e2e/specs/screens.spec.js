@@ -1,5 +1,5 @@
 /**
- * End-to-end checks for the screens: Accounts and permissions, the Social
+ * End-to-end checks for the screens: Settings, the Social
  * Posts list and edit screens, the Social Queue, the calendar, the audit log
  * and the block editor sidebar.
  *
@@ -25,7 +25,7 @@ const POST_TEXT = `Hello from Social Posts ${ Date.now() }`;
 /**
  * Unfolds the card of the account this suite added, if it is folded.
  *
- * @param {import('@playwright/test').Page} page The page showing Accounts and permissions.
+ * @param {import('@playwright/test').Page} page The page showing Settings.
  * @return {Promise<void>} Settles when the card is open.
  */
 async function openCard( page ) {

@@ -178,7 +178,7 @@ export function Dashboard() {
 				</a>
 				{ manageSettings && (
 					<a className="button" href={ urls.accounts }>
-						{ __( 'Accounts and permissions', 'social-dispatch' ) }
+						{ __( 'Settings', 'social-dispatch' ) }
 					</a>
 				) }
 			</p>

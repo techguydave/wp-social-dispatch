@@ -3,7 +3,7 @@
  *
  * Mounts one of the plugin's screens into the shell rendered by
  * SocialDispatch\Plugin: the dashboard, the Social Queue, the schedule
- * calendar, Accounts and permissions, or the audit log. The shell says which
+ * calendar, Settings (accounts and permissions), or the audit log. The shell says which
  * (`data-screen`); the server has already checked that the user may open it,
  * and every route checks again. On WordPress's own edit screen for a social
  * post it mounts the item panel instead.

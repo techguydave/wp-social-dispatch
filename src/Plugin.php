@@ -111,7 +111,7 @@ final class Plugin {
 	public const QUEUE_SLUG = 'social-dispatch-queue';
 
 	/**
-	 * Slug of the "Accounts and permissions" screen.
+	 * Slug of the "Settings" screen: accounts and permissions.
 	 *
 	 * @since 0.2.0
 	 * @var string
@@ -343,7 +343,7 @@ final class Plugin {
 	 */
 	public function register_more_pages(): void {
 		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Schedule calendar', 'social-dispatch' ), __( 'Calendar', 'social-dispatch' ), MetaCapabilities::USE_PLUGIN, self::CALENDAR_SLUG, array( $this, 'render_calendar_page' ) ), 'calendar' );
-		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Accounts and permissions', 'social-dispatch' ), __( 'Accounts and permissions', 'social-dispatch' ), self::CAP_MANAGE_SETTINGS, self::ACCOUNTS_SLUG, array( $this, 'render_accounts_page' ) ), 'accounts' );
+		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Settings', 'social-dispatch' ), __( 'Settings', 'social-dispatch' ), self::CAP_MANAGE_SETTINGS, self::ACCOUNTS_SLUG, array( $this, 'render_accounts_page' ) ), 'accounts' );
 		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Audit log', 'social-dispatch' ), __( 'Audit log', 'social-dispatch' ), MetaCapabilities::VIEW_AUDIT, self::AUDIT_SLUG, array( $this, 'render_audit_page' ) ), 'audit' );
 	}
 
@@ -442,14 +442,14 @@ final class Plugin {
 	}
 
 	/**
-	 * Renders the shell of the accounts and permissions screen.
+	 * Renders the shell of the Settings screen: accounts and permissions.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @return void
 	 */
 	public function render_accounts_page(): void {
-		$this->render_shell( 'accounts', __( 'Accounts and permissions', 'social-dispatch' ), self::CAP_MANAGE_SETTINGS );
+		$this->render_shell( 'accounts', __( 'Settings', 'social-dispatch' ), self::CAP_MANAGE_SETTINGS );
 	}
 
 	/**

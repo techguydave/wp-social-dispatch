@@ -44,7 +44,7 @@ defines a throwaway `SOCDIS_ENCRYPTION_KEY` and turns on
 without real platform credentials. To do the same in the development
 environment, add `define( 'SOCDIS_ENABLE_MOCK_ADAPTER', true );` to its
 `wp-config.php`; a form to add a mock account then appears under
-Accounts and permissions. Never define it on a live site.
+Settings. Never define it on a live site.
 
 A mock account imitates no particular network. The text you type is only its
 label (any name, no `@` needed); the plugin gives it its own internal ID, so

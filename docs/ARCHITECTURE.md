@@ -436,7 +436,7 @@ A refused request gets the same `403` body (`socdis_forbidden`) whether the item
 | Social Queue | `admin.php?page=social-dispatch-queue` | `socdis_use_plugin` |
 | Social Posts | `edit.php?post_type=socdis_social_post` | `socdis_use_plugin` |
 | Calendar | `admin.php?page=social-dispatch-calendar` | `socdis_use_plugin` |
-| Accounts and permissions | `admin.php?page=social-dispatch-accounts` | `socdis_manage_settings` |
+| Settings (accounts and permissions) | `admin.php?page=social-dispatch-accounts` | `socdis_manage_settings` |
 | Audit log | `admin.php?page=social-dispatch-audit` | `socdis_view_audit` (Administrator role) |
 
 Every page re-checks its capability when it renders, so a direct request never relies on the menu being hidden. "Social Queue" carries a count of the posts waiting on accounts where the user holds Approve; the top-level title stays plain because WordPress derives the pages' hook names from it. Each page has Help tabs (`SocialDispatch\Admin\HelpTabs`).
@@ -444,7 +444,7 @@ Every page re-checks its capability when it renders, so a direct request never r
 - The dashboard sums up the other screens through their own routes, so it shows nobody more than they would: counts per state and short lists from `GET /queue`, accounts needing reconnection for settings managers, and the latest audit entries for administrators. A link to `page=social-dispatch&socdis_item=…` from before the queue moved is passed on to the queue.
 - The Social Queue is drawn with WordPress's list-table markup: views by state with counts, search, an account filter, row and bulk actions, and pages. A row opened from it shows its item in place of the list. It is a React screen, not a `WP_List_Table`, so it has no Screen Options.
 - The item panel (the composer) keeps edits on the screen until "Save changes", and saves before any action. Text, link and media of a target are inherited from the item until changed for that account, and can be reset. A post that is live is edited with its own button, because that change is sent to the platform.
-- Accounts and permissions keeps changes to grants, labels and the "different approver" setting on the screen until "Save changes" (`POST /grants/batch`), and asks before they are lost. Connect, reconnect, check and disconnect act at once.
+- Settings keeps changes to grants, labels and the "different approver" setting on the screen until "Save changes" (`POST /grants/batch`), and asks before they are lost. Connect, reconnect, check and disconnect act at once.
 - The calendar shows scheduled targets by day in the site's time zone, read from `GET /queue` with `from` and `to`. Selecting a post shows it read-only in a dialog, with a link that opens the full post in a new tab, so the calendar stays where it was.
 - The audit log can be filtered by event, result, account, user and platform and sorted by its column headings. User names link to WordPress's Users screen for those who may list users.
 - Platform icons are bundled in `assets/icons/platforms.json` and read by both PHP (`SocialDispatch\Admin\PlatformIcons`) and JavaScript; nothing is loaded from another host. The five platform marks come from Simple Icons (CC0) and are shown unaltered in one colour, as each platform's brand rules ask.

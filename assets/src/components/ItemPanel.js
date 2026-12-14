@@ -304,7 +304,7 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 						boot().manageSettings && (
 							<a href={ boot().urls.accounts }>
 								{ __(
-									'Open Accounts and permissions',
+									'Open Settings',
 									'social-dispatch'
 								) }
 							</a>
