@@ -410,7 +410,7 @@ Namespace `social-dispatch/v1`. Cookie authentication with the REST nonce. Every
 | `GET /platforms` (platforms, their limits, form fields, redirect address, whether the app is set up; never a secret) | `socdis_manage_settings` | Phase 5 |
 | `POST /platforms/app` (store an app ID and secret) | `socdis_manage_settings` | Phase 5 |
 | `POST /accounts/connect` (connect or reconnect; returns the accounts, or the platform's login URL) | `socdis_manage_settings` | Phase 5 |
-| `admin-post.php?action=socdis_oauth_callback` (not REST: where a platform sends the user back) | Logged in, `socdis_manage_settings`, single-use state and nonce | Phase 5 |
+| `admin-post.php?action=socdis_oauth_callback` with `platform`, and `action=socdis_oauth_callback_instagram` for Instagram, whose login cuts the address at an `&` (not REST: where a platform sends the user back) | Logged in, `socdis_manage_settings`, single-use state and nonce | Phase 5 |
 | `GET`, `POST`, `DELETE /grants`, `GET /users/{id}/grants` | `socdis_manage_settings` | Phase 4 |
 | `POST /grants/batch` (one save of the permissions screen: up to 500 grant changes, plus labels and the "different approver" setting of accounts). Each change is applied and audited as its own route would; one that names an unknown account or principal is skipped and counted in `failed` | `socdis_manage_settings`; a save counts once against the grant rate limit | Phase 7 |
 | `POST /items` (a standalone social post) | `edit_posts` and Create on an active account | Phase 4 |

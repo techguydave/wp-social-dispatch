@@ -228,7 +228,9 @@ final class Plugin {
 		$this->notifier()->register();
 		( new Notices( $this->notice_store() ) )->register();
 		( new ItemLifecycle( $this->targets(), $this->notice_store(), $this->audit() ) )->register();
-		add_action( 'admin_post_' . ConnectService::CALLBACK_ACTION, array( $this, 'handle_oauth_callback' ) );
+		foreach ( ConnectService::callback_actions() as $action ) {
+			add_action( 'admin_post_' . $action, array( $this, 'handle_oauth_callback' ) );
+		}
 
 		/**
 		 * Fires once Social Dispatch has registered its own hooks.

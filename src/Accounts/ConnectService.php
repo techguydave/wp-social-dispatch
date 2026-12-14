@@ -49,6 +49,20 @@ final class ConnectService {
 	public const CALLBACK_ACTION = 'socdis_oauth_callback';
 
 	/**
+	 * Platforms whose callback URL names the platform in `action` and has no second parameter.
+	 *
+	 * Meta's unified login for Instagram passes the user through
+	 * business.facebook.com, which cuts the redirect address at its first
+	 * `&`. What is left then matches nothing registered with the app and
+	 * Meta answers "URL Blocked". The other platforms keep the address they
+	 * have always had, because sites have already registered it.
+	 *
+	 * @since 0.2.0
+	 * @var list<string>
+	 */
+	public const SINGLE_PARAMETER = array( 'instagram' );
+
+	/**
 	 * Builds the service.
 	 *
 	 * @since 0.2.0
@@ -73,6 +87,9 @@ final class ConnectService {
 	 * @return string The URL, which must be registered with the platform exactly as given.
 	 */
 	public static function redirect_uri( string $platform ): string {
+		if ( in_array( $platform, self::SINGLE_PARAMETER, true ) ) {
+			return add_query_arg( 'action', self::CALLBACK_ACTION . '_' . $platform, admin_url( 'admin-post.php' ) );
+		}
 		return add_query_arg(
 			array(
 				'action'   => self::CALLBACK_ACTION,
@@ -80,6 +97,40 @@ final class ConnectService {
 			),
 			admin_url( 'admin-post.php' )
 		);
+	}
+
+	/**
+	 * The admin-post.php actions a platform can send the user back to.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return list<string> The shared action, then one per platform of SINGLE_PARAMETER.
+	 */
+	public static function callback_actions(): array {
+		$actions = array( self::CALLBACK_ACTION );
+		foreach ( self::SINGLE_PARAMETER as $platform ) {
+			$actions[] = self::CALLBACK_ACTION . '_' . $platform;
+		}
+		return $actions;
+	}
+
+	/**
+	 * Which platform a callback belongs to.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $action   The `action` parameter of the callback.
+	 * @param string $platform The `platform` parameter of the callback; empty when absent.
+	 * @return string The platform slug; empty when the callback names none. The state check that follows decides whether it is genuine.
+	 */
+	public static function callback_platform( string $action, string $platform ): string {
+		foreach ( self::SINGLE_PARAMETER as $single ) {
+			if ( self::CALLBACK_ACTION . '_' . $single === $action ) {
+				return $single;
+			}
+		}
+		// A single-parameter platform is never accepted on the shared address: its redirect URI would not match the one the flow started with.
+		return self::CALLBACK_ACTION === $action && ! in_array( $platform, self::SINGLE_PARAMETER, true ) ? $platform : '';
 	}
 
 	/**

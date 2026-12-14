@@ -119,8 +119,10 @@ only redirect to exact-match HTTPS URLs and fetch media over the internet.
 5. Register the redirect address as the redirect URI in each platform's
    developer console. The connect form shows it; it is
    `https://socdis-dev.example.com/wp-admin/admin-post.php?action=socdis_oauth_callback&platform=facebook`
-   (and the same with `instagram` and `threads`). Instagram's goes in the
-   Redirect URL box of the app's "API setup with Unified login" tab.
+   (and the same with `threads`). Instagram's is
+   `…/wp-admin/admin-post.php?action=socdis_oauth_callback_instagram`, with no
+   second parameter because Meta's unified login cuts the address at an `&`;
+   it goes in the Redirect URL box of the app's "API setup with Unified login" tab.
 
 Meta apps in Development mode publish posts that only people with a role on the
 app can see. Use a test Page and test Instagram account.

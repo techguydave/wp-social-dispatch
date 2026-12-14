@@ -300,6 +300,31 @@ final class ConnectTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Rule: Instagram's callback address has one parameter, because Meta's unified login cuts a redirect address at its first "&" and then refuses it as not registered; the other platforms keep the address sites have already registered.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_instagram_has_a_callback_address_without_an_ampersand(): void {
+		$this->assertSame( admin_url( 'admin-post.php' ) . '?action=socdis_oauth_callback_instagram', ConnectService::redirect_uri( 'instagram' ) );
+		$this->assertStringNotContainsString( '&', ConnectService::redirect_uri( 'instagram' ) );
+		$this->assertSame( admin_url( 'admin-post.php' ) . '?action=socdis_oauth_callback&platform=facebook', ConnectService::redirect_uri( 'facebook' ) );
+
+		$this->assertSame( 'instagram', ConnectService::callback_platform( 'socdis_oauth_callback_instagram', '' ) );
+		// The action decides: a platform parameter added to Instagram's address changes nothing.
+		$this->assertSame( 'instagram', ConnectService::callback_platform( 'socdis_oauth_callback_instagram', 'facebook' ) );
+		$this->assertSame( 'facebook', ConnectService::callback_platform( 'socdis_oauth_callback', 'facebook' ) );
+		$this->assertSame( '', ConnectService::callback_platform( 'socdis_oauth_callback', 'instagram' ), 'Instagram is not accepted on the shared address.' );
+		$this->assertSame( '', ConnectService::callback_platform( 'socdis_oauth_callback_facebook', 'facebook' ) );
+
+		foreach ( ConnectService::callback_actions() as $action ) {
+			$this->assertNotFalse( has_action( 'admin_post_' . $action ), $action );
+		}
+		$this->assertContains( 'socdis_oauth_callback_instagram', ConnectService::callback_actions() );
+	}
+
+	/**
 	 * Threat 10: the OAuth flow sends a PKCE challenge and the fixed HTTPS redirect URI, stores only a hash of the state, and completes once.
 	 *
 	 * @since 0.2.0
