@@ -2,8 +2,8 @@
 /**
  * Bootstrap for the integration and security suites.
  *
- * Runs inside wp-env's tests container, where WordPress and its test library
- * are available. Loads the WordPress test framework, activates the plugin the
+ * Runs wherever WordPress and its test library are available: inside wp-env
+ * locally, or on the host after bin/install-wp-tests.sh in CI. Loads the WordPress test framework, activates the plugin the
  * way WordPress would, and leaves a real database for each test to use.
  *
  * @package SocialDispatch\Tests
@@ -17,7 +17,7 @@ $socdis_root = dirname( __DIR__, 2 );
 require_once $socdis_root . '/vendor/autoload.php';
 require_once $socdis_root . '/vendor/yoast/phpunit-polyfills/phpunitpolyfills-autoload.php';
 
-// wp-env exports WP_TESTS_DIR; fall back to the Composer copy of the test library.
+// wp-env and bin/install-wp-tests.sh provide WP_TESTS_DIR; fall back to the Composer copy of the test library.
 $socdis_tests_dir = getenv( 'WP_TESTS_DIR' );
 if ( false === $socdis_tests_dir || '' === $socdis_tests_dir ) {
 	$socdis_tests_dir = $socdis_root . '/vendor/wp-phpunit/wp-phpunit';

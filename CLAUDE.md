@@ -68,7 +68,8 @@ Read before changing behaviour:
 
 - Unit tests (`tests/php/Unit`) need no WordPress. Integration
   (`tests/php/Integration`) and security (`tests/php/Security`) suites run in
-  wp-env's test environment. E2E tests live in `tests/e2e/specs`.
+  wp-env's test environment locally; CI runs them without Docker through
+  `bin/install-wp-tests.sh`. E2E tests live in `tests/e2e/specs`.
 - `src/Permissions` and `src/Workflow` need at least 90% line coverage, and
   Infection must score at least 85% MSI and 90% covered-code MSI. Raise the
   floors when the code allows; never lower them to make a build pass.

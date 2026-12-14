@@ -18,7 +18,9 @@ npm run build
 
 ## Local WordPress (wp-env)
 
-Two environments run side by side, each with its own database:
+Two environments run side by side, each with its own database. Each config
+turns off wp-env's built-in second ("tests") site, which nothing here uses
+and which doubles the start-up time:
 
 | Environment | Config | URL | Use |
 |---|---|---|---|
