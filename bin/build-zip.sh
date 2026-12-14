@@ -10,8 +10,11 @@
 # Usage:
 #   bin/build-zip.sh                 # release build: version from the plugin header
 #   bin/build-zip.sh --dev <run> <sha>
-#                                    # CI build: stamps X.Y.Z-dev.<run>.g<sha> so a
-#                                    # test artefact can never pass for a release
+#                                    # CI build: stamps <next>-dev.<run>.g<sha>, where
+#                                    # <next> is the version after the header's
+#                                    # (bin/version.php dev-base), so a test artefact
+#                                    # can never pass for a release and WordPress
+#                                    # ranks it above the current release
 #
 # Run `npm run build` first; the script refuses to package without built assets.
 #
@@ -34,7 +37,10 @@ if [[ "${1:-}" == "--dev" ]]; then
 	# Not SemVer build metadata (+sha): WordPress allows only letters, digits,
 	# dots and hyphens in a Version header. The "g" keeps the identifier
 	# alphanumeric, so a hash made only of digits stays valid SemVer.
-	version="${version}-dev.${run}.g${sha:0:7}"
+	# Stamped as a build of the next version, not the current one: PHP's
+	# version_compare() ranks X.Y.Z-dev below X.Y.Z, so WordPress would call an
+	# upload over the current release a downgrade.
+	version="$(php "${root}/bin/version.php" dev-base)-dev.${run}.g${sha:0:7}"
 fi
 
 for built in build/index.js build/index.asset.php; do

@@ -56,6 +56,15 @@ must be signed in to GitHub; artifacts are kept for 30 days). It is a normal
 plugin ZIP, so upload it under Plugins, Add New, Upload Plugin, and let
 WordPress replace the installed copy.
 
+The version is that of the next release, not the current one: after
+`0.2.0-beta.1` a development build is `0.2.0-beta.2-dev.<run>.g<sha>`, and
+after a stable `0.2.0` it is `0.2.1-dev.<run>.g<sha>` (`php bin/version.php
+dev-base` prints the part before `-dev`). WordPress compares versions with
+PHP's `version_compare()`, which ranks `X-dev` below `X`, so this makes a
+development build newer than the installed release and older than the next
+one. Later development builds have a higher run number and replace earlier
+ones without a downgrade warning.
+
 A development build turns the mock platform on by itself, because its version
 carries the `-dev.` stamp. Releases, betas and release candidates never carry
 it, so they keep the mock platform off unless the constant is set. To turn it
