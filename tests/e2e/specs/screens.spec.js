@@ -79,6 +79,13 @@ test.describe( 'Social Dispatch screens', () => {
 		// Rule: no autosave. A reload without saving drops the tick, after the browser asked.
 		page.once( 'dialog', ( dialog ) => dialog.accept() );
 		await page.reload();
+		// Account cards start folded, and the whole header unfolds one.
+		const header = page
+			.locator( '.socdis-account' )
+			.filter( { hasText: ACCOUNT } )
+			.getByRole( 'button', { name: ACCOUNT } );
+		await expect( header ).toHaveAttribute( 'aria-expanded', 'false' );
+		await expect( header ).toContainText( 'Mock (for testing)' );
 		await openCard( page );
 		await expect(
 			page.getByLabel( `Create for Author on ${ ACCOUNT }` )

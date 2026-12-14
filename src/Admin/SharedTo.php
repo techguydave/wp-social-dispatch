@@ -15,10 +15,13 @@ declare( strict_types = 1 );
 namespace SocialDispatch\Admin;
 
 use SocialDispatch\Access\MetaCapabilities;
+use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Settings;
+use SocialDispatch\Permissions\TargetAbility;
 use SocialDispatch\Targets\TargetRepository;
+use SocialDispatch\Workflow\State;
 
 /**
  * Adds and prints the column.
@@ -40,14 +43,16 @@ final class SharedTo {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param TargetRepository  $targets  Targets.
-	 * @param AccountRepository $accounts Accounts.
-	 * @param Registry          $registry The adapters, for platform names.
+	 * @param TargetRepository  $targets    Targets.
+	 * @param AccountRepository $accounts   Accounts.
+	 * @param Registry          $registry   The adapters, for platform names.
+	 * @param TargetAuthorizer  $authorizer Decides who may see a target's content, of which the link to the live post is part.
 	 */
 	public function __construct(
 		private readonly TargetRepository $targets,
 		private readonly AccountRepository $accounts,
 		private readonly Registry $registry,
+		private readonly TargetAuthorizer $authorizer,
 	) {
 	}
 
@@ -122,8 +127,8 @@ final class SharedTo {
 	 * Prints each account an item is shared to, with its platform's icon and the state of its target.
 	 *
 	 * Account labels, platforms and states are what section 4.4 lets anyone
-	 * who sees the item see, so nothing here depends on the right to view a
-	 * target's content.
+	 * who sees the item see. The link to the post on its platform is part of
+	 * a target's content, so it is shown only to users who may view that.
 	 *
 	 * @since 0.2.0
 	 *
@@ -153,6 +158,11 @@ final class SharedTo {
 					SocialPostsScreen::state_label( $target->state )
 				)
 			);
+			// Only an https address is linked; anything else a platform might hand back is left out.
+			$url = null === $target->remote_url || State::Deleted === $target->state ? '' : esc_url( $target->remote_url, array( 'https' ) );
+			if ( '' !== $url && $this->authorizer->can( get_current_user_id(), TargetAbility::ViewContent, $target ) ) {
+				echo ' <a href="' . esc_url( $url, array( 'https' ) ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'View post', 'social-dispatch' ) . '<span class="screen-reader-text"> ' . esc_html__( '(opens in a new tab)', 'social-dispatch' ) . '</span></a>';
+			}
 		}
 	}
 }

@@ -696,6 +696,28 @@ export function Queue( { onOpen } ) {
 										platform={ row.platform }
 										label={ row.account_label }
 									/>
+									{ row.remote_url &&
+										row.state !== 'deleted' && (
+											<div>
+												<a
+													href={ row.remote_url }
+													target="_blank"
+													rel="noopener noreferrer"
+												>
+													{ __(
+														'View post',
+														'social-dispatch'
+													) }
+													<span className="screen-reader-text">
+														{ ' ' }
+														{ __(
+															'(opens in a new tab)',
+															'social-dispatch'
+														) }
+													</span>
+												</a>
+											</div>
+										) }
 								</td>
 								<td
 									data-colname={ __(

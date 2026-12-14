@@ -1118,7 +1118,7 @@ final class Plugin {
 	 * @return SharedTo The service.
 	 */
 	public function shared_to(): SharedTo {
-		return $this->service( SharedTo::class, fn (): SharedTo => new SharedTo( $this->targets(), $this->accounts(), $this->registry() ) );
+		return $this->service( SharedTo::class, fn (): SharedTo => new SharedTo( $this->targets(), $this->accounts(), $this->registry(), $this->authorizer() ) );
 	}
 
 	/**

@@ -225,7 +225,6 @@ export function UserSearch( { account, onAdd } ) {
  * @param {(change: () => Promise<Object>) => Promise<void>} props.request     Runs an immediate action and reloads.
  * @param {boolean}                                          props.busy        Whether a request is running.
  * @param {(account: Object) => void}                        props.onReconnect Opens the reconnect form for the account.
- * @param {boolean}                                          props.startOpen   Whether the card starts unfolded.
  * @return {Element} The card.
  */
 export function AccountCard( {
@@ -236,9 +235,9 @@ export function AccountCard( {
 	request,
 	busy,
 	onReconnect,
-	startOpen,
 } ) {
-	const [ open, setOpen ] = useState( startOpen );
+	// Cards start folded, so a site with many accounts opens on a list of them.
+	const [ open, setOpen ] = useState( false );
 	const [ extra, setExtra ] = useState( [] );
 	const [ asking, setAsking ] = useState( false );
 	const active = account.status === 'active';
@@ -324,6 +323,7 @@ export function AccountCard( {
 		<Card className="socdis-account">
 			<CardHeader>
 				<h2 className="socdis-account__title">
+					{ /* The button fills the header, so a click anywhere on it folds or unfolds the card. */ }
 					<button
 						type="button"
 						className="socdis-account__toggle"
@@ -342,19 +342,22 @@ export function AccountCard( {
 							decorative
 						/>
 						<span>{ account.label }</span>
+						<span className="socdis-muted socdis-account__facts">
+							{ platformFacts( account.platform ).name }
+							{ status && (
+								<>
+									{ ' · ' }
+									<strong>{ status }</strong>
+								</>
+							) }
+							{ unsaved &&
+								` · ${ __(
+									'Unsaved changes',
+									'social-dispatch'
+								) }` }
+						</span>
 					</button>
 				</h2>
-				<span className="socdis-muted">
-					{ platformFacts( account.platform ).name }
-					{ status && (
-						<>
-							{ ' · ' }
-							<strong>{ status }</strong>
-						</>
-					) }
-					{ unsaved &&
-						` · ${ __( 'Unsaved changes', 'social-dispatch' ) }` }
-				</span>
 			</CardHeader>
 			<CardBody id={ bodyId } hidden={ ! open }>
 				{ account.status !== 'disconnected' && (
@@ -804,10 +807,6 @@ export function Permissions() {
 						request={ request }
 						busy={ busy }
 						onReconnect={ setReconnect }
-						startOpen={
-							matrix.accounts.length <= 2 ||
-							account.status === 'needs_reconnect'
-						}
 					/>
 				) ) }
 			{ matrix !== null && matrix.accounts.length > 0 && (

@@ -48,6 +48,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Help: a Help tab on every screen, an explanation of each right on the permissions matrix, hints on empty screens that say what to do next, and a getting-started checklist on the queue.
 - Block editor: a summary of where the post is shared in the document settings, a reminder before publishing, and a "Shared to" column on the Posts and Pages lists.
 - Find a person to give rights to by typing part of their name.
+- A "View post" link to the live post on its platform, in the Social Queue's Account column and in the "Shared to" column of Social Posts, Posts and Pages. It is shown to people who may see the post's content, and not for posts deleted from the platform.
+- Settings: accounts start folded, and selecting anywhere on an account's heading opens or closes it.
+- Dismissing a notice no longer reloads the page.
 
 ### Changed
 

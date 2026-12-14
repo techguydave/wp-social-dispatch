@@ -62,6 +62,7 @@ final class Notices {
 	public function register(): void {
 		add_action( 'admin_notices', array( $this, 'render' ) );
 		add_action( 'admin_post_' . self::ACTION, array( $this, 'dismiss' ) );
+		add_action( 'wp_ajax_' . self::ACTION, array( $this, 'dismiss_in_place' ) );
 	}
 
 	/**
@@ -79,6 +80,8 @@ final class Notices {
 			return;
 		}
 
+		$this->enqueue_script();
+
 		// Newest first: what just happened matters most.
 		$shown = array_slice( array_reverse( $notices ), 0, self::SHOWN );
 		foreach ( $shown as $notice ) {
@@ -93,13 +96,42 @@ final class Notices {
 			wp_nonce_field( self::ACTION, '_wpnonce', true );
 			echo '<button type="submit" class="button-link">' . esc_html__( 'Dismiss', 'social-dispatch' ) . '</button>';
 			if ( $notice === $shown[0] && count( $notices ) > 1 ) {
-				echo ' | <button type="submit" class="button-link" name="notice" value="">';
+				echo ' <span class="socdis-notice__all">| <button type="submit" class="button-link" name="notice" value="">';
 				/* translators: %d: number of notices. */
 				echo esc_html( sprintf( __( 'Dismiss all %d', 'social-dispatch' ), absint( count( $notices ) ) ) );
-				echo '</button>';
+				echo '</button></span>';
 			}
 			echo '</p></form></div>';
 		}
+	}
+
+	/**
+	 * Loads the script that dismisses a notice without loading the page again.
+	 *
+	 * Printed in the footer, so it can be asked for here, after the page's head.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	private function enqueue_script(): void {
+		wp_enqueue_script( 'socdis-notices', plugins_url( 'assets/js/notices.js', SOCDIS_PLUGIN_FILE ), array(), SOCDIS_VERSION, array( 'in_footer' => true ) );
+		$settings = wp_json_encode( array( 'ajaxUrl' => admin_url( 'admin-ajax.php' ) ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT );
+		if ( false !== $settings ) {
+			wp_add_inline_script( 'socdis-notices', 'window.socdisNotices = ' . $settings . ';', 'before' );
+		}
+	}
+
+	/**
+	 * Handles the dismiss form sent in the background: same checks, and an answer instead of a redirect.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function dismiss_in_place(): void {
+		$this->dismiss_requested();
+		wp_send_json_success();
 	}
 
 	/**

@@ -11,9 +11,11 @@ declare( strict_types = 1 );
 namespace SocialDispatch\Tests\Security;
 
 use SocialDispatch\Access\MetaCapabilities;
+use SocialDispatch\Adapters\Data;
 use SocialDispatch\Admin\HelpTabs;
 use SocialDispatch\Admin\PlatformIcons;
 use SocialDispatch\Admin\SharedTo;
+use SocialDispatch\Database\Schema;
 use SocialDispatch\Plugin;
 use SocialDispatch\Support\RateLimiter;
 use SocialDispatch\Tests\Integration\IntegrationTestCase;
@@ -415,6 +417,72 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		$cell = (string) ob_get_clean();
 		$this->assertStringNotContainsString( '<b>', $cell );
 		$this->assertStringContainsString( '&lt;b&gt;Bold&lt;/b&gt; &amp; co: Draft', $cell );
+	}
+
+	/**
+	 * Section 4.4: the link to the post on its platform is part of a target's content, so the "Shared to" cell shows it only to users who may view that, only for an https address, and not once the post is deleted.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_shared_to_links_the_live_post_for_those_who_may_view_it(): void {
+		$account = $this->account();
+		$author  = $this->user( 'author' );
+		$editor  = $this->user( 'editor' );
+		$this->grant( $account, 'user', (string) $author, 'create' );
+		$this->grant( $account, 'user', (string) $editor, 'approve' );
+		$post   = self::factory()->post->create( array( 'post_author' => $author ) );
+		$body   = self::body( $this->rest( $author, 'POST', '/items/' . $post . '/targets', array( 'account_id' => $account ) ) );
+		$target = Data::int( $body, 'targets', '0', 'id' );
+		$column = Plugin::instance()->shared_to();
+
+		$this->set_live( $target, 'sent', 'https://social.example/p/1?a=1&b=2' );
+		wp_set_current_user( $author );
+		ob_start();
+		$column->render_column( SharedTo::COLUMN, $post );
+		$this->assertStringContainsString( '<a href="https://social.example/p/1?a=1&#038;b=2" target="_blank" rel="noopener noreferrer">View post', (string) ob_get_clean() );
+
+		// An approver may edit this post in WordPress but, by the truth table, not view a sent target's content.
+		wp_set_current_user( $editor );
+		ob_start();
+		$column->render_column( SharedTo::COLUMN, $post );
+		$cell = (string) ob_get_clean();
+		$this->assertStringContainsString( 'Test: Sent', $cell );
+		$this->assertStringNotContainsString( 'social.example', $cell );
+
+		wp_set_current_user( $author );
+		$this->set_live( $target, 'sent', 'javascript:alert(1)' );
+		ob_start();
+		$column->render_column( SharedTo::COLUMN, $post );
+		$this->assertStringNotContainsString( '<a ', (string) ob_get_clean(), 'Only an https address is linked.' );
+
+		$this->set_live( $target, 'deleted', 'https://social.example/p/1' );
+		ob_start();
+		$column->render_column( SharedTo::COLUMN, $post );
+		$this->assertStringNotContainsString( '<a ', (string) ob_get_clean(), 'A deleted post has nothing to link to.' );
+	}
+
+	/**
+	 * Puts a target in a state with an address on its platform, as a finished send job would.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int    $target The target.
+	 * @param string $state  The state.
+	 * @param string $url    The address of the post on the platform.
+	 * @return void
+	 */
+	private function set_live( int $target, string $state, string $url ): void {
+		$wpdb = Schema::db();
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test setup in the plugin's own table.
+			Schema::targets(),
+			array(
+				'state'      => $state,
+				'remote_url' => $url,
+			),
+			array( 'id' => $target )
+		);
 	}
 
 	/**
