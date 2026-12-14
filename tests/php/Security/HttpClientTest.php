@@ -213,7 +213,8 @@ final class HttpClientTest extends WP_UnitTestCase {
 		$this->assertSame( 'ok', $response->body );
 		$this->assertSame( $base . 'b', $response->url );
 		$this->assertSame( 'GET', $this->args[ $base . 'b' ]['method'] );
-		$this->assertArrayNotHasKey( 'body', $this->args[ $base . 'b' ] );
+		// WordPress fills in a null body by default, so the body must be absent or null.
+		$this->assertNull( $this->args[ $base . 'b' ]['body'] ?? null );
 
 		for ( $i = 0; $i < 5; $i++ ) {
 			$this->responses[ $base . 'loop' . $i ] = self::response( 307, '', array( 'Location' => $base . 'loop' . ( $i + 1 ) ) );
