@@ -13,6 +13,8 @@ namespace SocialDispatch\Tests\Integration;
 use SocialDispatch\Crypto\Secret;
 use SocialDispatch\Database\Schema;
 use SocialDispatch\Plugin;
+use WP_REST_Request;
+use WP_REST_Response;
 use WP_UnitTestCase;
 
 /**
@@ -62,6 +64,8 @@ abstract class IntegrationTestCase extends WP_UnitTestCase {
 		foreach ( Schema::all() as $table ) {
 			$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $table ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test cleanup of the plugin's own tables.
 		}
+		// The test framework rolls back at the end of each test. Once the Workflow has committed, that rollback would undo this cleanup instead, and the next test class would inherit the rows.
+		$wpdb->query( 'COMMIT' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- transaction control.
 	}
 
 	/**
@@ -92,6 +96,62 @@ abstract class IntegrationTestCase extends WP_UnitTestCase {
 		foreach ( $actions as $action ) {
 			$this->assertTrue( Plugin::instance()->grant_service()->grant( $admin, $account_id, $type, $principal, $action ) );
 		}
+	}
+
+	/**
+	 * Sends a request to the plugin's REST API as a user.
+	 *
+	 * Goes through the real REST server, so the route's argument schema and
+	 * permission callback run exactly as they do for a browser.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int                  $user_id The requesting user; 0 for logged out.
+	 * @param string               $method  HTTP method.
+	 * @param string               $path    Path below the plugin's namespace, such as "/queue".
+	 * @param array<string, mixed> $params  Query or body parameters.
+	 * @return WP_REST_Response The response.
+	 */
+	protected function rest( int $user_id, string $method, string $path, array $params = array() ): WP_REST_Response {
+		wp_set_current_user( $user_id );
+		$request = new WP_REST_Request( $method, '/social-dispatch/v1' . $path );
+		if ( 'GET' === $method ) {
+			$request->set_query_params( $params );
+		} else {
+			$request->set_body_params( $params );
+		}
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * Reads a response body as an array.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param WP_REST_Response $response The response.
+	 * @return array<mixed> The decoded body.
+	 */
+	protected static function body( WP_REST_Response $response ): array {
+		$data = $response->get_data();
+		return is_array( $data ) ? $data : array();
+	}
+
+	/**
+	 * Reads a list of rows from a response field.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $value The field.
+	 * @return list<array<mixed>> Its array entries.
+	 */
+	protected static function rows( $value ): array {
+		$rows = array();
+		foreach ( is_array( $value ) ? $value : array() as $row ) {
+			if ( is_array( $row ) ) {
+				$rows[] = $row;
+			}
+		}
+		return $rows;
 	}
 
 	/**

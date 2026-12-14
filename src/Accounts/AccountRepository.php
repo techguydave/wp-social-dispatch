@@ -233,6 +233,37 @@ final class AccountRepository {
 	}
 
 	/**
+	 * Changes an account's label and settings. Settings not named keep their value.
+	 *
+	 * The caller checks `socdis_manage_settings` first (section 9).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int                  $account_id The account.
+	 * @param string|null          $label      The new label, or null to keep it.
+	 * @param array<string, mixed> $settings   Settings to change.
+	 * @return bool False when the account does not exist.
+	 */
+	public function update( int $account_id, ?string $label, array $settings ): bool {
+		$wpdb    = Schema::db();
+		$account = $this->find( $account_id );
+		if ( null === $account ) {
+			return false;
+		}
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+			Schema::accounts(),
+			array(
+				'label'      => mb_substr( $label ?? $account->label, 0, 190 ),
+				'settings'   => wp_json_encode( array_merge( $account->settings, $settings ) ),
+				'updated_at' => Schema::to_datetime( time() ),
+			),
+			array( 'id' => $account_id )
+		);
+		unset( $this->cache[ $account_id ] );
+		return true;
+	}
+
+	/**
 	 * Builds an Account from a row.
 	 *
 	 * @since 0.2.0
