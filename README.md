@@ -45,15 +45,15 @@ Video: Bluesky processes a video before the post appears, which can take a few m
 
 Not supported yet: mentions, and accounts hosted on a server other than Bluesky's own (`bsky.social`). Posts cannot be edited on Bluesky. To revoke access, delete the app password in Bluesky.
 
-### Facebook Pages and Instagram: create the Meta app
+### Facebook Pages: create the Meta app
 
-Facebook Pages and Instagram share one Meta app. You create it once, in your own Meta developer account; it stays private to you and needs no App Review as long as only people with a role on the app use it for Pages and accounts they manage.
+Facebook Pages uses a Meta app that you create once, in your own Meta developer account; it stays private to you and needs no App Review as long as only people with a role on the app use it for Pages they manage. Instagram is set up separately (below), though it can use the same app.
 
-1. Go to [Meta for Developers: create an app](https://developers.facebook.com/apps/creation/), register as a developer if asked, and choose **Create app**. When asked what the app is for, pick the use cases for managing Pages and, if you want Instagram, managing messaging and content on Instagram (the Instagram API **with Facebook Login**). Meta renames these screens from time to time; you are looking for the option that mentions Pages.
+1. Go to [Meta for Developers: create an app](https://developers.facebook.com/apps/creation/), register as a developer if asked, and choose **Create app**. When asked what the app is for, pick the use case for managing Pages. Meta renames these screens from time to time; you are looking for the option that mentions Pages.
 2. Under **App settings → Basic**, add your site's domain (for example `example.org`; the connect form shows yours) to **App domains** and save. If Meta refuses the domain, first choose **Add platform** at the bottom of that page, pick **Website** and enter your site's address as the Site URL.
-3. In the app's dashboard, under the Facebook Login settings (**Facebook Login for Business** on some apps), check that **Client OAuth login** and **Web OAuth login** are on, add the redirect address to **Valid OAuth Redirect URIs** and save. Social Dispatch shows the exact address to copy when you choose Facebook Pages or Instagram on the connect form. It looks like `https://example.org/wp-admin/admin-post.php?action=socdis_oauth_callback&platform=facebook` and must match character for character, including everything after the question mark.
+3. In the app's dashboard, under the Facebook Login settings (**Facebook Login for Business** on some apps), check that **Client OAuth login** and **Web OAuth login** are on, add the redirect address to **Valid OAuth Redirect URIs** and save. Social Dispatch shows the exact address to copy when you choose Facebook Pages on the connect form. It looks like `https://example.org/wp-admin/admin-post.php?action=socdis_oauth_callback&platform=facebook` and must match character for character, including everything after the question mark.
 4. Under **App settings → Basic**, copy the **App ID** and **App secret**.
-5. In Social Dispatch, choose **Facebook Pages** (or Instagram), enter the App ID and App secret once, and save. Both platforms use the same pair.
+5. In Social Dispatch, choose **Facebook Pages**, enter the App ID and App secret, and save.
 6. Switch the app from Development to **Live** mode before real use. Posts made by an app in Development mode are visible only to people with a role on the app, and become public when you switch, so delete test posts first.
 
 ### Facebook Pages
@@ -73,13 +73,22 @@ Limits: text, a link (Facebook builds the preview), up to 10 photos, or one vide
 
 ### Instagram
 
-Instagram needs a **professional** (Business or Creator) account that is **linked to a Facebook Page** you manage. Personal accounts cannot be posted to through the API.
+Instagram needs a **professional** (Business or Creator) account that belongs to a **Meta business portfolio** you have full control of. Personal accounts cannot be posted to through the API. It does **not** need a Facebook Page.
 
-1. Complete "create the Meta app" above, with the Instagram use case added.
-2. Choose **Instagram → Connect**. In Facebook's dialog, select both the Instagram account and the Page it is linked to.
-3. Each Instagram account found becomes its own account in Social Dispatch.
+Social Dispatch uses Meta's [Instagram API with unified login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login), so you can log in with Instagram or with Facebook. It needs a Meta app of your own that is **owned by a business portfolio**, and no App Review as long as only people with a role on the app use it.
 
-Social Dispatch asks for `instagram_basic`, `instagram_content_publish`, `instagram_manage_contents`, `pages_show_list`, `pages_read_engagement` and `business_management`. Instagram's login **expires after about 60 days** and cannot be renewed in the background, so reconnect the account before then; the expiry date is stored with the account.
+1. Go to [Meta for Developers: create an app](https://developers.facebook.com/apps/creation/), register as a developer if asked, and choose **Create app**. Pick the use case **Manage messaging & content on Instagram**, and connect the app to your business portfolio when Meta asks. An app you already have also works if a business portfolio owns it and it uses Facebook Login for Business.
+2. In the app's dashboard go to **Use cases → Manage messaging & content on Instagram → Customize**, and open the tab **API setup with Unified login**. The tab is missing when no business portfolio owns the app.
+3. Under **Configure your app**, choose **Create new configuration**. Open its preview and choose **Edit permissions**: keep `instagram_basic` and `instagram_content_publish`, and remove what Meta lets you remove (Social Dispatch does not use messages, comments or ads). The preview also shows when the access token expires; choose one that never expires if Meta offers it. Then choose **Use this configuration**.
+4. Under **Redirect URL**, enter the redirect address and save. Social Dispatch shows the exact address to copy when you choose Instagram on the connect form. It must match character for character.
+5. Copy the **configuration ID**: it is the number after `config_id=` in the Login URL Meta shows, and it is also listed under **Facebook Login for Business → Configurations**. Under **App settings → Basic**, copy the **App ID** and **App secret** (the Meta app's own, not the Instagram app ID).
+6. In Social Dispatch, choose **Instagram**, enter the App ID, App secret and Configuration ID, and save. This is stored separately from Facebook Pages, so enter it here even if both use the same app.
+7. Choose **Continue to Instagram**. Log in with Instagram or Facebook, select the business portfolio that owns the Instagram account, select the Instagram accounts to share, skip the ad account if Meta offers one, and approve. If your account is not listed, it is a personal account or belongs to another portfolio; while the app is in Development mode you may also have to invite it as an **Instagram Tester** on the same tab.
+8. Each Instagram account you shared becomes its own account in Social Dispatch. Switch the app to **Live** mode before real use.
+
+The permissions come from the configuration in your Meta app, not from Social Dispatch; publishing needs `instagram_basic` and `instagram_content_publish`. The access token belongs to the business portfolio, so it keeps working if the person who connected leaves. If the configuration gives it an expiry, the date is stored with the account and you reconnect before then. It also stops working if the app is removed from the portfolio or the Instagram account moves to another one; the account is then marked "needs reconnecting". Meta's setup page offers webhooks; Social Dispatch does not use them.
+
+**Deleting a post from Social Dispatch may be refused.** Meta documents deleting only for its older Facebook Login setup, with the `instagram_manage_contents` permission. Add that permission to the configuration if Meta offers it; if a delete is still refused, delete the post in Instagram.
 
 Limits: every post needs at least one image or video (no text-only posts); captions up to 2,200 characters; **JPEG images only**, at most 8 MB; a single video is published as a Reel; 2 to 20 items make a carousel. Links in captions are not clickable on Instagram. Publishing takes up to a few minutes because Instagram fetches and processes the media first; the post shows as "sending" meanwhile. Posts cannot be edited.
 

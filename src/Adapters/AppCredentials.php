@@ -20,7 +20,10 @@ use SocialDispatch\Crypto\Secret;
  *
  * They are typed into the plugin's screen, so no file on the server needs
  * editing. The secret is never returned by any route (threat 15); the
- * screens are told only the app ID and that a secret is stored.
+ * screens are told only the app ID and that a secret is stored. An app may
+ * also carry one setting that is not a secret, such as the ID of a Meta
+ * login configuration; it is kept in the same option so the three cannot
+ * drift apart.
  *
  * @since 0.2.0
  */
@@ -52,16 +55,18 @@ final class AppCredentials {
 	 * @param string $key    App key, such as "meta".
 	 * @param string $id     The app ID.
 	 * @param Secret $secret The app secret.
+	 * @param string $config The app's extra setting, such as a Meta configuration ID; empty when it has none.
 	 * @return void
 	 *
 	 * @throws CryptoException When no encryption key is configured.
 	 */
-	public function save( string $key, string $id, Secret $secret ): void {
+	public function save( string $key, string $id, Secret $secret, string $config = '' ): void {
 		$option = self::option( $key );
 		$json   = wp_json_encode(
 			array(
 				'id'     => $id,
 				'secret' => $secret->reveal(),
+				'config' => $config,
 			)
 		);
 		// Not autoloaded: only connect flows read it.
@@ -90,6 +95,18 @@ final class AppCredentials {
 	 */
 	public function secret( string $key ): Secret {
 		return new Secret( $this->read( $key )['secret'] );
+	}
+
+	/**
+	 * The app's extra setting, which is not a secret.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $key App key.
+	 * @return string The setting; empty when none is stored.
+	 */
+	public function config( string $key ): string {
+		return $this->read( $key )['config'];
 	}
 
 	/**
@@ -135,7 +152,7 @@ final class AppCredentials {
 	 * @since 0.2.0
 	 *
 	 * @param string $key App key.
-	 * @return array{id: string, secret: string} Both empty when nothing usable is stored.
+	 * @return array{id: string, secret: string, config: string} All empty when nothing usable is stored.
 	 */
 	private function read( string $key ): array {
 		$option = self::option( $key );
@@ -143,6 +160,7 @@ final class AppCredentials {
 		$empty  = array(
 			'id'     => '',
 			'secret' => '',
+			'config' => '',
 		);
 		if ( ! is_string( $stored ) || '' === $stored ) {
 			return $empty;
@@ -159,6 +177,7 @@ final class AppCredentials {
 		return array(
 			'id'     => $id,
 			'secret' => $secret,
+			'config' => Data::str( is_array( $decoded ) ? $decoded : null, 'config' ),
 		);
 	}
 }

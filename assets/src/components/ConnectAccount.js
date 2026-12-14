@@ -80,24 +80,27 @@ export function SetupGuide( { platform } ) {
 }
 
 /**
- * Shows the form that stores a platform app's ID and secret.
+ * Shows the form that stores a platform app's ID and secret, and the one
+ * extra setting some apps have (Instagram's configuration ID).
  *
  * @param {Object}                props          Component props.
  * @param {Object}                props.platform The platform, as `GET /platforms` lists it.
  * @param {boolean}               props.busy     Whether a request is running.
- * @param {(app: Object) => void} props.onSave   Called with `{ app, app_id, app_secret }`.
+ * @param {(app: Object) => void} props.onSave   Called with `{ app, app_id, app_secret, app_config }`.
  * @return {Element} The form.
  */
 export function AppForm( { platform, busy, onSave } ) {
 	const [ appId, setAppId ] = useState( platform.app.app_id || '' );
 	const [ secret, setSecret ] = useState( '' );
+	const extra = platform.app.config;
+	const [ config, setConfig ] = useState( extra ? extra.value || '' : '' );
 
 	return (
 		<div className="socdis-connect-app">
 			<p>
 				{ platform.app.configured
 					? __(
-							'An app ID and secret are stored. Enter both again to replace them.',
+							'An app ID and secret are stored. Enter every field again to replace them.',
 							'social-dispatch'
 						)
 					: sprintf(
@@ -127,16 +130,31 @@ export function AppForm( { platform, busy, onSave } ) {
 					onChange={ setSecret }
 					autoComplete="new-password"
 				/>
+				{ extra && (
+					<TextControl
+						__next40pxDefaultSize
+						__nextHasNoMarginBottom
+						label={ extra.label }
+						help={ extra.help }
+						value={ config }
+						onChange={ setConfig }
+						autoComplete="off"
+					/>
+				) }
 				<Button
 					variant="secondary"
 					disabled={
-						busy || appId.trim() === '' || secret.trim() === ''
+						busy ||
+						appId.trim() === '' ||
+						secret.trim() === '' ||
+						( extra && config.trim() === '' )
 					}
 					onClick={ () =>
 						onSave( {
 							app: platform.app.key,
 							app_id: appId.trim(),
 							app_secret: secret.trim(),
+							app_config: config.trim(),
 						} )
 					}
 				>
@@ -466,7 +484,7 @@ export function ConnectAccount( { reconnect, onDone } ) {
 									onClick={ () => setEditApp( true ) }
 								>
 									{ __(
-										'Change app ID and secret',
+										'Change app settings',
 										'social-dispatch'
 									) }
 								</Button>

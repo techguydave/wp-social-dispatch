@@ -1,6 +1,6 @@
 <?php
 /**
- * Facebook Login, shared by the Facebook Pages and Instagram adapters.
+ * Facebook Login, used by the Facebook Pages adapter.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -19,9 +19,8 @@ use SocialDispatch\Adapters\Failure;
 /**
  * Runs the authorization-code flow of one Meta app and lists the Pages it was given.
  *
- * Facebook Pages and Instagram use the same Meta app and the same login
- * (docs/PLATFORM-CAPABILITIES.md); they differ in the permissions they ask
- * for and in which token they keep.
+ * Instagram has its own login, UnifiedLogin; the two share the Graph API
+ * version, base URL and host written here.
  *
  * @since 0.2.0
  */
@@ -129,7 +128,7 @@ final class MetaLogin {
 	 * @since 0.2.0
 	 *
 	 * @param ConnectRequest $request The callback's code, with the redirect URI and verifier the flow started with.
-	 * @return array{token: string, expires_at: int, pages: list<array{id: string, name: string, token: string, instagram_id: string, instagram_name: string}>} The long-lived user token, when it expires, and the Pages.
+	 * @return array{token: string, expires_at: int, pages: list<array{id: string, name: string, token: string}>} The long-lived user token, when it expires, and the Pages.
 	 * @throws ConnectException When Meta refuses any step.
 	 */
 	public function complete( ConnectRequest $request ): array {
@@ -175,13 +174,13 @@ final class MetaLogin {
 	 * @since 0.2.0
 	 *
 	 * @param string $token A user access token.
-	 * @return list<array{id: string, name: string, token: string, instagram_id: string, instagram_name: string}> The Pages.
+	 * @return list<array{id: string, name: string, token: string}> The Pages.
 	 * @throws ConnectException When Meta refuses.
 	 */
 	private function pages( #[\SensitiveParameter] string $token ): array {
 		$pages  = array();
 		$params = array(
-			'fields' => 'id,name,access_token,tasks,instagram_business_account{id,username}',
+			'fields' => 'id,name,access_token,tasks',
 			'limit'  => '100',
 		);
 		for ( $page = 0; $page < self::MAX_PAGES; $page++ ) {
@@ -199,13 +198,10 @@ final class MetaLogin {
 				if ( 1 !== preg_match( '/\A\d{1,32}\z/', $id ) || '' === $page_token || ( array() !== $tasks && ! in_array( 'CREATE_CONTENT', $tasks, true ) ) ) {
 					continue;
 				}
-				$instagram = Data::str( $row, 'instagram_business_account', 'id' );
-				$pages[]   = array(
-					'id'             => $id,
-					'name'           => Data::str( $row, 'name' ),
-					'token'          => $page_token,
-					'instagram_id'   => 1 === preg_match( '/\A\d{1,32}\z/', $instagram ) ? $instagram : '',
-					'instagram_name' => Data::str( $row, 'instagram_business_account', 'username' ),
+				$pages[] = array(
+					'id'    => $id,
+					'name'  => Data::str( $row, 'name' ),
+					'token' => $page_token,
 				);
 			}
 			$after = Data::str( $body, 'paging', 'cursors', 'after' );

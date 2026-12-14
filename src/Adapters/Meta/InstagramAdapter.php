@@ -29,11 +29,13 @@ use SocialDispatch\Targets\Target;
 /**
  * Posts to Instagram professional accounts (docs/PLATFORM-CAPABILITIES.md, "Instagram").
  *
- * Uses the Instagram API with Facebook Login: the same Meta app as
- * Facebook Pages. Each account keeps the long-lived user token, because
- * deleting needs a user token; it lasts about 60 days and cannot be
- * renewed silently, so the account's expiry is recorded when it connects.
- * Instagram fetches media itself from the site's public URLs.
+ * Uses the Instagram API with unified login: the user logs in with
+ * Instagram or Facebook and shares accounts from a business portfolio, and
+ * no Facebook Page is needed. Each account keeps the Business Integration
+ * System User token the login returned, which belongs to the portfolio, not
+ * to the person. Whether it expires is set in the Meta app's configuration;
+ * when it does, the expiry is recorded with the account. Instagram fetches
+ * media itself from the site's public URLs.
  *
  * @since 0.2.0
  */
@@ -48,12 +50,15 @@ final class InstagramAdapter implements Adapter, AuthStrategy {
 	public const SLUG = 'instagram';
 
 	/**
-	 * Permissions asked for.
+	 * Permissions the Meta app's configuration must hold for publishing.
+	 *
+	 * They are chosen in Meta's dashboard, not sent with the login, so this
+	 * list is what the setup steps name and nothing enforces it here.
 	 *
 	 * @since 0.2.0
 	 * @var list<string>
 	 */
-	public const SCOPES = array( 'instagram_basic', 'instagram_content_publish', 'instagram_manage_contents', 'pages_show_list', 'pages_read_engagement', 'business_management' );
+	public const PERMISSIONS = array( 'instagram_basic', 'instagram_content_publish' );
 
 	/**
 	 * The container flow.
@@ -68,10 +73,10 @@ final class InstagramAdapter implements Adapter, AuthStrategy {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param Graph     $graph Graph API caller for graph.facebook.com.
-	 * @param MetaLogin $login Facebook Login.
+	 * @param Graph        $graph Graph API caller for graph.facebook.com.
+	 * @param UnifiedLogin $login Meta's unified login.
 	 */
-	public function __construct( private readonly Graph $graph, private readonly MetaLogin $login ) {
+	public function __construct( private readonly Graph $graph, private readonly UnifiedLogin $login ) {
 		$this->flow = new ContainerFlow( $graph, 'media', 'media_publish', 'status_code', 'status' );
 	}
 
@@ -153,17 +158,19 @@ final class InstagramAdapter implements Adapter, AuthStrategy {
 	 */
 	public function setup(): array {
 		return array(
-			'intro' => __( 'Instagram needs a professional (Business or Creator) account that is linked to a Facebook Page you manage; personal accounts cannot be posted to through the API. It uses a Meta app of your own, shared with Facebook Pages, which needs no App Review as long as only people with a role on the app use it. The site must be on HTTPS, and media must be reachable from the internet without a login.', 'social-dispatch' ),
+			'intro' => __( 'Instagram needs a professional (Business or Creator) account that belongs to a Meta business portfolio you have full control of; personal accounts cannot be posted to through the API. It does not need a Facebook Page. Social Dispatch uses the Instagram API with unified login, so you can log in with Instagram or with Facebook. It needs a Meta app of your own that is owned by a business portfolio, and no App Review as long as only people with a role on the app use it. The site must be on HTTPS, and media must be reachable from the internet without a login.', 'social-dispatch' ),
 			'steps' => array(
-				__( 'Open Meta for Developers with the link above, register as a developer if asked, and choose Create app. When asked what the app is for, pick the use case for managing Pages and, if you want Instagram, the one for managing content on Instagram (the Instagram API with Facebook Login). Meta renames these screens from time to time; you are looking for the option that mentions Pages.', 'social-dispatch' ),
-				__( 'In the app\'s dashboard, under the Facebook Login settings, add the redirect address shown below to Valid OAuth Redirect URIs. It must match character for character.', 'social-dispatch' ),
-				__( 'Under App settings, Basic, copy the App ID and App secret, enter them below and save. Facebook Pages and Instagram use the same pair, so you do this once.', 'social-dispatch' ),
-				__( 'Switch the app from Development to Live mode before real use. Posts made by an app in Development mode are visible only to people with a role on the app, and become public when you switch, so delete test posts first.', 'social-dispatch' ),
-				__( 'Choose Continue to Instagram. In Facebook\'s dialog, select both the Instagram account and the Page it is linked to.', 'social-dispatch' ),
-				__( 'Each Instagram account found becomes its own account here.', 'social-dispatch' ),
+				__( 'Open Meta for Developers with the link above, register as a developer if asked, and choose Create app. Pick the use case Manage messaging and content on Instagram, and connect the app to your business portfolio when Meta asks. An app you already have also works if a business portfolio owns it and it uses Facebook Login for Business.', 'social-dispatch' ),
+				__( 'In the app\'s dashboard go to Use cases, Manage messaging and content on Instagram, Customize, and open the tab API setup with Unified login. The tab is missing when no business portfolio owns the app.', 'social-dispatch' ),
+				__( 'Under Configure your app, choose Create new configuration. Open its preview and choose Edit permissions: keep instagram_basic and instagram_content_publish, and remove what Meta lets you remove (Social Dispatch does not use messages, comments or ads). The preview also shows when the access token expires; choose one that never expires if Meta offers it. Then choose Use this configuration.', 'social-dispatch' ),
+				__( 'Under Redirect URL, enter the redirect address shown below and save. It must match character for character.', 'social-dispatch' ),
+				__( 'Copy the configuration ID: it is the number after config_id= in the Login URL Meta shows, and it is also listed under Facebook Login for Business, Configurations. Under App settings, Basic, copy the App ID and App secret (the Meta app\'s own, not the Instagram app ID). Enter all three below and save. This is stored separately from Facebook Pages, so enter it here even if both use the same app.', 'social-dispatch' ),
+				__( 'Choose Continue to Instagram. Log in with Instagram or Facebook, select the business portfolio that owns the Instagram account, select the Instagram accounts to share, skip the ad account if Meta offers one, and approve. If your account is not listed, it is a personal account or belongs to another portfolio; while the app is in Development mode you may also have to invite it as an Instagram Tester on the same tab.', 'social-dispatch' ),
+				__( 'Each Instagram account you shared becomes its own account here. Switch the app to Live mode before real use.', 'social-dispatch' ),
 			),
 			'notes' => array(
-				__( 'Permissions asked for: instagram_basic, instagram_content_publish, instagram_manage_contents, pages_show_list, pages_read_engagement and business_management. Instagram\'s login expires after about 60 days and cannot be renewed in the background, so reconnect the account before then; the expiry date is stored with the account.', 'social-dispatch' ),
+				__( 'The permissions come from the configuration in your Meta app, not from Social Dispatch; publishing needs instagram_basic and instagram_content_publish. The access token belongs to the business portfolio, so it keeps working if the person who connected leaves. If the configuration gives it an expiry, the date is stored with the account and you reconnect before then. It also stops working if the app is removed from the portfolio or the Instagram account moves to another one. Meta\'s setup page offers webhooks; Social Dispatch does not use them.', 'social-dispatch' ),
+				__( 'Deleting a post from here may be refused: Meta documents deleting only for its older Facebook Login setup, with the instagram_manage_contents permission. Add that permission to the configuration if Meta offers it; if a delete is still refused, delete the post in Instagram.', 'social-dispatch' ),
 				__( 'Limits: every post needs at least one image or video (no text-only posts); captions up to 2,200 characters; JPEG images only, at most 8 MB; a single video is published as a Reel; 2 to 20 items make a carousel. Links in captions are not clickable on Instagram. Publishing takes up to a few minutes because Instagram fetches and processes the media first. Posts cannot be edited.', 'social-dispatch' ),
 			),
 			'link'  => array(
@@ -179,43 +186,62 @@ final class InstagramAdapter implements Adapter, AuthStrategy {
 	 * @since 0.2.0
 	 */
 	public function app(): string {
-		return MetaLogin::APP;
+		return UnifiedLogin::APP;
 	}
 
 	/**
-	 * Builds the URL of Facebook's login dialog.
+	 * The configuration ID field of the app form.
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param ConnectRequest $request The flow's state, redirect URI and PKCE verifier.
-	 * @return string The URL.
-	 * @throws ConnectException When no Meta app has been set up.
+	 * @return array{label: string, help: string} Its label and help text.
 	 */
-	public function authorize_url( ConnectRequest $request ): string {
-		return $this->login->authorize_url( $request, self::SCOPES );
+	public function app_config(): array {
+		return array(
+			'label' => __( 'Configuration ID', 'social-dispatch' ),
+			'help'  => __( 'The number after config_id= in the Login URL that Meta shows for your configuration. It is not a secret.', 'social-dispatch' ),
+		);
 	}
 
 	/**
-	 * Connects the Instagram account of every Page the user selected.
+	 * Builds the URL of Meta's login dialog.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param ConnectRequest $request The flow's state and redirect URI.
+	 * @return string The URL.
+	 * @throws ConnectException When the Meta app or its configuration has not been set up.
+	 */
+	public function authorize_url( ConnectRequest $request ): string {
+		return $this->login->authorize_url( $request );
+	}
+
+	/**
+	 * Connects every Instagram account the user shared.
+	 *
+	 * One token covers them all, so each account stores the same one. The
+	 * business portfolio's ID is kept beside it because Meta's token
+	 * management calls are addressed to it.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @param ConnectRequest $request The callback.
-	 * @return list<ConnectedAccount> One account per linked Instagram account.
-	 * @throws ConnectException When Facebook refuses or no Page has an Instagram account.
+	 * @return list<ConnectedAccount> One account per Instagram account shared.
+	 * @throws ConnectException When Meta refuses or no Instagram account was shared.
 	 */
 	public function complete( ConnectRequest $request ): array {
-		$login    = $this->login->complete( $request );
+		$login       = $this->login->complete( $request );
+		$credentials = array( 'access_token' => $login['token'] );
+		if ( '' !== $login['business_id'] ) {
+			$credentials['business_id'] = $login['business_id'];
+		}
 		$accounts = array();
-		foreach ( $login['pages'] as $page ) {
-			if ( '' === $page['instagram_id'] ) {
-				continue;
-			}
-			$name       = '' === $page['instagram_name'] ? $page['name'] : '@' . $page['instagram_name'];
-			$accounts[] = new ConnectedAccount( $page['instagram_id'], $name, array( 'access_token' => $login['token'] ), $login['expires_at'] );
+		foreach ( $login['accounts'] as $account ) {
+			$name       = '' === $account['username'] ? $account['id'] : '@' . $account['username'];
+			$accounts[] = new ConnectedAccount( $account['id'], $name, $credentials, $login['expires_at'] );
 		}
 		if ( array() === $accounts ) {
-			throw new ConnectException( esc_html__( 'None of the selected Pages has an Instagram professional account linked to it. Link the Instagram account to its Facebook Page, then select both in Facebook\'s dialog.', 'social-dispatch' ) );
+			throw new ConnectException( esc_html__( 'Meta did not share an Instagram account. In Meta\'s dialog, select the business portfolio that owns the Instagram professional account, then select the account.', 'social-dispatch' ) );
 		}
 		return $accounts;
 	}
