@@ -94,10 +94,36 @@ The plugin follows [Semantic Versioning 2.0.0](https://semver.org). The
 
 1. Add entries under `## [Unreleased]` in `CHANGELOG.md` as you work.
 2. To release, run `composer version:bump -- minor` (or `major`, `patch`, or
-   an explicit version such as `1.0.0-rc.1`). This updates every version string
-   and turns the Unreleased section into a dated version section.
-3. Commit, then tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+   an explicit version such as `0.2.0`). This updates every version string
+   and turns the Unreleased section into a dated version section. It refuses
+   to release an empty section.
+3. Commit, open a pull request and merge it. Then tag the merge commit on
+   `main` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
    `release.yml` builds and publishes the release.
+
+### Beta releases and release candidates
+
+A beta is a full release build (same checks, ZIP, SBOM and checksums) that
+GitHub marks as a pre-release. Pre-release versions are `X.Y.Z-beta.N` and
+`X.Y.Z-rc.N` only.
+
+1. Start the first beta by naming it: `composer version:bump -- 0.2.0-beta.1`.
+   The Unreleased section becomes `## [0.2.0-beta.1]`, which is that beta's
+   release notes.
+2. Merge, then tag and push as above: `v0.2.0-beta.1`.
+3. For each further beta, record the fixes under `## [Unreleased]` and run
+   `composer version:bump -- beta` (`0.2.0-beta.2`, and so on). Its section
+   holds only what changed since the previous beta.
+4. `composer version:bump -- rc` moves from a beta to `0.2.0-rc.1`, and from
+   one release candidate to the next.
+5. For the final release run `composer version:bump -- patch` (or name it:
+   `0.2.0`). The sections of its betas and release candidates are folded into
+   one `## [0.2.0]` section, so the final release notes list everything since
+   the last final release.
+
+`readme.txt`'s `Stable tag` follows the plugin version, betas included. The
+plugin is not on WordPress.org; if it is ever published there, the readme in
+the directory's trunk must keep naming the last final release.
 
 `CLAUDE.md` lists what counts as a MAJOR, MINOR or PATCH change.
 

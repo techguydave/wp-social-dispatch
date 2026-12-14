@@ -1,7 +1,9 @@
-# Release: runs only for SemVer tags (vX.Y.Z or vX.Y.Z-pre). Builds the ZIP from
+# Release: runs only for SemVer tags (vX.Y.Z, or vX.Y.Z-beta.N and vX.Y.Z-rc.N
+# for pre-releases; bin/version.php refuses any other suffix). Builds the ZIP from
 # the tagged commit, scans it for secrets, writes a CycloneDX SBOM and SHA-256
 # checksums, attests provenance (public repositories), and publishes a GitHub
-# Release whose notes are the tag's CHANGELOG.md section.
+# Release whose notes are the tag's CHANGELOG.md section. A pre-release tag gets
+# the same checks and assets, is marked as a pre-release and never becomes "Latest".
 name: Release
 
 on:
@@ -95,7 +97,8 @@ jobs:
             found && /^## \[/ { exit }
             found { print }
           ' CHANGELOG.md > dist/release-notes.md
-          test -s dist/release-notes.md
+          # Blank lines alone are not release notes.
+          grep -q '[^[:space:]]' dist/release-notes.md || { echo "The CHANGELOG.md section for ${VERSION} is empty" >&2; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release

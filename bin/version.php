@@ -11,8 +11,13 @@
  * Usage:
  *   php bin/version.php check
  *   php bin/version.php current
- *   php bin/version.php bump <major|minor|patch|X.Y.Z[-pre]>
- *   php bin/version.php assert-tag <vX.Y.Z[-pre]>
+ *   php bin/version.php bump <major|minor|patch|beta|rc|X.Y.Z[-beta.N|-rc.N]>
+ *   php bin/version.php assert-tag <vX.Y.Z[-beta.N|-rc.N]>
+ *
+ * Pre-releases are `-beta.N` and `-rc.N` only. `bump beta` and `bump rc` move
+ * to the next one of the version already in progress; start a new one by
+ * naming it (`bump 0.2.0-beta.1`). Bumping to the final version folds the
+ * changelog sections of its pre-releases into the final section.
  *
  * @package SocialDispatch\Tools
  * @since   0.1.0
@@ -196,6 +201,145 @@ function socdis_version_check( string $root ): string {
 	return $version;
 }
 
+/**
+ * Fails unless a pre-release identifier is one this project publishes.
+ *
+ * Releases use `beta.N` and `rc.N` only. Anything else (above all the
+ * `dev.<run>.g<sha>` stamp of a CI build) must never be tagged or bumped to.
+ *
+ * @since 0.2.0
+ *
+ * @param string $version Version to check.
+ * @return void
+ */
+function socdis_version_assert_prerelease( string $version ): void {
+	$pre = socdis_version_parts( $version )[3];
+	if ( '' !== $pre && 1 !== preg_match( '/^(?:beta|rc)\.[1-9]\d*$/', $pre ) ) {
+		socdis_version_fail( sprintf( 'pre-release "%s" is not allowed: use -beta.N or -rc.N, with N starting at 1', $pre ) );
+	}
+}
+
+/**
+ * Works out the next beta or release candidate of the version in progress.
+ *
+ * @since 0.2.0
+ *
+ * @param string $current Current version.
+ * @param string $kind    Either 'beta' or 'rc'.
+ * @return string The next version.
+ */
+function socdis_version_next_prerelease( string $current, string $kind ): string {
+	$parts = socdis_version_parts( $current );
+	$core  = $parts[0] . '.' . $parts[1] . '.' . $parts[2];
+	if ( 1 !== preg_match( '/^(beta|rc)\.(\d+)$/', $parts[3], $m ) ) {
+		// From a stable version the target is ambiguous (patch, minor or major), so it must be named.
+		socdis_version_fail( sprintf( '%s is not a pre-release: name the first one, for example "bump X.Y.Z-%s.1"', $current, $kind ) );
+	}
+	if ( $m[1] === $kind ) {
+		return $core . '-' . $kind . '.' . ( (int) $m[2] + 1 );
+	}
+	if ( 'rc' === $kind ) {
+		return $core . '-rc.1';
+	}
+	socdis_version_fail( sprintf( '%s is already a release candidate; a beta cannot follow it', $current ) );
+}
+
+/**
+ * Splits the body of a changelog section into its "### Heading" groups.
+ *
+ * @since 0.2.0
+ *
+ * @param string $body Section text without its "## [...]" line.
+ * @return array<string, list<string>> Heading ('' for text before the first heading) => lines.
+ */
+function socdis_version_changelog_groups( string $body ): array {
+	$groups  = array();
+	$heading = '';
+	foreach ( explode( "\n", trim( $body, "\n" ) ) as $line ) {
+		if ( 1 === preg_match( '/^### (.+?)\s*$/', $line, $m ) ) {
+			$heading = $m[1];
+			continue;
+		}
+		if ( '' === trim( $line ) ) {
+			continue;
+		}
+		$groups[ $heading ][] = rtrim( $line );
+	}
+	return $groups;
+}
+
+/**
+ * Moves the Unreleased section of the changelog into a section for a version.
+ *
+ * For a final version, the sections of its own pre-releases are folded in
+ * (oldest first) and removed, so the final section, which becomes the release
+ * notes, lists everything since the previous final release.
+ *
+ * @since 0.2.0
+ *
+ * @param string $text    Contents of CHANGELOG.md.
+ * @param string $version The version being released.
+ * @param string $date    Release date, YYYY-MM-DD.
+ * @return string The new contents.
+ */
+function socdis_version_release_changelog( string $text, string $version, string $date ): string {
+	$parts    = socdis_version_parts( $version );
+	$core     = $parts[0] . '.' . $parts[1] . '.' . $parts[2];
+	$sections = preg_split( '/^(?=## \[)/m', $text );
+	if ( false === $sections ) {
+		socdis_version_fail( 'cannot parse CHANGELOG.md' );
+	}
+
+	$unreleased = null;
+	$sources    = array();
+	foreach ( $sections as $index => $section ) {
+		if ( 1 !== preg_match( '/^## \[([^\]]+)\]/', $section, $m ) ) {
+			continue;
+		}
+		if ( 'Unreleased' === $m[1] ) {
+			$unreleased = $index;
+			$sources[]  = $index;
+		} elseif ( '' === $parts[3] && str_starts_with( $m[1], $core . '-' ) ) {
+			$sources[] = $index;
+		}
+	}
+	if ( null === $unreleased ) {
+		socdis_version_fail( 'CHANGELOG.md has no "## [Unreleased]" section to release' );
+	}
+
+	// The file lists the newest section first; entries are merged oldest first.
+	$merged = array();
+	foreach ( array_reverse( $sources ) as $index ) {
+		$body = (string) preg_replace( '/^[^\n]*\n?/', '', $sections[ $index ], 1 );
+		foreach ( socdis_version_changelog_groups( $body ) as $heading => $lines ) {
+			$merged[ $heading ] = array_merge( $merged[ $heading ] ?? array(), $lines );
+		}
+	}
+	if ( array() === $merged ) {
+		socdis_version_fail( 'CHANGELOG.md has nothing under "## [Unreleased]" to release: record the changes first' );
+	}
+
+	// Keep a Changelog's order; any other heading follows in the order it was found.
+	$order  = array( '', 'Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security' );
+	$sorted = array();
+	foreach ( array_merge( $order, array_keys( $merged ) ) as $heading ) {
+		$heading = (string) $heading;
+		if ( isset( $merged[ $heading ] ) && ! isset( $sorted[ $heading ] ) ) {
+			$sorted[ $heading ] = $merged[ $heading ];
+		}
+	}
+
+	$out = "## [Unreleased]\n\n## [" . $version . '] - ' . $date . "\n\n";
+	foreach ( $sorted as $heading => $lines ) {
+		$out .= ( '' === $heading ? '' : '### ' . $heading . "\n\n" ) . implode( "\n", $lines ) . "\n\n";
+	}
+
+	foreach ( $sources as $index ) {
+		$sections[ $index ] = $index === $unreleased ? $out : '';
+	}
+	return rtrim( implode( '', $sections ), "\n" ) . "\n";
+}
+
 $socdis_command = $argv[1] ?? 'check';
 
 switch ( $socdis_command ) {
@@ -212,6 +356,7 @@ switch ( $socdis_command ) {
 		// version, and the changelog must have a section for it.
 		$socdis_tag     = $argv[2] ?? '';
 		$socdis_version = socdis_version_check( $socdis_root );
+		socdis_version_assert_prerelease( $socdis_version );
 		if ( 'v' . $socdis_version !== $socdis_tag ) {
 			socdis_version_fail( sprintf( 'tag "%s" does not match the plugin version "v%s"', $socdis_tag, $socdis_version ) );
 		}
@@ -234,14 +379,20 @@ switch ( $socdis_command ) {
 			'minor' => $socdis_parts[0] . '.' . ( $socdis_parts[1] + 1 ) . '.0',
 			// A patch bump of a pre-release releases that version, per SemVer precedence.
 			'patch' => '' === $socdis_parts[3] ? $socdis_parts[0] . '.' . $socdis_parts[1] . '.' . ( $socdis_parts[2] + 1 ) : $socdis_parts[0] . '.' . $socdis_parts[1] . '.' . $socdis_parts[2],
+			'beta', 'rc' => socdis_version_next_prerelease( $socdis_current, $socdis_arg ),
 			default => $socdis_arg,
 		};
 		if ( 1 !== preg_match( SOCDIS_SEMVER, $socdis_next ) || str_contains( $socdis_next, '+' ) ) {
-			socdis_version_fail( 'usage: bump <major|minor|patch|X.Y.Z[-pre]> (build metadata is not allowed in releases)' );
+			socdis_version_fail( 'usage: bump <major|minor|patch|beta|rc|X.Y.Z[-beta.N|-rc.N]> (build metadata is not allowed in releases)' );
 		}
+		socdis_version_assert_prerelease( $socdis_next );
 		if ( socdis_version_compare( $socdis_next, $socdis_current ) <= 0 ) {
 			socdis_version_fail( sprintf( '%s is not greater than the current version %s', $socdis_next, $socdis_current ) );
 		}
+
+		// Worked out before any file is written, so a changelog that cannot be
+		// released leaves the version strings untouched.
+		$socdis_changelog = socdis_version_release_changelog( socdis_version_read( $socdis_root . '/CHANGELOG.md' ), $socdis_next, gmdate( 'Y-m-d' ) );
 
 		$socdis_file = $socdis_root . '/social-dispatch.php';
 		$socdis_text = socdis_version_read( $socdis_file );
@@ -255,15 +406,7 @@ switch ( $socdis_command ) {
 		$socdis_file = $socdis_root . '/package.json';
 		file_put_contents( $socdis_file, (string) preg_replace( '/("version":\s*")[^"]+(")/', '${1}' . $socdis_next . '${2}', socdis_version_read( $socdis_file ), 1 ) );
 
-		// The Unreleased section becomes the new version's section, and a fresh
-		// empty Unreleased section is added above it (Keep a Changelog).
-		$socdis_file = $socdis_root . '/CHANGELOG.md';
-		$socdis_text = socdis_version_read( $socdis_file );
-		if ( ! str_contains( $socdis_text, '## [Unreleased]' ) ) {
-			socdis_version_fail( 'CHANGELOG.md has no "## [Unreleased]" section to release' );
-		}
-		$socdis_text = str_replace( '## [Unreleased]', "## [Unreleased]\n\n## [" . $socdis_next . '] - ' . gmdate( 'Y-m-d' ), $socdis_text );
-		file_put_contents( $socdis_file, $socdis_text );
+		file_put_contents( $socdis_root . '/CHANGELOG.md', $socdis_changelog );
 
 		socdis_version_check( $socdis_root );
 		echo 'Bumped ' . $socdis_current . ' -> ' . $socdis_next . '. Review CHANGELOG.md, then commit and tag v' . $socdis_next . '.' . PHP_EOL;
