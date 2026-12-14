@@ -23,7 +23,7 @@ use SocialDispatch\Support\MockPlatform;
 final class MockPlatformTest extends TestCase {
 
 	/**
-	 * Rule: only the `X.Y.Z-dev.<run>.g<sha>` stamp of bin/build-zip.sh is a development build.
+	 * Rule: only the `<next version>-dev.<run>.g<sha>` stamp of bin/build-zip.sh is a development build.
 	 *
 	 * @since 0.2.0
 	 *
@@ -46,9 +46,9 @@ final class MockPlatformTest extends TestCase {
 	 */
 	public static function versions(): array {
 		return array(
-			'dev build of a stable version'  => array( '0.2.0-dev.41.g2cd3aea', true ),
-			'dev build of a beta'            => array( '0.2.0-beta.1-dev.41.g2cd3aea', true ),
-			'dev build of a release cand.'   => array( '1.0.0-rc.2-dev.7.g0123456', true ),
+			'dev build after a stable'       => array( '0.2.1-dev.41.g2cd3aea', true ),
+			'dev build after a beta'         => array( '0.2.0-beta.2-dev.41.g2cd3aea', true ),
+			'dev build after a release cand' => array( '1.0.0-rc.3-dev.7.g0123456', true ),
 			'stable release'                 => array( '0.2.0', false ),
 			'beta release'                   => array( '0.2.0-beta.1', false ),
 			'release candidate'              => array( '1.0.0-rc.2', false ),

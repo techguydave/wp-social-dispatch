@@ -89,7 +89,9 @@ The `Version:` header in `social-dispatch.php` is the source of truth;
 - **PATCH**: backwards-compatible fixes, including security fixes.
 - Pre-releases use `-rc.N`, `-beta.N` (docs/DEVELOPMENT.md has the steps);
   `bin/version.php` refuses anything else. CI builds are stamped
-  `X.Y.Z-dev.<run>.g<sha>` and are never releases.
+  `X.Y.Z-dev.<run>.g<sha>` and are never releases; `X.Y.Z` there is the next
+  version (`php bin/version.php dev-base`), so a build sorts above the current
+  release in WordPress.
 
 Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
 

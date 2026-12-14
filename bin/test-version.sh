@@ -11,6 +11,9 @@
 #         because that section becomes the GitHub Release notes.
 #   Rule: nothing is released from an empty changelog section.
 #   Rule: a refused bump changes no file.
+#   Rule: a CI development build is stamped as a build of the next version, so
+#         PHP's version_compare() (what WordPress uses) ranks it above the
+#         current release and below the next one.
 #
 # Usage: bin/test-version.sh
 #
@@ -100,7 +103,22 @@ add_entry() {
 	sed -i "s/^## \[Unreleased\]\$/## [Unreleased]\n\n### $1\n\n- $2/" "${work}/CHANGELOG.md"
 }
 
+# expect_dev_base <next>: `dev-base` must print <next>, and a build stamped
+# from it must sort above the current version and below <next> in PHP.
+expect_dev_base() {
+	local current got stamp
+	current="$(v current 2> /dev/null || true)"
+	got="$(v dev-base 2> /dev/null || true)"
+	[[ "${got}" == "$1" ]] || fail "expected dev-base $1 for ${current}, got '${got}'"
+	stamp="${got}-dev.7.gabc1234"
+	php -r 'exit( version_compare( $argv[1], $argv[2], ">" ) && version_compare( $argv[1], $argv[3], "<" ) ? 0 : 1 );' \
+		"${stamp}" "${current}" "${got}" || fail "${stamp} must sort above ${current} and below ${got} in version_compare()"
+}
+
 expect_ok "the fixture is consistent" check
+
+# Rule: a development build of a stable version is a build of the next patch.
+expect_dev_base 1.2.4
 
 # Rule: pre-releases are -beta.N and -rc.N only.
 expect_fail "a beta of a stable version must be named" bump beta
@@ -116,6 +134,8 @@ expect_fail "the same version is not a bump" bump 1.2.3
 
 expect_ok "start a beta by naming it" bump 1.3.0-beta.1
 expect_version 1.3.0-beta.1
+# Rule: a development build of a beta is a build of the next beta.
+expect_dev_base 1.3.0-beta.2
 expect_ok "the tag of the beta is accepted" assert-tag v1.3.0-beta.1 v1.2.3
 expect_fail "a tag that differs from the version is refused" assert-tag v1.3.0 v1.2.3
 expect_fail "a tag not above an existing release is refused" assert-tag v1.3.0-beta.1 v1.2.3 v1.3.0-beta.1
@@ -131,6 +151,8 @@ grep -qx '## \[1.3.0-beta.1\] - [0-9-]*' "${work}/CHANGELOG.md" || fail "beta.1 
 add_entry Security "Security one."
 expect_ok "first release candidate" bump rc
 expect_version 1.3.0-rc.1
+# Rule: a development build of a release candidate is a build of the next one.
+expect_dev_base 1.3.0-rc.2
 expect_fail "a beta cannot follow a release candidate" bump beta
 
 add_entry Added "Feature two."

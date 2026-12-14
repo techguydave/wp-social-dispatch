@@ -13,6 +13,7 @@
  *   php bin/version.php current
  *   php bin/version.php bump <major|minor|patch|beta|rc|X.Y.Z[-beta.N|-rc.N]>
  *   php bin/version.php assert-tag <vX.Y.Z[-beta.N|-rc.N]>
+ *   php bin/version.php dev-base
  *
  * Pre-releases are `-beta.N` and `-rc.N` only. `bump beta` and `bump rc` move
  * to the next one of the version already in progress; start a new one by
@@ -245,6 +246,30 @@ function socdis_version_next_prerelease( string $current, string $kind ): string
 }
 
 /**
+ * Works out the version a CI development build is a build of.
+ *
+ * A development build holds changes made after the current release, so it is
+ * stamped as a build of the next one: the next patch after a stable version,
+ * the next beta after a beta, the next release candidate after a release
+ * candidate. With `-dev.<run>.g<sha>` appended, PHP's version_compare(), which
+ * WordPress uses when a ZIP is uploaded over an installed plugin, then ranks
+ * the build above the current release and below the next one.
+ *
+ * @since 0.2.0
+ *
+ * @param string $current Current version.
+ * @return string The version to put before `-dev.`.
+ */
+function socdis_version_dev_base( string $current ): string {
+	socdis_version_assert_prerelease( $current );
+	$parts = socdis_version_parts( $current );
+	if ( '' === $parts[3] ) {
+		return $parts[0] . '.' . $parts[1] . '.' . ( $parts[2] + 1 );
+	}
+	return socdis_version_next_prerelease( $current, (string) strstr( $parts[3], '.', true ) );
+}
+
+/**
  * Splits the body of a changelog section into its "### Heading" groups.
  *
  * @since 0.2.0
@@ -349,6 +374,11 @@ switch ( $socdis_command ) {
 
 	case 'current':
 		echo socdis_version_check( $socdis_root ) . PHP_EOL;
+		break;
+
+	case 'dev-base':
+		// Used by bin/build-zip.sh --dev.
+		echo socdis_version_dev_base( socdis_version_check( $socdis_root ) ) . PHP_EOL;
 		break;
 
 	case 'assert-tag':
