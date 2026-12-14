@@ -33,6 +33,7 @@ use SocialDispatch\Adapters\Meta\Graph;
 use SocialDispatch\Adapters\Meta\InstagramAdapter;
 use SocialDispatch\Adapters\Meta\MetaLogin;
 use SocialDispatch\Adapters\Meta\ThreadsAdapter;
+use SocialDispatch\Adapters\Meta\UnifiedLogin;
 use SocialDispatch\Adapters\Mock\MockAdapter;
 use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Admin\HelpTabs;
@@ -942,7 +943,7 @@ final class Plugin {
 			DiscordAdapter::SLUG   => static fn (): Adapter => new DiscordAdapter( Client::for_hosts( DiscordAdapter::HOSTS ) ),
 			BlueskyAdapter::SLUG   => static fn (): Adapter => new BlueskyAdapter( Client::for_hosts( BlueskyAdapter::HOSTS ), Client::public_fetch() ),
 			FacebookAdapter::SLUG  => fn (): Adapter => new FacebookAdapter( $this->meta_graph(), new MetaLogin( $this->meta_graph(), $this->app_credentials() ) ),
-			InstagramAdapter::SLUG => fn (): Adapter => new InstagramAdapter( $this->meta_graph(), new MetaLogin( $this->meta_graph(), $this->app_credentials() ) ),
+			InstagramAdapter::SLUG => fn (): Adapter => new InstagramAdapter( $this->meta_graph(), new UnifiedLogin( $this->meta_graph(), $this->app_credentials() ) ),
 			ThreadsAdapter::SLUG   => fn (): Adapter => new ThreadsAdapter( new Graph( Client::for_hosts( ThreadsAdapter::HOSTS ), ThreadsAdapter::BASE, false ), new Graph( Client::for_hosts( ThreadsAdapter::HOSTS ), ThreadsAdapter::TOKEN_BASE, false ), $this->app_credentials() ),
 		);
 		if ( MockPlatform::enabled() ) {

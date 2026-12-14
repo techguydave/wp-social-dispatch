@@ -147,16 +147,16 @@ final class FacebookAdapter implements Adapter, AuthStrategy {
 		// Meta checks the redirect address's host against the app's domains, so the guide names this site's own.
 		$domain = (string) wp_parse_url( admin_url(), PHP_URL_HOST );
 		return array(
-			'intro' => __( 'Facebook Pages needs a Meta app of your own, shared with Instagram. You create it once in your own Meta developer account; it stays private to you and needs no App Review as long as only people with a role on the app use it for Pages they manage. The site must be on HTTPS, and media must be reachable from the internet without a login.', 'social-dispatch' ),
+			'intro' => __( 'Facebook Pages needs a Meta app of your own. You create it once in your own Meta developer account; it stays private to you and needs no App Review as long as only people with a role on the app use it for Pages they manage. The site must be on HTTPS, and media must be reachable from the internet without a login.', 'social-dispatch' ),
 			'steps' => array(
-				__( 'Open Meta for Developers with the link above, register as a developer if asked, and choose Create app. When asked what the app is for, pick the use case for managing Pages and, if you want Instagram, the one for managing content on Instagram (the Instagram API with Facebook Login). Meta renames these screens from time to time; you are looking for the option that mentions Pages.', 'social-dispatch' ),
+				__( 'Open Meta for Developers with the link above, register as a developer if asked, and choose Create app. When asked what the app is for, pick the use case for managing Pages. Meta renames these screens from time to time; you are looking for the option that mentions Pages.', 'social-dispatch' ),
 				sprintf(
 					/* translators: %s: this site's domain name, for example example.org. */
 					__( 'Under App settings, Basic, add %s to App domains and save. If Meta refuses the domain, first choose Add platform at the bottom of that page, pick Website and enter this site\'s address as the Site URL.', 'social-dispatch' ),
 					$domain
 				),
 				__( 'In the app\'s dashboard, under the Facebook Login settings (Facebook Login for Business on some apps), check that Client OAuth login and Web OAuth login are on, add the redirect address shown below to Valid OAuth Redirect URIs and save. It must match character for character, including everything after the question mark.', 'social-dispatch' ),
-				__( 'Under App settings, Basic, copy the App ID and App secret, enter them below and save. Facebook Pages and Instagram use the same pair, so you do this once.', 'social-dispatch' ),
+				__( 'Under App settings, Basic, copy the App ID and App secret, enter them below and save. Instagram is set up separately, on its own form.', 'social-dispatch' ),
 				__( 'Switch the app from Development to Live mode before real use. Posts made by an app in Development mode are visible only to people with a role on the app, and become public when you switch, so delete test posts first.', 'social-dispatch' ),
 				__( 'Choose Continue to Facebook Pages. Facebook asks you to log in and to pick the Pages to share. You must be able to create content on each Page.', 'social-dispatch' ),
 				__( 'Every Page you pick becomes its own account here. Label them and set their grants.', 'social-dispatch' ),
@@ -179,6 +179,15 @@ final class FacebookAdapter implements Adapter, AuthStrategy {
 	 */
 	public function app(): string {
 		return MetaLogin::APP;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 0.2.0
+	 */
+	public function app_config(): ?array {
+		return null;
 	}
 
 	/**

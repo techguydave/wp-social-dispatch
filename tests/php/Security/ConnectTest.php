@@ -230,6 +230,8 @@ final class ConnectTest extends IntegrationTestCase {
 				'key'        => 'fakeapp',
 				'app_id'     => '',
 				'configured' => false,
+				// No extra setting: only Instagram's app has one.
+				'config'     => null,
 			),
 			$platforms['fakeoauth']['app']
 		);
@@ -270,13 +272,15 @@ final class ConnectTest extends IntegrationTestCase {
 		$this->assertSame( 400, $this->rest( $this->admin, 'POST', '/platforms/app', array( 'app_secret' => 'short' ) + $good )->get_status() );
 		$this->assertFalse( Plugin::instance()->app_credentials()->has( 'fakeapp' ) );
 
-		$saved = $this->rest( $this->admin, 'POST', '/platforms/app', $good );
+		$saved = $this->rest( $this->admin, 'POST', '/platforms/app', array( 'app_config' => '<script>' ) + $good );
 		$this->assertSame( 200, $saved->get_status() );
 		$this->assertSame(
 			array(
 				'key'        => 'fakeapp',
 				'app_id'     => '1234567890',
 				'configured' => true,
+				// An app with no extra setting stores none, whatever is sent.
+				'app_config' => '',
 			),
 			self::body( $saved )
 		);
@@ -284,6 +288,7 @@ final class ConnectTest extends IntegrationTestCase {
 		$this->assertTrue( $apps->has( 'fakeapp' ) );
 		$this->assertSame( '1234567890', $apps->id( 'fakeapp' ) );
 		$this->assertSame( $good['app_secret'], $apps->secret( 'fakeapp' )->reveal() );
+		$this->assertSame( '', $apps->config( 'fakeapp' ) );
 		$stored = get_option( AppCredentials::option( 'fakeapp' ) );
 		$this->assertIsString( $stored );
 		$this->assertStringStartsWith( 'sd1:', $stored );

@@ -239,6 +239,15 @@ final class ThreadsAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 0.2.0
+	 */
+	public function app_config(): ?array {
+		return null;
+	}
+
+	/**
 	 * Builds the URL of Threads' authorization window.
 	 *
 	 * Threads documents no PKCE parameters, so the flow rests on the
