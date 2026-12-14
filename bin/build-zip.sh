@@ -12,7 +12,8 @@
 #   bin/build-zip.sh --dev <run> <sha> [<pull request number>]
 #                                    # CI build: stamps <next>-dev.<run>.g<sha>, or
 #                                    # <next>-dev.<run>.pr<number>.g<sha> for a
-#                                    # pull request's build, where
+#                                    # pull request's build (CI passes the latest
+#                                    # development build's number as <run>), where
 #                                    # <next> is the version after the header's
 #                                    # (bin/version.php dev-base), so a test artefact
 #                                    # can never pass for a release and WordPress

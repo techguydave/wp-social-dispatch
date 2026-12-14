@@ -58,7 +58,9 @@ The last job, **CI passed**, is the only check the rulesets require. It
 succeeds when every other job succeeded, or was skipped for a reason above.
 
 Every pull request also gets its own build. The **Package** job uploads the
-ZIP as `social-dispatch-X.Y.Z-dev.<run>.pr<number>.g<sha>.zip` (kept 14 days),
+ZIP as `social-dispatch-X.Y.Z-dev.<run>.pr<number>.g<sha>.zip` (kept 14 days;
+`<run>` is the number of the latest development build of `dev`, so WordPress
+ranks the build above that development build and below the next one),
 and the **Link the build on the pull request** job posts one comment with the
 download link and rewrites it on every new run. It is a development build, so
 the mock platform is on and the pull request can be installed and reviewed on
@@ -77,7 +79,7 @@ because Psalm itself needs 8.3.16 or later.
 | Unit tests, coverage and mutation testing | PHPUnit unit suite with PCOV coverage; `bin/check-coverage.php` (at least 90% line coverage for `src/Permissions` and `src/Workflow`); Infection on PHP 8.4 (MSI at least 85%, covered-code MSI at least 90%) | Permission and state-machine rules are tested, and the tests fail when the code is changed |
 | Integration and security | PHPUnit integration and security suites on the runner's own PHP and MySQL, against a WordPress checkout and test library fetched by `bin/install-wp-tests.sh` (no Docker, which keeps a cell under a minute). The matrix is described above. Trunk is allowed to fail | Behaviour inside real WordPress, including access-control tests |
 | End-to-end | Playwright against wp-env (the test environment, one WordPress site) | The admin UI works for administrators and is refused to others; an account can be added and granted in the permissions matrix; a social post can be written on the Social Posts screens, published and bulk-changed in the queue; the block editor sidebar adds an account to a post |
-| Package | Builds the ZIP stamped `X.Y.Z-dev.<run>.pr<number>.g<sha>` (no `pr` part in nightly and manual runs), runs gitleaks on its contents, writes and checks its SBOM, runs Plugin Check on it, and uploads it | Nothing from the development tree or no secret ships; the SBOM lists every bundled package; WordPress.org plugin checks pass |
+| Package | Builds the ZIP stamped `X.Y.Z-dev.<run>.pr<number>.g<sha>` (`<run>` is the latest development build's number; no `pr` part in nightly and manual runs), runs gitleaks on its contents, writes and checks its SBOM, runs Plugin Check on it, and uploads it | Nothing from the development tree or no secret ships; the SBOM lists every bundled package; WordPress.org plugin checks pass |
 | Dependency audit and licences | `composer audit` (plugin and Psalm tool), `npm audit --audit-level=high`, `bin/check-licenses.php` | No known-vulnerable dependency; shipped dependencies are GPL-compatible |
 | Secret scan | gitleaks on the pull request's commits, then on the full history, with `.gitleaks.toml` (adds rules for `SOCDIS_ENCRYPTION_KEY`, Bluesky app passwords and Discord webhook URLs) | No credential is committed |
 | Workflow security | actionlint (with shellcheck), zizmor in its strictest (`pedantic`) persona | Workflow mistakes and insecure workflow patterns |

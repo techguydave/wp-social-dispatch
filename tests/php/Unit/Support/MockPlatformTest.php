@@ -69,6 +69,26 @@ final class MockPlatformTest extends TestCase {
 	}
 
 	/**
+	 * Rule: a pull request's build ranks above the development build it is numbered after and below the next one.
+	 *
+	 * WordPress compares versions with version_compare() when a ZIP is uploaded
+	 * over an installed plugin, and warns when the upload is the older one.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_a_pull_request_build_sorts_between_two_development_builds(): void {
+		$pull_request = '0.2.0-beta.2-dev.11.pr27.g0123456';
+
+		$this->assertTrue( MockPlatform::is_dev_build( $pull_request ) );
+		$this->assertTrue( version_compare( $pull_request, '0.2.0-beta.2-dev.11.gfedcba9', '>' ) );
+		$this->assertTrue( version_compare( $pull_request, '0.2.0-beta.2-dev.12.g0000001', '<' ) );
+		$this->assertTrue( version_compare( $pull_request, '0.2.0-beta.1', '>' ) );
+		$this->assertTrue( version_compare( $pull_request, '0.2.0-beta.2', '<' ) );
+	}
+
+	/**
 	 * Rule: with no constant, the mock platform follows the build: on in a development build, off in a release.
 	 *
 	 * @since 0.2.0

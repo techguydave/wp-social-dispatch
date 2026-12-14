@@ -161,7 +161,12 @@ of pull request, the promotion of `dev` (docs/CI.md, "Branches").
 Every pull request gets its own development build: CI comments on the pull
 request with a link to `social-dispatch-X.Y.Z-dev.<run>.pr<number>.g<sha>.zip`
 (kept for 14 days), which installs like the builds described under
-"Development builds" and has the mock platform on.
+"Development builds" and has the mock platform on. `<run>` is the number of
+the latest development build of `dev` when CI ran, not a counter of its own:
+after development build `0.2.0-beta.2-dev.11.g<sha>`, pull request 27 builds
+`0.2.0-beta.2-dev.11.pr27.g<sha>`. WordPress ranks that above development
+build 11 and below development build 12. Two builds of the same pull request
+differ only in the commit hash, so WordPress may call either one the older.
 
 ### Beta releases and release candidates
 

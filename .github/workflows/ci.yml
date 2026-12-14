@@ -308,6 +308,9 @@ jobs:
     name: Package, secret-scan the ZIP and Plugin Check
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read  # Reads the number of the latest development build of dev.
     outputs:
       version: ${{ steps.zip.outputs.version }}
       artifact-url: ${{ steps.upload.outputs.artifact-url }}
@@ -351,14 +354,28 @@ jobs:
         run: |
           npm ci
           npm run build
-      # A pull request's build is stamped with its number and its own last
-      # commit (github.sha would be the temporary merge commit). The -dev stamp
-      # turns the mock platform on, so the build can be reviewed on a site
-      # before the pull request is merged.
-      - name: Build the ZIP (stamped X.Y.Z-dev.<run>.pr<number>.g<sha>)
+      # This workflow's own run number climbs with every push to every pull
+      # request, so it says nothing about where a build sits among the
+      # development builds. The number of the latest build of dev does:
+      # WordPress ranks X-dev.11.pr27 above X-dev.11 and below X-dev.12.
+      - name: Find the latest development build of dev
+        id: dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          number="$(gh api "repos/${REPO}/actions/workflows/dev-build.yml/runs?branch=dev&status=success&per_page=1" \
+            --jq '.workflow_runs[0].run_number // 0')"
+          [[ "${number}" =~ ^[0-9]+$ ]] || { echo "Unexpected run number '${number}'" >&2; exit 1; }
+          echo "number=${number}" >> "${GITHUB_OUTPUT}"
+      # A pull request's build is stamped with the latest development build's
+      # number, its own number and its own last commit (github.sha would be the
+      # temporary merge commit). The -dev stamp turns the mock platform on, so
+      # the build can be reviewed on a site before the pull request is merged.
+      - name: Build the ZIP (stamped X.Y.Z-dev.<dev build>.pr<number>.g<sha>)
         id: zip
         env:
-          RUN_NUMBER: ${{ github.run_number }}
+          RUN_NUMBER: ${{ steps.dev.outputs.number }}
           COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
