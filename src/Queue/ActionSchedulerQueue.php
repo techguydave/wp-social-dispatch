@@ -71,7 +71,6 @@ final class ActionSchedulerQueue implements JobQueue {
 	 * @param int $timestamp When to run.
 	 * @return void
 	 */
-	#[\Override]
 	public function queue_send( int $target_id, int $actor_id, int $timestamp ): void {
 		as_schedule_single_action( $timestamp, self::SEND, array( $target_id, $actor_id ), self::GROUP );
 	}
@@ -87,7 +86,6 @@ final class ActionSchedulerQueue implements JobQueue {
 	 * @param int $target_id The target.
 	 * @return void
 	 */
-	#[\Override]
 	public function cancel_send( int $target_id ): void {
 		$actions = as_get_scheduled_actions(
 			array(
@@ -122,7 +120,6 @@ final class ActionSchedulerQueue implements JobQueue {
 	 * @param int $actor_id  The editor.
 	 * @return void
 	 */
-	#[\Override]
 	public function queue_edit( int $target_id, int $actor_id ): void {
 		as_enqueue_async_action( self::EDIT, array( $target_id, $actor_id ), self::GROUP );
 	}
@@ -137,7 +134,6 @@ final class ActionSchedulerQueue implements JobQueue {
 	 * @param bool $repost    Whether to repost after.
 	 * @return void
 	 */
-	#[\Override]
 	public function queue_delete( int $target_id, int $actor_id, bool $repost ): void {
 		as_enqueue_async_action( self::DELETE, array( $target_id, $actor_id, $repost ), self::GROUP );
 	}

@@ -38,6 +38,15 @@
 		<directory name="vendor/woocommerce/action-scheduler/classes"/>
 		<directory name="vendor/woocommerce/action-scheduler/deprecated"/>
 	</extraFiles>
+	<issueHandlers>
+		<!--
+			#[\Override] only takes effect from PHP 8.3 and the plugin supports 8.2.
+			Semgrep's PHP parser also misreads a class that uses it, which breaks
+			the socdis-wpdb-unprepared-query rule. Psalm is here for taint
+			analysis; PHPStan checks overrides through the interfaces.
+		-->
+		<MissingOverrideAttribute errorLevel="suppress"/>
+	</issueHandlers>
 	<globals>
 		<var name="wpdb" type="\wpdb"/>
 		<var name="GLOBALS" type="array{wpdb: \wpdb}"/>

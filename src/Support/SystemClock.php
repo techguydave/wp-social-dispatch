@@ -26,7 +26,6 @@ final class SystemClock implements Clock {
 	 *
 	 * @return int The current Unix time.
 	 */
-	#[\Override]
 	public function now(): int {
 		return time();
 	}

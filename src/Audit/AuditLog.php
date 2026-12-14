@@ -46,7 +46,6 @@ final class AuditLog implements AuditSink {
 	 * @param array<string, mixed> $context Extra details.
 	 * @return void
 	 */
-	#[\Override]
 	public function record( string $event, string $result, int $user_id, ?Target $target, array $context = array() ): void {
 		$this->log( $event, $result, $user_id, $target?->account_id, $target?->id, $target?->item_id, $context );
 	}

@@ -31,7 +31,6 @@ final class TransitionHooks implements TransitionListener {
 	 * @param int        $actor_id   Actor.
 	 * @return void
 	 */
-	#[\Override]
 	public function transitioned( Target $before, Target $after, Transition $transition, int $actor_id ): void {
 		/**
 		 * Fires after a target's state change has been committed.

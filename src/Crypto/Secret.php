@@ -66,7 +66,6 @@ final class Secret implements \JsonSerializable, \Stringable {
 	 *
 	 * @return string "[redacted]".
 	 */
-	#[\Override]
 	public function __toString(): string {
 		return self::REDACTED;
 	}
@@ -78,7 +77,6 @@ final class Secret implements \JsonSerializable, \Stringable {
 	 *
 	 * @return string "[redacted]".
 	 */
-	#[\Override]
 	public function jsonSerialize(): string {
 		return self::REDACTED;
 	}

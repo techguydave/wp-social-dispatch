@@ -25,7 +25,6 @@ final class NoPlatformFeatures implements PlatformFeatures {
 	 * @param string $platform Adapter slug.
 	 * @return bool Always false.
 	 */
-	#[\Override]
 	public function can_edit( string $platform ): bool {
 		return false;
 	}
@@ -38,7 +37,6 @@ final class NoPlatformFeatures implements PlatformFeatures {
 	 * @param string $platform Adapter slug.
 	 * @return bool Always false.
 	 */
-	#[\Override]
 	public function can_delete( string $platform ): bool {
 		return false;
 	}

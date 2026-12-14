@@ -77,7 +77,6 @@ final class EffectiveContent implements ContentInspector {
 	 * @param Target $target The target.
 	 * @return string SHA-256 of the resolved content in a fixed key order.
 	 */
-	#[\Override]
 	public function hash( Target $target ): string {
 		$encoded = wp_json_encode( $this->resolve( $target ) );
 		return hash( 'sha256', false === $encoded ? '' : $encoded );
@@ -91,7 +90,6 @@ final class EffectiveContent implements ContentInspector {
 	 * @param Target $target The target.
 	 * @return string|null A user-safe reason, or null when valid.
 	 */
-	#[\Override]
 	public function problem( Target $target ): ?string {
 		$content = $this->resolve( $target );
 		if ( '' === trim( $content['text'] ) && array() === $content['media'] && '' === $content['link'] ) {

@@ -55,7 +55,6 @@ final class TargetAuthorizer implements Authorizer {
 	 * @param Target        $target  The target.
 	 * @return bool Whether allowed.
 	 */
-	#[\Override]
 	public function can( int $user_id, TargetAbility $ability, Target $target ): bool {
 		$account = $this->accounts->find( $target->account_id );
 		if ( null === $account || $user_id <= 0 ) {
@@ -81,7 +80,6 @@ final class TargetAuthorizer implements Authorizer {
 	 * @param Action $action     The action.
 	 * @return bool Whether held on an active account.
 	 */
-	#[\Override]
 	public function holds( int $user_id, int $account_id, Action $action ): bool {
 		return $this->account_active( $account_id ) && $this->resolver->holds( $user_id, $account_id, $action );
 	}
@@ -96,7 +94,6 @@ final class TargetAuthorizer implements Authorizer {
 	 * @param int $item_id    The item.
 	 * @return bool Whether allowed.
 	 */
-	#[\Override]
 	public function can_create( int $user_id, int $account_id, int $item_id ): bool {
 		return $this->holds( $user_id, $account_id, Action::Create ) && get_post( $item_id ) instanceof \WP_Post && user_can( $user_id, 'edit_post', $item_id );
 	}
@@ -109,7 +106,6 @@ final class TargetAuthorizer implements Authorizer {
 	 * @param int $account_id The account.
 	 * @return bool Whether active.
 	 */
-	#[\Override]
 	public function account_active( int $account_id ): bool {
 		$account = $this->accounts->find( $account_id );
 		return null !== $account && $account->is_active();
