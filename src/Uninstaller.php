@@ -95,11 +95,10 @@ final class Uninstaller {
 		// Every status by name: "any" leaves out the trash and the auto-drafts of the "Add Social Post" screen.
 		$posts = get_posts(
 			array(
-				'post_type'        => 'socdis_social_post',
-				'post_status'      => array( 'publish', 'future', 'draft', 'pending', 'private', 'trash', 'auto-draft', 'inherit' ),
-				'posts_per_page'   => -1,
-				'fields'           => 'ids',
-				'suppress_filters' => true,
+				'post_type'      => 'socdis_social_post',
+				'post_status'    => array( 'publish', 'future', 'draft', 'pending', 'private', 'trash', 'auto-draft', 'inherit' ),
+				'posts_per_page' => -1,
+				'fields'         => 'ids',
 			)
 		);
 		foreach ( $posts as $post_id ) {
