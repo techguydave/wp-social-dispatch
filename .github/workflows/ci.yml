@@ -280,6 +280,19 @@ jobs:
         run: .github/scripts/install-tool.sh gitleaks
       - name: Secret scan of the packaged files
         run: gitleaks dir --no-banner --redact --config .gitleaks.toml dist/check
+      # The same SBOM step and check as release.yml, so a broken SBOM fails a
+      # pull request instead of a release.
+      - name: SBOM (CycloneDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: dist/check/social-dispatch
+          format: cyclonedx-json
+          output-file: dist/social-dispatch.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+          config: .github/syft.yaml
+      - name: Check the SBOM lists every bundled package
+        run: bin/check-sbom.sh dist/social-dispatch.cdx.json dist/check/social-dispatch
       # plugin_updater_detected flags the `Update URI: false` header, which the
       # WordPress.org directory forbids. This plugin is not hosted there, and the
       # header stops WordPress.org from offering a same-slug plugin as an update.
