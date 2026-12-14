@@ -49,12 +49,15 @@ final class FacebookAdapter implements Adapter, AuthStrategy {
 	 * Permissions asked for.
 	 *
 	 * `business_management` is what lets Pages inside a business portfolio
-	 * show up in the list; `publish_video` is needed to post video.
+	 * show up in the list. `publish_video` is not asked for: Meta keeps it for
+	 * live video, rejects it as an invalid scope on apps without that use, and
+	 * its Video API guide lists only the three Page permissions for publishing
+	 * a video to a Page.
 	 *
 	 * @since 0.2.0
 	 * @var list<string>
 	 */
-	public const SCOPES = array( 'pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'publish_video', 'business_management' );
+	public const SCOPES = array( 'pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'business_management' );
 
 	/**
 	 * Sets up the adapter.
@@ -141,18 +144,25 @@ final class FacebookAdapter implements Adapter, AuthStrategy {
 	 * @return array{intro: string, steps: list<string>, notes: list<string>, link: array{url: string, label: string}|null} The steps, in words for the site's administrator.
 	 */
 	public function setup(): array {
+		// Meta checks the redirect address's host against the app's domains, so the guide names this site's own.
+		$domain = (string) wp_parse_url( admin_url(), PHP_URL_HOST );
 		return array(
 			'intro' => __( 'Facebook Pages needs a Meta app of your own. You create it once in your own Meta developer account; it stays private to you and needs no App Review as long as only people with a role on the app use it for Pages they manage. The site must be on HTTPS, and media must be reachable from the internet without a login.', 'social-dispatch' ),
 			'steps' => array(
 				__( 'Open Meta for Developers with the link above, register as a developer if asked, and choose Create app. When asked what the app is for, pick the use case for managing Pages. Meta renames these screens from time to time; you are looking for the option that mentions Pages.', 'social-dispatch' ),
-				__( 'In the app\'s dashboard, under the Facebook Login settings, add the redirect address shown below to Valid OAuth Redirect URIs. It must match character for character.', 'social-dispatch' ),
+				sprintf(
+					/* translators: %s: this site's domain name, for example example.org. */
+					__( 'Under App settings, Basic, add %s to App domains and save. If Meta refuses the domain, first choose Add platform at the bottom of that page, pick Website and enter this site\'s address as the Site URL.', 'social-dispatch' ),
+					$domain
+				),
+				__( 'In the app\'s dashboard, under the Facebook Login settings (Facebook Login for Business on some apps), check that Client OAuth login and Web OAuth login are on, add the redirect address shown below to Valid OAuth Redirect URIs and save. It must match character for character, including everything after the question mark.', 'social-dispatch' ),
 				__( 'Under App settings, Basic, copy the App ID and App secret, enter them below and save. Instagram is set up separately, on its own form.', 'social-dispatch' ),
 				__( 'Switch the app from Development to Live mode before real use. Posts made by an app in Development mode are visible only to people with a role on the app, and become public when you switch, so delete test posts first.', 'social-dispatch' ),
 				__( 'Choose Continue to Facebook Pages. Facebook asks you to log in and to pick the Pages to share. You must be able to create content on each Page.', 'social-dispatch' ),
 				__( 'Every Page you pick becomes its own account here. Label them and set their grants.', 'social-dispatch' ),
 			),
 			'notes' => array(
-				__( 'Permissions asked for: pages_show_list, pages_read_engagement, pages_manage_posts, publish_video and business_management (the last is what lets Pages inside a business portfolio appear). One Page token is kept per Page and your personal token is discarded. Page tokens do not expire, but stop working if you change your Facebook password, lose your role on the Page or remove the app; the account is then marked as needing reconnection.', 'social-dispatch' ),
+				__( 'Permissions asked for: pages_show_list, pages_read_engagement, pages_manage_posts and business_management (the last is what lets Pages inside a business portfolio appear). If Facebook answers "Invalid Scopes", add the named permission to the app under Use cases, Customize. One Page token is kept per Page and your personal token is discarded. Page tokens do not expire, but stop working if you change your Facebook password, lose your role on the Page or remove the app; the account is then marked as needing reconnection.', 'social-dispatch' ),
 				__( 'Limits: text, a link (Facebook builds the preview), up to 10 photos, or one video. Photos and video cannot be mixed in one post.', 'social-dispatch' ),
 			),
 			'link'  => array(
