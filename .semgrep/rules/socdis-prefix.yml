@@ -1,0 +1,86 @@
+# Enforces the socdis_ prefix on everything the plugin adds to WordPress's global
+# namespaces. Overlaps WPCS's PrefixAllGlobals sniff for functions, constants and
+# hooks, and adds option, transient, meta and scheduled-action keys, which the
+# sniff does not check.
+rules:
+  - id: socdis-prefix-global-function
+    message: Global functions must start with socdis_ (namespaced code is exempt).
+    severity: ERROR
+    languages: [php]
+    patterns:
+      - pattern: |
+          function $F(...) { ... }
+      - pattern-not-inside: |
+          class $C { ... }
+      - pattern-not-inside: |
+          trait $T { ... }
+      - pattern-not-inside: |
+          namespace $NS;
+          ...
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(?!socdis_)
+
+  - id: socdis-prefix-constant
+    message: Global constants must start with SOCDIS_.
+    severity: ERROR
+    languages: [php]
+    patterns:
+      - pattern: define("$NAME", ...)
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: ^(?!SOCDIS_)
+
+  - id: socdis-prefix-hook
+    message: Hooks the plugin fires must start with socdis_ (documented in docs/HOOKS.md).
+    severity: ERROR
+    languages: [php]
+    patterns:
+      - pattern: $FN("$HOOK", ...)
+      - metavariable-regex:
+          metavariable: $FN
+          regex: ^(do_action|do_action_ref_array|do_action_deprecated|apply_filters|apply_filters_ref_array|apply_filters_deprecated)$
+      - metavariable-regex:
+          metavariable: $HOOK
+          regex: ^(?!socdis_)
+
+  - id: socdis-prefix-option
+    message: Options, transients and scheduled-action hooks the plugin uses must start with socdis_.
+    severity: ERROR
+    languages: [php]
+    patterns:
+      - pattern-either:
+          # The key or hook is the first argument.
+          - patterns:
+              - pattern: $FN("$KEY", ...)
+              - metavariable-regex:
+                  metavariable: $FN
+                  regex: ^(add_option|update_option|get_option|delete_option|add_site_option|update_site_option|get_site_option|delete_site_option|set_transient|get_transient|delete_transient|set_site_transient|get_site_transient|delete_site_transient|wp_clear_scheduled_hook|wp_next_scheduled|as_enqueue_async_action|as_unschedule_action|as_unschedule_all_actions|as_next_scheduled_action|as_has_scheduled_action)$
+          # The hook follows a timestamp.
+          - patterns:
+              - pattern: $FN($TIME, "$KEY", ...)
+              - metavariable-regex:
+                  metavariable: $FN
+                  regex: ^(wp_schedule_single_event|as_schedule_single_action)$
+          # The hook follows a timestamp and an interval.
+          - patterns:
+              - pattern: $FN($TIME, $EVERY, "$KEY", ...)
+              - metavariable-regex:
+                  metavariable: $FN
+                  regex: ^(wp_schedule_event|as_schedule_recurring_action)$
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^(?!socdis_)
+
+  - id: socdis-prefix-meta-key
+    message: Post and user meta keys the plugin stores must start with socdis_ or _socdis_.
+    severity: ERROR
+    languages: [php]
+    patterns:
+      - pattern: $FN($ID, "$KEY", ...)
+      - metavariable-regex:
+          metavariable: $FN
+          regex: ^(add_post_meta|update_post_meta|get_post_meta|delete_post_meta|add_user_meta|update_user_meta|get_user_meta|delete_user_meta|register_post_meta|register_meta)$
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^(?!_?socdis_)

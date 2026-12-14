@@ -1,0 +1,100 @@
+{
+    "name": "techguydave/social-dispatch",
+    "description": "Approval-gated sharing from WordPress to Facebook Pages, Instagram, Threads, Bluesky and Discord.",
+    "type": "wordpress-plugin",
+    "license": "GPL-2.0-or-later",
+    "homepage": "https://github.com/techguydave/wp-social-dispatch",
+    "support": {
+        "issues": "https://github.com/techguydave/wp-social-dispatch/issues",
+        "security": "https://github.com/techguydave/wp-social-dispatch/security/policy"
+    },
+    "require": {
+        "php": ">=8.3",
+        "ext-sodium": "*",
+        "ext-json": "*",
+        "woocommerce/action-scheduler": "^4.2.0"
+    },
+    "require-dev": {
+        "infection/infection": "0.35.16",
+        "php-stubs/wordpress-stubs": "7.2.0",
+        "phpcompatibility/phpcompatibility-wp": "2.1.8",
+        "phpstan/phpstan": "2.4.0",
+        "phpunit/phpunit": "9.6.39",
+        "squizlabs/php_codesniffer": "3.13.6",
+        "szepeviktor/phpstan-wordpress": "2.0.5",
+        "wp-coding-standards/wpcs": "3.4.1",
+        "wp-phpunit/wp-phpunit": "7.2.0",
+        "yoast/phpunit-polyfills": "4.0.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "SocialDispatch\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "SocialDispatch\\Tests\\": "tests/php/"
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "dealerdirect/phpcodesniffer-composer-installer": false,
+            "infection/extension-installer": false,
+            "phpstan/extension-installer": false
+        },
+        "platform": {
+            "php": "8.3.0"
+        },
+        "optimize-autoloader": true,
+        "sort-packages": true
+    },
+    "scripts": {
+        "lint": [
+            "@composer validate --strict --no-check-publish",
+            "@lint:php",
+            "@version:check"
+        ],
+        "lint:php": "phpcs",
+        "lint:php:fix": "phpcbf",
+        "analyse": [
+            "@analyse:phpstan",
+            "@analyse:taint",
+            "@analyse:taint:canary"
+        ],
+        "analyse:phpstan": "phpstan analyse --memory-limit=1G --no-progress",
+        "analyse:taint": "@php tools/psalm/vendor/bin/psalm --config=psalm.xml --taint-analysis --no-progress --no-cache --threads=4",
+        "analyse:taint:canary": [
+            "@php tools/psalm/vendor/bin/psalm --config=psalm-canary.xml --taint-analysis --no-progress --no-cache --report=reports/psalm-canary.json > /dev/null || true",
+            "@php bin/check-taint-canary.php reports/psalm-canary.json"
+        ],
+        "test": "@test:unit",
+        "test:unit": "phpunit --testsuite unit",
+        "test:coverage": "phpunit --testsuite unit --coverage-clover reports/coverage/clover.xml --coverage-text",
+        "coverage:check": "@php bin/check-coverage.php reports/coverage/clover.xml",
+        "infection": "infection --threads=max --no-progress --show-mutations=0",
+        "licenses:check": "@php bin/check-licenses.php",
+        "version:check": "@php bin/version.php check",
+        "version:bump": "@php bin/version.php bump",
+        "ci": [
+            "@lint",
+            "@analyse",
+            "@test:coverage",
+            "@coverage:check",
+            "@infection",
+            "@licenses:check"
+        ]
+    },
+    "scripts-descriptions": {
+        "lint": "Validate composer.json, run PHPCS (WordPress, WordPress-Docs, PHPCompatibilityWP) and check version strings agree.",
+        "analyse": "Run PHPStan, Psalm taint analysis, and the taint canary check (Psalm needs PHP 8.3.16 or later).",
+        "test:unit": "Run the unit test suite (no WordPress needed).",
+        "test:coverage": "Run unit tests with coverage (needs PCOV or Xdebug).",
+        "coverage:check": "Fail if coverage of the permissions, workflow or security code is below the threshold.",
+        "infection": "Mutation-test the Permissions and Workflow namespaces.",
+        "licenses:check": "Fail if any Composer or npm dependency uses a licence outside the allowlist.",
+        "version:check": "Fail if the version strings in the plugin disagree or are not SemVer.",
+        "version:bump": "Bump the version everywhere: composer version:bump -- <major|minor|patch|X.Y.Z[-pre]>.",
+        "ci": "Run every PHP check CI runs, except the WordPress integration suites (see npm run ci).",
+        "analyse:taint:canary": "Fail unless Psalm still reports the deliberately vulnerable code in tests/taint-canary."
+    }
+}

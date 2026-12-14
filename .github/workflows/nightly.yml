@@ -1,0 +1,66 @@
+# Nightly OWASP ZAP baseline scan against a logged-in administrator session.
+# (The full CI pipeline also runs nightly, from its own schedule in ci.yml.)
+name: Nightly ZAP
+
+on:
+  schedule:
+    - cron: "47 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-zap
+  cancel-in-progress: true
+
+jobs:
+  zap:
+    name: OWASP ZAP baseline (logged in)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: "8.3"
+          tools: composer:2.11.4
+          coverage: none
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install dependencies and build
+        run: |
+          composer install --no-progress --prefer-dist --no-dev
+          npm ci
+          npm run build
+      - name: Start WordPress with the scan helper
+        run: |
+          jq -n '{mappings: {"wp-content/mu-plugins/socdis-zap-keep-session.php": "./tests/zap/keep-session.php"}}' \
+            > .wp-env.test.override.json
+          npm run env:test:start
+      - name: Create an administrator session for the scanner
+        id: session
+        run: |
+          cookie="$(npx wp-env run cli --config=.wp-env.test.json wp eval-file wp-content/plugins/wp-social-dispatch/tests/zap/auth-cookie.php \
+            | sed -n 's/^SOCDIS_ZAP_COOKIE=//p' | tr -d '\r')"
+          test -n "${cookie}"
+          echo "::add-mask::${cookie}"
+          {
+            echo "zap_options<<SOCDIS_EOF"
+            echo "-z \"-config replacer.full_list(0).description=auth -config replacer.full_list(0).enabled=true -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=Cookie -config replacer.full_list(0).regex=false -config replacer.full_list(0).replacement=${cookie}\""
+            echo "SOCDIS_EOF"
+          } >> "${GITHUB_OUTPUT}"
+      - name: ZAP baseline scan
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: http://localhost:8889/wp-admin/admin.php?page=social-dispatch
+          cmd_options: ${{ steps.session.outputs.zap_options }}
+          allow_issue_writing: false
+          fail_action: false
+          artifact_name: zap-baseline

@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<!--
+	Unit suite: no WordPress needed. Fast, and the suite Infection mutates.
+	Run with: composer test:unit
+-->
+<phpunit
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+	bootstrap="tests/php/bootstrap-unit.php"
+	colors="true"
+	beStrictAboutOutputDuringTests="true"
+	beStrictAboutTodoAnnotatedTests="true"
+	failOnRisky="true"
+	failOnWarning="true"
+	forceCoversAnnotation="true"
+	executionOrder="random"
+	cacheResultFile=".cache/phpunit.result.cache"
+>
+	<testsuites>
+		<testsuite name="unit">
+			<directory>tests/php/Unit</directory>
+		</testsuite>
+	</testsuites>
+	<coverage processUncoveredFiles="true">
+		<include>
+			<directory suffix=".php">src/Permissions</directory>
+			<directory suffix=".php">src/Workflow</directory>
+		</include>
+	</coverage>
+</phpunit>

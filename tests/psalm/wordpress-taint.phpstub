@@ -1,0 +1,156 @@
+<?php
+/**
+ * Taint annotations for WordPress APIs, layered over php-stubs/wordpress-stubs.
+ *
+ * The WordPress stubs describe types but not which functions are dangerous
+ * sinks or which ones escape. These declarations teach Psalm's taint analysis
+ * that, for example, wpdb::query() is an SQL sink and esc_html() escapes HTML.
+ * tests/taint-canary proves the sinks are detected.
+ *
+ * @package SocialDispatch\Tests
+ * @since   0.1.0
+ */
+
+// phpcs:ignoreFile -- Stub file read only by Psalm.
+
+class wpdb {
+	/**
+	 * @psalm-taint-sink sql $query
+	 */
+	public function query( $query ) {}
+
+	/**
+	 * @psalm-taint-sink sql $query
+	 */
+	public function get_results( $query = null, $output = OBJECT ) {}
+
+	/**
+	 * @psalm-taint-sink sql $query
+	 */
+	public function get_var( $query = null, $x = 0, $y = 0 ) {}
+
+	/**
+	 * @psalm-taint-sink sql $query
+	 */
+	public function get_row( $query = null, $output = OBJECT, $y = 0 ) {}
+
+	/**
+	 * @psalm-taint-sink sql $query
+	 */
+	public function get_col( $query = null, $x = 0 ) {}
+
+	/**
+	 * The query template itself must be a constant; values are escaped.
+	 *
+	 * @psalm-taint-sink sql $query
+	 * @psalm-taint-escape sql
+	 */
+	public function prepare( $query, ...$args ) {}
+}
+
+/**
+ * @psalm-taint-escape html
+ * @psalm-taint-escape has_quotes
+ */
+function esc_html( $text ) {}
+
+/**
+ * @psalm-taint-escape html
+ * @psalm-taint-escape has_quotes
+ */
+function esc_attr( $text ) {}
+
+/**
+ * @psalm-taint-escape html
+ * @psalm-taint-escape has_quotes
+ */
+function esc_textarea( $text ) {}
+
+/**
+ * @psalm-taint-escape html
+ * @psalm-taint-escape has_quotes
+ */
+function esc_html__( $text, $domain = 'default' ) {}
+
+/**
+ * @psalm-taint-escape html
+ * @psalm-taint-escape has_quotes
+ */
+function esc_attr__( $text, $domain = 'default' ) {}
+
+/**
+ * @psalm-taint-escape html
+ * @psalm-taint-escape has_quotes
+ */
+function esc_url( $url, $protocols = null, $_context = 'display' ) {}
+
+/**
+ * @psalm-taint-escape html
+ * @psalm-taint-escape has_quotes
+ */
+function wp_kses_post( $data ) {}
+
+/**
+ * @psalm-taint-escape html
+ * @psalm-taint-escape has_quotes
+ */
+function wp_kses( $content, $allowed_html, $allowed_protocols = array() ) {}
+
+/**
+ * @psalm-taint-escape ssrf
+ * @psalm-taint-escape html
+ * @psalm-taint-escape has_quotes
+ * @psalm-taint-escape sql
+ */
+function absint( $maybeint ) {}
+
+/**
+ * @psalm-taint-sink redirect $location
+ */
+function wp_redirect( $location, $status = 302, $x_redirect_by = 'WordPress' ) {}
+
+/**
+ * Restricted to allowed hosts, so it escapes the redirect taint.
+ *
+ * @psalm-taint-escape redirect
+ */
+function wp_safe_redirect( $location, $status = 302, $x_redirect_by = 'WordPress' ) {}
+
+/**
+ * Outbound HTTP must go through the plugin's SSRF-guarded client.
+ *
+ * @psalm-taint-sink ssrf $url
+ */
+function wp_remote_get( $url, $args = array() ) {}
+
+/**
+ * @psalm-taint-sink ssrf $url
+ */
+function wp_remote_post( $url, $args = array() ) {}
+
+/**
+ * @psalm-taint-sink ssrf $url
+ */
+function wp_remote_request( $url, $args = array() ) {}
+
+/**
+ * @psalm-taint-sink ssrf $url
+ */
+function wp_safe_remote_request( $url, $args = array() ) {}
+
+/**
+ * @psalm-taint-sink ssrf $url
+ */
+function wp_safe_remote_get( $url, $args = array() ) {}
+
+/**
+ * @psalm-taint-sink ssrf $url
+ */
+function wp_safe_remote_post( $url, $args = array() ) {}
+
+/**
+ * Request data read through WordPress helpers is still user input.
+ *
+ * @psalm-taint-source input
+ */
+function wp_unslash( $value ) {}

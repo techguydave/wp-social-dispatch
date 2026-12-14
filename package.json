@@ -1,0 +1,42 @@
+{
+	"name": "social-dispatch",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Approval-gated sharing from WordPress to Facebook Pages, Instagram, Threads, Bluesky and Discord.",
+	"license": "GPL-2.0-or-later",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/techguydave/wp-social-dispatch.git"
+	},
+	"engines": {
+		"node": ">=22.22.2"
+	},
+	"scripts": {
+		"build": "wp-scripts build assets/src/index.js --output-path=build",
+		"start": "wp-scripts start assets/src/index.js --output-path=build",
+		"lint:js": "wp-scripts lint-js --max-warnings=0 assets/src tests/e2e eslint.config.mjs playwright.config.js",
+		"lint:css": "wp-scripts lint-style --max-warnings=0 \"assets/src/**/*.scss\"",
+		"lint": "npm run lint:js && npm run lint:css",
+		"env:start": "wp-env start",
+		"env:stop": "wp-env stop",
+		"env:destroy": "wp-env destroy",
+		"test:php": "wp-env run cli --config=.wp-env.test.json --env-cwd=wp-content/plugins/wp-social-dispatch vendor/bin/phpunit -c phpunit-integration.xml.dist",
+		"test:php:security": "wp-env run cli --config=.wp-env.test.json --env-cwd=wp-content/plugins/wp-social-dispatch vendor/bin/phpunit -c phpunit-integration.xml.dist --testsuite security",
+		"test:e2e": "wp-scripts test-playwright --config playwright.config.js",
+		"ci": "composer ci && npm run lint && npm run build && npm run env:test:start && npm run test:php && npm run test:e2e",
+		"env:test:start": "wp-env start --config=.wp-env.test.json",
+		"env:test:stop": "wp-env stop --config=.wp-env.test.json"
+	},
+	"devDependencies": {
+		"@playwright/test": "1.66.0",
+		"@wordpress/e2e-test-utils-playwright": "3.4.0",
+		"@wordpress/element": "10.3.0",
+		"@wordpress/env": "12.3.0",
+		"@wordpress/i18n": "7.3.0",
+		"@wordpress/scripts": "37.3.0",
+		"eslint-plugin-jsdoc": "65.8.0"
+	},
+	"overrides": {
+		"ws": "8.23.2"
+	}
+}

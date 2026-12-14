@@ -1,0 +1,44 @@
+# Second layer behind PHPCS's WordPress.Security.EscapeOutput sniff.
+rules:
+  - id: socdis-unescaped-output
+    message: >-
+      Output is echoed or printed without escaping. Wrap it in the escaping
+      function for its context (esc_html, esc_attr, esc_url, wp_kses_post, ...);
+      for numbers use absint() or intval(), because this check cannot see casts
+      (ARCHITECTURE.md, security rules).
+    severity: ERROR
+    languages: [php]
+    metadata:
+      category: security
+      cwe: "CWE-79: Cross-site Scripting (XSS)"
+    # Command-line tools whose output goes to a terminal, not a browser.
+    paths:
+      exclude:
+        - /bin/
+        - /tests/zap/auth-cookie.php
+    patterns:
+      # Semgrep models echo and print as calls, so all output goes through one shape.
+      - pattern: $OUT(..., $ARG, ...)
+      - metavariable-regex:
+          metavariable: $OUT
+          regex: ^(echo|print|printf|vprintf)$
+      - focus-metavariable: $ARG
+      - metavariable-pattern:
+          metavariable: $ARG
+          pattern-either:
+            # A raw variable, property or array element that is not inside a call or cast.
+            - patterns:
+                - pattern: $X
+                - metavariable-regex:
+                    metavariable: $X
+                    regex: ^\$[A-Za-z_]\w*((->\w+)|(\[[^\]]*\]))*$
+                - pattern-not-inside: $G(...)
+                - pattern-not-inside: $O->$M(...)
+                - pattern-not-inside: $C::$M(...)
+            # The outermost call in the output that is not an escaping or numeric function.
+            - patterns:
+                - pattern: $FN(...)
+                - metavariable-regex:
+                    metavariable: $FN
+                    regex: ^(?!(esc_html|esc_attr|esc_url|esc_textarea|esc_js|esc_xml|esc_html__|esc_attr__|esc_html_x|esc_attr_x|wp_kses|wp_kses_post|wp_kses_data|absint|intval|floatval|number_format_i18n|count)$)\w+$
+                - pattern-not-inside: $G(..., <... $FN(...) ...>, ...)

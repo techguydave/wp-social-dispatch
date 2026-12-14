@@ -1,0 +1,109 @@
+# Development
+
+## Requirements
+
+- PHP 8.3 or later, with the `sodium` and `json` extensions, and Composer 2
+- Node.js 24 (see `.nvmrc`) and npm
+- Docker, for wp-env
+
+## Setup
+
+```sh
+composer install
+composer install --working-dir=tools/psalm   # Psalm, for taint analysis
+npm ci
+npm run build
+```
+
+## Local WordPress (wp-env)
+
+Two environments run side by side, each with its own database:
+
+| Environment | Config | URL | Use |
+|---|---|---|---|
+| Development | `.wp-env.json` | http://localhost:8888 | Manual testing. Your data stays between runs |
+| Test | `.wp-env.test.json` | http://localhost:8889 | PHPUnit integration and security suites, Playwright. Test suites reset its database |
+
+```sh
+npm run env:start        # development
+npm run env:test:start   # test
+npm run test:php         # integration and security suites (test environment)
+npm run test:e2e         # Playwright (test environment)
+npm run env:stop
+npm run env:test:stop
+```
+
+Log in at `/wp-admin` with `admin` / `password`.
+
+To change the PHP or WordPress version locally, create `.wp-env.override.json`
+or `.wp-env.test.override.json` (both are git-ignored). For example:
+
+```json
+{ "phpVersion": "8.5", "core": "WordPress/WordPress#master" }
+```
+
+wp-env needs network access to `wordpress.org` (to look up the current
+version), GitHub (WordPress sources and the PHPUnit test library), Docker Hub
+and the Alpine and Debian package mirrors (to build its images).
+
+## Live testing with real platforms (Cloudflare Tunnel)
+
+The test suites and CI never need real credentials or a tunnel: every platform
+API is replaced by recorded fixtures. Live testing against Facebook, Instagram,
+Threads and Bluesky OAuth needs a public HTTPS URL, because those platforms
+only redirect to exact-match HTTPS URLs and fetch media over the internet.
+
+1. Install `cloudflared` and log in: `cloudflared tunnel login`.
+2. Create a named tunnel once, so its hostname stays the same (OAuth redirect
+   URIs must match exactly):
+
+   ```sh
+   cloudflared tunnel create socdis-dev
+   cloudflared tunnel route dns socdis-dev socdis-dev.example.com
+   ```
+
+3. Run it against the development environment:
+
+   ```sh
+   cloudflared tunnel run --url http://localhost:8888 socdis-dev
+   ```
+
+4. Point WordPress at the tunnel hostname in `.wp-env.override.json`:
+
+   ```json
+   { "config": { "WP_HOME": "https://socdis-dev.example.com", "WP_SITEURL": "https://socdis-dev.example.com" } }
+   ```
+
+5. Register `https://socdis-dev.example.com/wp-admin/admin.php?page=social-dispatch&socdis_oauth=callback`
+   (the exact path is set in Phase 5) as the redirect URI in each platform's
+   developer console.
+
+Meta apps in Development mode publish posts that only people with a role on the
+app can see. Use a test Page and test Instagram account.
+
+Never commit credentials, `.env` files or override files. gitleaks runs in CI
+and blocks commits that contain them.
+
+## Versions and releases
+
+The plugin follows [Semantic Versioning 2.0.0](https://semver.org). The
+`Version:` header in `social-dispatch.php` is the source of truth;
+`bin/version.php` keeps the `SOCDIS_VERSION` constant, `readme.txt`,
+`package.json` and `CHANGELOG.md` in step with it.
+
+1. Add entries under `## [Unreleased]` in `CHANGELOG.md` as you work.
+2. To release, run `composer version:bump -- minor` (or `major`, `patch`, or
+   an explicit version such as `1.0.0-rc.1`). This updates every version string
+   and turns the Unreleased section into a dated version section.
+3. Commit, then tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+   `release.yml` builds and publishes the release.
+
+`CLAUDE.md` lists what counts as a MAJOR, MINOR or PATCH change.
+
+## Building the ZIP locally
+
+```sh
+npm run build
+bin/build-zip.sh                      # dist/social-dispatch-X.Y.Z.zip
+bin/build-zip.sh --dev 0 "$(git rev-parse HEAD)"   # stamped development build
+```

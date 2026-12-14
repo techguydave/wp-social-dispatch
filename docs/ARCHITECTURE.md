@@ -25,9 +25,9 @@ PHP namespace `SocialDispatch\`, PSR-4 from `src/`. Sub-namespaces: `Accounts`, 
 
 ## 2. Data model
 
-Four custom tables, created with `dbDelta` and versioned by the `sd_db_version` option. Each migration is a numbered class run in order.
+Four custom tables, created with `dbDelta` and versioned by the `socdis_db_version` option. Each migration is a numbered class run in order.
 
-### `{prefix}sd_accounts`
+### `{prefix}socdis_accounts`
 
 | Column | Type | Notes |
 |---|---|---|
@@ -45,14 +45,14 @@ Four custom tables, created with `dbDelta` and versioned by the `sd_db_version` 
 
 Unique key on (`platform`, `remote_id`). Disconnecting sets `status = disconnected` and wipes `credentials`; the row stays so grants and targets keep their reference.
 
-### `{prefix}sd_targets`
+### `{prefix}socdis_targets`
 
 One row per item × account.
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | bigint, PK | |
-| `item_id` | bigint | WordPress post ID (an `sd_social_post` or a shared post) |
+| `item_id` | bigint | WordPress post ID (an `socdis_social_post` or a shared post) |
 | `account_id` | bigint | |
 | `author_id` | bigint | User who created the target; `0` when orphaned |
 | `author_name` | varchar(190) | Snapshot, shown when the author is deleted |
@@ -72,9 +72,9 @@ One row per item × account.
 
 Unique key on (`item_id`, `account_id`). Indexes on `state`, `account_id`, `author_id`, `scheduled_at`.
 
-**Base content versus override.** The item's base text and media live on the WordPress post (`sd_social_post` content, or the rendered template for shared posts). A target's effective content is base merged with its override. Every edit made through a target, including an approver's, writes only to that target's `override`.
+**Base content versus override.** The item's base text and media live on the WordPress post (`socdis_social_post` content, or the rendered template for shared posts). A target's effective content is base merged with its override. Every edit made through a target, including an approver's, writes only to that target's `override`.
 
-### `{prefix}sd_grants`
+### `{prefix}socdis_grants`
 
 | Column | Type | Notes |
 |---|---|---|
@@ -87,14 +87,14 @@ Unique key on (`item_id`, `account_id`). Indexes on `state`, `account_id`, `auth
 
 Unique key on (`account_id`, `principal_type`, `principal`, `action`). Grants for a disconnected account stay in the table and are ignored.
 
-### `{prefix}sd_audit_log`
+### `{prefix}socdis_audit_log`
 
 Append-only. `id`, `created_at`, `user_id`, `user_login` (snapshot), `event`, `account_id`, `target_id`, `item_id`, `result` (`ok`, `denied`, `error`), `context` (JSON, scrubbed), `ip_hash`. No update or delete code path exists except the retention pruner.
 
 ### Other storage
 
-- **Post type `sd_social_post`:** `public => false`, `publicly_queryable => false`, `exclude_from_search => true`, `has_archive => false`, `rewrite => false`, `query_var => false`, `show_in_rest => false`, `show_in_nav_menus => false`, `can_export => false`. Excluded from core sitemaps by filter. Reachable only through the plugin's REST routes.
-- **Options:** settings, per-platform templates, enabled post types, app credentials (encrypted), `sd_db_version`.
+- **Post type `socdis_social_post`:** `public => false`, `publicly_queryable => false`, `exclude_from_search => true`, `has_archive => false`, `rewrite => false`, `query_var => false`, `show_in_rest => false`, `show_in_nav_menus => false`, `can_export => false`. Excluded from core sitemaps by filter. Reachable only through the plugin's REST routes.
+- **Options:** settings, per-platform templates, enabled post types, app credentials (encrypted), `socdis_db_version`.
 - **Transients:** OAuth `state` records, per-user rate-limit counters.
 - **User meta:** dismissed notices.
 
@@ -147,10 +147,10 @@ Rules that hold for every transition:
 ### 4.1 Model
 
 - Five per-account actions: `create`, `send`, `approve`, `manage`, `delete`.
-- One global capability, `sd_manage_settings`, added to the Administrator role on activation.
+- One global capability, `socdis_manage_settings`, added to the Administrator role on activation.
 - Grants go to roles and to users. A user's effective grants on an account are the union of their user grants and the grants of every role they hold.
-- Setting "administrators get all grants" (default on): users with `sd_manage_settings` are treated as holding all five actions on every active account. Turning it off leaves them only `sd_manage_settings`.
-- Checks read `current_user_can( 'sd_send', $account_id )`. `map_meta_cap` resolves the five meta capabilities, plus target-level ones such as `current_user_can( 'sd_approve_target', $target_id )`, to `exist` or `do_not_allow` using `Permissions\Resolver`. `user_has_cap` is not used to add capabilities, so nothing can be granted by editing role data.
+- Setting "administrators get all grants" (default on): users with `socdis_manage_settings` are treated as holding all five actions on every active account. Turning it off leaves them only `socdis_manage_settings`.
+- Checks read `current_user_can( 'socdis_send', $account_id )`. `map_meta_cap` resolves the five meta capabilities, plus target-level ones such as `current_user_can( 'socdis_approve_target', $target_id )`, to `exist` or `do_not_allow` using `Permissions\Resolver`. `user_has_cap` is not used to add capabilities, so nothing can be granted by editing role data.
 - Results are cached per request and flushed on any grant change.
 
 ### 4.2 Implication rules
@@ -164,7 +164,7 @@ Rules that hold for every transition:
 | Delete and repost needs Delete and (Send or Approve) | **Confirmed.** |
 | Grants never carry over between accounts | **Confirmed.** Every check takes an account ID; there is no platform-level grant. |
 | Require a different approver, on by default | **Refined** (decided 2026-12-13). See below. |
-| Only `sd_manage_settings` can change grants; no self-escalation | **Confirmed, extended.** A user with `sd_manage_settings` may change their own grants (the brief's Example 10 needs this), but nobody may grant or revoke `sd_manage_settings` through the plugin. |
+| Only `socdis_manage_settings` can change grants; no self-escalation | **Confirmed, extended.** A user with `socdis_manage_settings` may change their own grants (the brief's Example 10 needs this), but nobody may grant or revoke `socdis_manage_settings` through the plugin. |
 | Partial visibility shows label and state only | **Confirmed.** |
 
 **Additions the brief did not state**
@@ -284,13 +284,13 @@ Columns:
 | 7 Maya | Union of role and user grants, then row `CS` on Discord |
 | 8 Omar | Different-approver guard on T4 |
 | 9 Pat, Sara | Column `delete_and_repost`: rows `MD` and `AMD` |
-| 10 Admin, setting off | `sd_manage_settings` only; row `none` until granted |
+| 10 Admin, setting off | `socdis_manage_settings` only; row `none` until granted |
 | 11 No grants | Section 4.4, uniform denial |
 | 12 Revoked while pending | Row `none` for Bob; the target stays `pending_approval` |
 | 13 Revoked before send | T9a |
 | 14 Mixed visibility | Section 4.4 |
 | 15 Bulk approve | Each target is checked alone; the response lists `done` and `skipped` with reasons |
-| 16 Self-escalation | Grant routes require `sd_manage_settings`; denial is audited |
+| 16 Self-escalation | Grant routes require `socdis_manage_settings`; denial is audited |
 | 17 Removed account, deleted user | Disconnected accounts are read-only with grants kept; `deleted_user` hook sets `author_id = 0` and an admin can reassign |
 
 ## 5. Jobs and queue
@@ -299,13 +299,13 @@ Action Scheduler is bundled through Composer. All hooks use the group `social-di
 
 | Hook | Arguments | Purpose |
 |---|---|---|
-| `sd_job_send` | target ID, actor ID | T9 to T12 |
-| `sd_job_poll` | target ID, attempt | Follow-up for Instagram and Threads containers and Bluesky video |
-| `sd_job_edit` | target ID, actor ID | T15 |
-| `sd_job_delete` | target ID, actor ID, repost flag | T17, T18, T19 |
-| `sd_job_refresh_token` | account ID | Token refresh |
-| `sd_job_health` | (recurring, daily) | Token expiry warnings, revoked-access detection, quota snapshots |
-| `sd_job_prune_audit` | (recurring, daily) | Audit retention |
+| `socdis_job_send` | target ID, actor ID | T9 to T12 |
+| `socdis_job_poll` | target ID, attempt | Follow-up for Instagram and Threads containers and Bluesky video |
+| `socdis_job_edit` | target ID, actor ID | T15 |
+| `socdis_job_delete` | target ID, actor ID, repost flag | T17, T18, T19 |
+| `socdis_job_refresh_token` | account ID | Token refresh |
+| `socdis_job_health` | (recurring, daily) | Token expiry warnings, revoked-access detection, quota snapshots |
+| `socdis_job_prune_audit` | (recurring, daily) | Audit retention |
 
 **Every job, before doing anything:**
 
@@ -320,7 +320,7 @@ Action Scheduler is bundled through Composer. All hooks use the group `social-di
 
 **Rate limits.** Before publishing, the queue consults a per-account budget kept in the account's `health` data (Instagram and Threads publish quotas, the Threads delete quota, Bluesky points, Discord bucket headers). When the budget is spent, the job is re-queued for the reset time instead of calling the API.
 
-**Asynchronous publishing.** The send job creates the container, stores its ID in `remote_state`, and queues `sd_job_poll` for 30 seconds later. Polls repeat once a minute for up to 5 attempts, as Meta recommends, then publish or fail. No web request ever waits on a container.
+**Asynchronous publishing.** The send job creates the container, stores its ID in `remote_state`, and queues `socdis_job_poll` for 30 seconds later. Polls repeat once a minute for up to 5 attempts, as Meta recommends, then publish or fail. No web request ever waits on a container.
 
 **Idempotency.** If a send job dies after the platform accepted the post, the retry must not double-post. Threads returns the existing post for an already published container. For the others the adapter records "request sent" in `remote_state` before the call, and a retry that finds this marker without a result fails the target with "may have been published, check the platform" instead of posting again.
 
@@ -350,18 +350,18 @@ interface AuthStrategy {
 ```
 
 - `connect/authorize` and `refresh` from the brief live on `AuthStrategy`. This is what lets Bluesky add an OAuth strategy later beside the app-password one without touching the adapter's publishing code.
-- Adapters register through the `sd_register_adapters` filter, which receives and returns a map of slug to class name. Core never names a platform.
+- Adapters register through the `socdis_register_adapters` filter, which receives and returns a map of slug to class name. Core never names a platform.
 - Adapters receive an `Http\Client` bound to their own host allowlist. They cannot call `wp_remote_*` directly; a Semgrep rule enforces this.
 - `Capabilities` is a value object (limits, `can_edit`, `can_delete`, `async`, `counts_graphemes`, `needs_public_media`, media rules). The editor's counters, previews and validation read it through REST, so a new adapter needs no JavaScript changes for basic support.
-- `MockAdapter` implements everything in memory or to a log, can be told to fail, delay or go async, and is registered only when `SD_ENABLE_MOCK_ADAPTER` is defined. Tests and dry runs use it.
+- `MockAdapter` implements everything in memory or to a log, can be told to fail, delay or go async, and is registered only when `SOCDIS_ENABLE_MOCK_ADAPTER` is defined. Tests and dry runs use it.
 - Future adapters fit the same shape. Strava, for example, would report `can_delete` as true and implement `publish` and `delete` as "append to activity description" and "restore original".
 
 ## 7. Credentials and encryption
 
-- Key: the constant `SD_ENCRYPTION_KEY` in `wp-config.php`, a base64-encoded 32-byte value. If it is missing or malformed, connecting accounts and saving app secrets is refused, and the settings screen shows the exact line to add with a freshly generated key.
+- Key: the constant `SOCDIS_ENCRYPTION_KEY` in `wp-config.php`, a base64-encoded 32-byte value. If it is missing or malformed, connecting accounts and saving app secrets is refused, and the settings screen shows the exact line to add with a freshly generated key.
 - Cipher: libsodium XChaCha20-Poly1305 (`sodium_crypto_aead_xchacha20poly1305_ietf_*`), random 24-byte nonce per value. The additional authenticated data binds each ciphertext to its location (`account:{id}:credentials` or `option:{name}`), so a ciphertext copied to another row fails to decrypt.
 - Stored format: `sd1:{key id}:{base64 nonce + ciphertext}`. The key id is the first 8 hex characters of the key's hash.
-- Rotation: define the new key as `SD_ENCRYPTION_KEY` and the old one as `SD_ENCRYPTION_KEY_PREVIOUS`. Reads try the key matching the stored key id. A WP-CLI command and a settings button re-encrypt everything; the screen then says the previous key can be removed.
+- Rotation: define the new key as `SOCDIS_ENCRYPTION_KEY` and the old one as `SOCDIS_ENCRYPTION_KEY_PREVIOUS`. Reads try the key matching the stored key id. A WP-CLI command and a settings button re-encrypt everything; the screen then says the previous key can be removed.
 - Secrets are wrapped in a `Secret` value object whose string cast and `jsonSerialize` return `[redacted]`. A scrubber removes known token shapes and all stored secret values from anything bound for the audit log, `last_error`, notices or the debug log.
 
 ## 8. Outbound HTTP
@@ -385,18 +385,18 @@ Namespace `social-dispatch/v1`. Cookie authentication with the REST nonce. Every
 | Route group | Who |
 |---|---|
 | `/accounts` (list) | Any grant holder, filtered to visible accounts; never includes credentials |
-| `/accounts` (connect, reconnect, disconnect, settings), `/oauth/*` | `sd_manage_settings` |
-| `/grants`, `/users/{id}/grants` | `sd_manage_settings` |
+| `/accounts` (connect, reconnect, disconnect, settings), `/oauth/*` | `socdis_manage_settings` |
+| `/grants`, `/users/{id}/grants` | `socdis_manage_settings` |
 | `/items/{id}`, `/items/{id}/targets` | Per section 4.4 |
 | `/targets/{id}` and `/targets/{id}/{transition}` | The matching target-level capability |
 | `/targets/bulk` | Checked per target |
 | `/queue` | Any grant holder; rows filtered by section 4.4 |
-| `/audit` | `sd_manage_settings` |
-| `/settings`, `/tools/rotate-key` | `sd_manage_settings` |
+| `/audit` | `socdis_manage_settings` |
+| `/settings`, `/tools/rotate-key` | `socdis_manage_settings` |
 
 Admin forms that are not REST (`admin-post.php` handlers such as the OAuth callback and the grants form fallback) verify a nonce and a capability first.
 
-**OAuth callback.** `state` is 32 random bytes, stored hashed in a transient keyed to the user ID with a 10-minute life, and deleted on first use. The callback also requires the logged-in user to match and hold `sd_manage_settings`. The redirect URI is a fixed `admin-post.php?action=sd_oauth_callback&platform=…` URL, HTTPS only, compared exactly. PKCE (S256) is used where the platform supports it; the verifier is stored with the state record. An authorization code is exchanged once; a replay finds no state record and is refused.
+**OAuth callback.** `state` is 32 random bytes, stored hashed in a transient keyed to the user ID with a 10-minute life, and deleted on first use. The callback also requires the logged-in user to match and hold `socdis_manage_settings`. The redirect URI is a fixed `admin-post.php?action=socdis_oauth_callback&platform=…` URL, HTTPS only, compared exactly. PKCE (S256) is used where the platform supports it; the verifier is stored with the state record. An authorization code is exchanged once; a replay finds no state record and is refused.
 
 **Rate limits per user:** connect attempts, grant changes and bulk actions each have a sliding-window counter. Exceeding it returns `429` and writes an audit entry.
 
@@ -443,13 +443,13 @@ Out of scope: an attacker who is already a WordPress administrator, can write fi
 | 1 | Call REST routes without rights | X1, X2 | A3, A4 | Every route has a real `permission_callback`; no public routes; the post type is not in the public REST API |
 | 2 | Guess item, target, account or grant IDs | X2, X3 | A4 | Checks are per object; denial is identical for "missing" and "forbidden" |
 | 3 | Use a grant on one account against another | X3 | A3 | Every capability check carries the account ID, derived server-side from the target, never from the request |
-| 4 | Grant yourself permissions | X3 | A5 | Grant routes need `sd_manage_settings`; that capability cannot be assigned through the plugin; attempts are audited |
+| 4 | Grant yourself permissions | X3 | A5 | Grant routes need `socdis_manage_settings`; that capability cannot be assigned through the plugin; attempts are audited |
 | 5 | Approve your own content | X3 | A3 | Different-approver guard on T4, enforced in `Workflow`, not the UI |
 | 6 | Change content after it was approved | X3 | A3 | No in-place edits after authorisation; content hash re-checked at send (T9) |
 | 7 | Keep acting after rights are revoked, through a queued job | X3 | A3 | Jobs re-check the actor or authoriser at run time and fail safe |
 | 8 | Race two requests to send or approve twice | X3 | A3 | Conditional state update claims the row; the loser exits |
 | 9 | CSRF on any state change | X4 | A3, A5 | REST nonce on every route; nonce plus capability on every admin form; no state change on `GET` |
-| 10 | Forge or replay the OAuth callback to attach the attacker's account, or steal a code | X4 | A1, A3 | Single-use `state` bound to the user; exact HTTPS redirect URI; PKCE where supported; callback requires `sd_manage_settings` |
+| 10 | Forge or replay the OAuth callback to attach the attacker's account, or steal a code | X4 | A1, A3 | Single-use `state` bound to the user; exact HTTPS redirect URI; PKCE where supported; callback requires `socdis_manage_settings` |
 | 11 | Stored XSS through post text, overrides, labels, rejection comments, template tokens or platform error text | X3, X6 | A7 | Sanitise on input, escape for context on output; React renders text nodes only and never uses `dangerouslySetInnerHTML` for these fields; platform messages are treated as untrusted text |
 | 12 | SQL injection through queue and audit filters | X2, X3 | A7 | `$wpdb->prepare()` for every variable; sort and filter columns chosen from fixed lists |
 | 13 | SSRF through link-card URLs, webhook URLs or PDS hosts | X3, X6 | A7 | Section 8: allowlists, public-address validation, pinned resolution, re-validated redirects, size and type caps |

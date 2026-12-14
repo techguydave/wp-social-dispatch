@@ -1,0 +1,26 @@
+// Mutation testing for the rule-bearing code. Thresholds were agreed in the Phase 1 review:
+// 85% mutation score overall, 90% for mutants on covered lines.
+{
+	"$schema": "vendor/infection/infection/resources/schema.json",
+	"source": {
+		"directories": [
+			"src/Permissions",
+			"src/Workflow"
+		]
+	},
+	"phpUnit": {
+		"configDir": "."
+	},
+	"testFrameworkOptions": "--testsuite=unit",
+	"tmpDir": ".cache/infection",
+	"logs": {
+		"text": "reports/infection/infection.log",
+		"summary": "reports/infection/summary.log",
+		"github": true
+	},
+	"mutators": {
+		"@default": true
+	},
+	"minMsi": 85,
+	"minCoveredMsi": 90
+}

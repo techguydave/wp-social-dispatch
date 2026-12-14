@@ -1,0 +1,53 @@
+# Files and folders left out of the release ZIP. Read by bin/build-zip.sh with
+# rsync --exclude-from, so each line is an rsync pattern relative to the repo root.
+# The ZIP holds only what runs on a site: PHP, built assets, languages, vendor
+# (production only) with its composer.json, the readme, the changelog and the licence.
+
+# Version control, CI and editor settings
+/.git
+/.github
+/.gitignore
+/.gitattributes
+/.editorconfig
+/.distignore
+/.nvmrc
+/.semgrep
+/.semgrepignore
+/.phpcs.cache
+/.gitleaks.toml
+/.stylelintrc.json
+/.wp-env*.json
+/.cache
+/.idea
+/.vscode
+.DS_Store
+
+# Sources, tests and tooling
+/assets/src
+/bin
+/docs
+/tests
+/tools
+/reports
+/artifacts
+/test-results
+/playwright-report
+/node_modules
+/dist
+/vendor
+/build/*.map
+/eslint.config.mjs
+/playwright.config.js
+/phpcs.xml.dist
+/phpstan.neon.dist
+/phpunit.xml.dist
+/phpunit-integration.xml.dist
+/psalm.xml
+/psalm-canary.xml
+/infection.json5
+/package.json
+/package-lock.json
+/composer.lock
+/CLAUDE.md
+/README.md
+/SECURITY.md

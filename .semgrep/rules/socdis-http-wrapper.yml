@@ -1,0 +1,28 @@
+rules:
+  - id: socdis-http-outside-wrapper
+    message: >-
+      Outbound HTTP must go through the plugin's HTTP wrapper in src/Http/, which
+      enforces the host allowlist, blocks private IPs, limits redirects and sets
+      timeouts (ARCHITECTURE.md, SSRF rules). Call the wrapper instead.
+    severity: ERROR
+    languages: [php]
+    metadata:
+      category: security
+      cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+    paths:
+      exclude:
+        - /src/Http/
+    pattern-either:
+      - patterns:
+          - pattern: $FN(...)
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^(wp_remote_(get|post|head|request)|wp_safe_remote_(get|post|head|request)|download_url|wp_get_http|curl_init|curl_exec|curl_multi_exec|fsockopen|pfsockopen|stream_socket_client|socket_connect)$
+      - pattern: new WP_Http(...)
+      - pattern: new \WP_Http(...)
+      - pattern: _wp_http_get_object()
+      - patterns:
+          - pattern: $FN("=~/^(https?|ftp):\/\//", ...)
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^(file_get_contents|fopen|readfile|file|copy|get_headers|simplexml_load_file)$

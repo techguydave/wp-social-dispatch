@@ -1,0 +1,9 @@
+// Admin screen styles. Scoped under .socdis-app so nothing leaks into wp-admin.
+.socdis-app {
+	max-width: 48rem;
+
+	&__version {
+		color: #646970;
+		font-size: 12px;
+	}
+}

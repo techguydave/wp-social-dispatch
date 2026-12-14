@@ -1,0 +1,22 @@
+rules:
+  - id: socdis-wpdb-unprepared-query
+    message: >-
+      $wpdb->$METHOD() receives a value that is not a string literal or the direct
+      result of $wpdb->prepare(). Every query that includes a variable must go
+      through $wpdb->prepare() (ARCHITECTURE.md, security rules).
+    severity: ERROR
+    languages: [php]
+    metadata:
+      category: security
+      cwe: "CWE-89: SQL Injection"
+    patterns:
+      - pattern-either:
+          - pattern: $WPDB->$METHOD($SQL, ...)
+      - metavariable-regex:
+          metavariable: $WPDB
+          regex: ^\$(wpdb|this->wpdb|this->db|db)$
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(query|get_results|get_row|get_col|get_var)$
+      - pattern-not: $WPDB->$METHOD("...", ...)
+      - pattern-not: $WPDB->$METHOD($WPDB->prepare(...), ...)

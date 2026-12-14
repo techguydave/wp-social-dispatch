@@ -1,0 +1,24 @@
+# PHPStan configuration. Run with: composer analyse:phpstan
+#
+# Composer plugins are disabled in this project, so the WordPress extension is
+# included explicitly instead of through phpstan/extension-installer.
+includes:
+	- vendor/szepeviktor/phpstan-wordpress/extension.neon
+
+parameters:
+	level: max
+	phpVersion: 80300
+	paths:
+		- social-dispatch.php
+		- uninstall.php
+		- src
+		- tests/php
+		- tests/zap
+		- bin
+	scanDirectories:
+		- vendor/wp-phpunit/wp-phpunit/includes
+	bootstrapFiles:
+		- tests/php/phpstan-bootstrap.php
+	tmpDir: .cache/phpstan
+	treatPhpDocTypesAsCertain: false
+	reportUnmatchedIgnoredErrors: true

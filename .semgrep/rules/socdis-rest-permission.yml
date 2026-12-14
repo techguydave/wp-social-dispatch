@@ -1,0 +1,26 @@
+rules:
+  - id: socdis-rest-route-permission-callback
+    message: >-
+      Every REST endpoint needs a real permission_callback. A missing callback,
+      __return_true, or a callback that always returns true is not allowed
+      (ARCHITECTURE.md, security rules).
+    severity: ERROR
+    languages: [php]
+    metadata:
+      category: security
+      cwe: "CWE-862: Missing Authorization"
+    patterns:
+      - pattern-inside: register_rest_route(...)
+      - pattern-either:
+          # An endpoint definition (it names a callback) without a permission callback.
+          - patterns:
+              - pattern: array(..., 'callback' => $C, ...)
+              - pattern-not: array(..., 'permission_callback' => $P, ...)
+          # A permission callback that allows everyone.
+          - pattern: array(..., 'permission_callback' => '__return_true', ...)
+          # A closure or arrow function whose whole body is `true`.
+          - patterns:
+              - pattern: array(..., 'permission_callback' => $P, ...)
+              - metavariable-regex:
+                  metavariable: $P
+                  regex: (?s)^(static\s+)?(fn\s*\([^)]*\)\s*(:\s*bool\s*)?=>\s*true|function\s*\([^)]*\)\s*(:\s*bool\s*)?\{\s*return\s+true\s*;\s*\})$

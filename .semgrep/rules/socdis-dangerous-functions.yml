@@ -1,0 +1,39 @@
+rules:
+  - id: socdis-no-unserialize
+    message: >-
+      Do not unserialize data. Stored and received data use JSON
+      (json_decode) so that crafted input cannot instantiate objects
+      (ARCHITECTURE.md, security rules).
+    severity: ERROR
+    languages: [php]
+    metadata:
+      category: security
+      cwe: "CWE-502: Deserialization of Untrusted Data"
+    pattern-either:
+      - pattern: unserialize(...)
+      - pattern: maybe_unserialize(...)
+
+  # Backtick shell execution is blocked by PHPCS (Generic.PHP.BacktickOperator);
+  # Semgrep does not model backticks as calls.
+  - id: socdis-no-eval-or-shell
+    message: >-
+      Code evaluation and shell execution are not allowed in the plugin
+      (ARCHITECTURE.md, security rules).
+    severity: ERROR
+    languages: [php]
+    metadata:
+      category: security
+      cwe: "CWE-94: Improper Control of Generation of Code"
+    paths:
+      exclude:
+        - /bin/
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: create_function(...)
+      - pattern: assert("...")
+      - pattern: preg_replace("=~/e[a-zA-Z]*$/", ...)
+      - patterns:
+          - pattern: $FN(...)
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^(exec|shell_exec|system|passthru|popen|proc_open|pcntl_exec)$

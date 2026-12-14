@@ -1,0 +1,35 @@
+# Secret scanning configuration for gitleaks (CI: diff, full history and the release ZIP).
+title = "Social Dispatch"
+
+[extend]
+useDefault = true
+
+# A real encryption key must live only in wp-config.php on the server.
+[[rules]]
+id = "socdis-encryption-key"
+description = "Social Dispatch encryption key defined with a literal value"
+regex = '''(?i)define\(\s*['"]SOCDIS_ENCRYPTION_KEY(?:_PREVIOUS)?['"]\s*,\s*['"]([A-Za-z0-9+/=_-]{32,})['"]'''
+secretGroup = 1
+keywords = ["socdis_encryption_key"]
+
+# Bluesky app passwords have a fixed xxxx-xxxx-xxxx-xxxx shape.
+[[rules]]
+id = "bluesky-app-password"
+description = "Bluesky app password"
+regex = '''(?i)(?:app[_-]?password|bsky[_-]?password)['"]?\s*[:=>]+\s*['"]([a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4})['"]'''
+secretGroup = 1
+keywords = ["password"]
+
+# Discord webhook URLs carry their own token.
+[[rules]]
+id = "discord-webhook-url"
+description = "Discord webhook URL with token"
+regex = '''https://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d{17,20}/[A-Za-z0-9_-]{60,}'''
+keywords = ["webhooks"]
+
+[[allowlists]]
+description = "Lockfiles hold integrity hashes, not secrets"
+paths = [
+	'''(^|/)package-lock\.json$''',
+	'''(^|/)composer\.lock$''',
+]

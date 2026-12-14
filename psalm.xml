@@ -1,0 +1,38 @@
+<?xml version="1.0"?>
+<!--
+	Psalm is used only for taint analysis: tracing user input (request data,
+	database rows, remote responses) to sinks such as SQL, HTML output,
+	redirects, file paths and outbound HTTP. PHPStan does the type checking.
+	Psalm lives in tools/psalm with its own composer.json so its dependencies
+	never mix with the plugin's. Run with: composer analyse:taint (PHP 8.4+).
+-->
+<psalm
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xmlns="https://getpsalm.org/schema/config"
+	xsi:schemaLocation="https://getpsalm.org/schema/config tools/psalm/vendor/vimeo/psalm/config.xsd"
+	errorLevel="8"
+	findUnusedCode="false"
+	findUnusedBaselineEntry="false"
+	loadLibraryPlugins="false"
+	phpVersion="8.3"
+	cacheDirectory=".cache/psalm"
+>
+	<projectFiles>
+		<file name="social-dispatch.php"/>
+		<file name="uninstall.php"/>
+		<directory name="src"/>
+		<ignoreFiles>
+			<directory name="vendor"/>
+			<directory name="tools"/>
+		</ignoreFiles>
+	</projectFiles>
+	<stubs>
+		<file name="tools/psalm/vendor/php-stubs/wordpress-stubs/wordpress-stubs.php" preloadClasses="true"/>
+		<file name="tests/php/phpstan-bootstrap.php"/>
+		<file name="tests/psalm/wordpress-taint.phpstub"/>
+	</stubs>
+	<globals>
+		<var name="wpdb" type="\wpdb"/>
+		<var name="GLOBALS" type="array{wpdb: \wpdb}"/>
+	</globals>
+</psalm>
