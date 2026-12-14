@@ -303,10 +303,7 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 					{ item.available_accounts.length === 0 &&
 						boot().manageSettings && (
 							<a href={ boot().urls.accounts }>
-								{ __(
-									'Open Settings',
-									'social-dispatch'
-								) }
+								{ __( 'Open Settings', 'social-dispatch' ) }
 							</a>
 						) }
 				</p>
