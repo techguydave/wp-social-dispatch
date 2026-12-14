@@ -2,9 +2,11 @@
 # docs/CI.md describes each job, the tools it runs and what it protects.
 name: CI
 
-# There is no run on pushes to main. The ruleset only merges a pull request
-# that is up to date with main and green, so the merged commit holds exactly
-# the files the pull request's run tested.
+# There is no run on pushes to dev or main. The ruleset for dev only merges a
+# pull request that is up to date with dev and green, so the merged commit
+# holds exactly the files the pull request's run tested. main only accepts the
+# promotion of dev (.github/scripts/check-promotion.sh), which copies those
+# tested files.
 on:
   pull_request:
   workflow_dispatch:
@@ -45,14 +47,25 @@ jobs:
           fetch-depth: 2
       # Pull requests test the oldest and newest supported PHP on each supported
       # WordPress, and skip the WordPress jobs when only documentation or the
-      # version changed. Nightly and manual runs test everything, including trunk.
+      # version changed. A pull request into main must be the promotion of dev,
+      # whose files were tested on their way into dev. Nightly and manual runs
+      # test everything, including trunk.
       - name: Decide which checks this run needs
         id: plan
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "${EVENT_NAME}" == "pull_request" ]]; then
-            .github/scripts/classify-change.sh HEAD^1 HEAD >> "${GITHUB_OUTPUT}"
+            if [[ "${BASE_REF}" == "main" ]]; then
+              .github/scripts/check-promotion.sh HEAD >> "${GITHUB_OUTPUT}"
+            else
+              .github/scripts/classify-change.sh HEAD^1 HEAD >> "${GITHUB_OUTPUT}"
+            fi
             echo 'matrix={"php":["8.2","8.5"],"wp":["7.1-branch","7.2-branch"]}' >> "${GITHUB_OUTPUT}"
           else
             echo "wordpress=true" >> "${GITHUB_OUTPUT}"
@@ -295,6 +308,9 @@ jobs:
     name: Package, secret-scan the ZIP and Plugin Check
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    outputs:
+      version: ${{ steps.zip.outputs.version }}
+      artifact-url: ${{ steps.upload.outputs.artifact-url }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -309,11 +325,18 @@ jobs:
         id: plan
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "${EVENT_NAME}" == "pull_request" ]]; then
-            .github/scripts/classify-change.sh HEAD^1 HEAD >> "${GITHUB_OUTPUT}"
-          else
+          if [[ "${EVENT_NAME}" != "pull_request" ]]; then
             echo "wordpress=true" >> "${GITHUB_OUTPUT}"
+          elif [[ "${BASE_REF}" == "main" ]]; then
+            .github/scripts/check-promotion.sh HEAD >> "${GITHUB_OUTPUT}"
+          else
+            .github/scripts/classify-change.sh HEAD^1 HEAD >> "${GITHUB_OUTPUT}"
           fi
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
@@ -328,14 +351,26 @@ jobs:
         run: |
           npm ci
           npm run build
-      - name: Build the ZIP (stamped X.Y.Z-dev.<run>.g<sha>)
+      # A pull request's build is stamped with its number and its own last
+      # commit (github.sha would be the temporary merge commit). The -dev stamp
+      # turns the mock platform on, so the build can be reviewed on a site
+      # before the pull request is merged.
+      - name: Build the ZIP (stamped X.Y.Z-dev.<run>.pr<number>.g<sha>)
         id: zip
         env:
           RUN_NUMBER: ${{ github.run_number }}
-          COMMIT_SHA: ${{ github.sha }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          zip_path="$(bin/build-zip.sh --dev "${RUN_NUMBER}" "${COMMIT_SHA}")"
-          echo "path=${zip_path}" >> "${GITHUB_OUTPUT}"
+          zip_path="$(bin/build-zip.sh --dev "${RUN_NUMBER}" "${COMMIT_SHA}" "${PR_NUMBER}")"
+          version="$(basename "${zip_path}" .zip)"
+          version="${version#social-dispatch-}"
+          # Without the stamp the build would be indistinguishable from a release.
+          [[ "${version}" == *-dev."${RUN_NUMBER}".* ]] || { echo "The ZIP is version '${version}', not a development build" >&2; exit 1; }
+          {
+            echo "path=${zip_path}"
+            echo "version=${version}"
+          } >> "${GITHUB_OUTPUT}"
           rm -rf dist/check && mkdir -p dist/check
           unzip -q "${zip_path}" -d dist/check
           unzip -l "${zip_path}"
@@ -366,12 +401,63 @@ jobs:
           build-dir: dist/check/social-dispatch
           slug: social-dispatch
           ignore-codes: plugin_updater_detected
+      # Uploaded as it is, not wrapped in a second ZIP, so the download can go
+      # straight into Plugins > Add New > Upload Plugin.
       - name: Upload ZIP
+        id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: social-dispatch-zip
           path: ${{ steps.zip.outputs.path }}
+          archive: false
           retention-days: 14
+          if-no-files-found: error
+      - name: Summary
+        env:
+          VERSION: ${{ steps.zip.outputs.version }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          {
+            echo "### Social Dispatch ${VERSION}"
+            echo
+            echo "Development build of this run, with the mock platform on. Not a release: use it on test sites only."
+            echo
+            echo "[Download the ZIP](${ARTIFACT_URL}) (kept for 14 days), then upload it under Plugins > Add New > Upload Plugin."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  # Not part of "CI passed": a comment that cannot be posted must not block a
+  # merge, and the ZIP is on the run page either way.
+  build-link:
+    name: Link the build on the pull request
+    needs: package
+    # A fork's token may not comment.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write  # Posts or updates the one comment that links the build.
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      # One comment per pull request, rewritten by every run, so the link is
+      # always the newest build and the thread does not fill up.
+      - name: Post or update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          VERSION: ${{ needs.package.outputs.version }}
+          ARTIFACT_URL: ${{ needs.package.outputs.artifact-url }}
+        run: |
+          marker='<!-- socdis-pr-build -->'
+          body="$(printf '%s\n**Build of this pull request:** [social-dispatch-%s.zip](%s)\n\nDevelopment build with the mock platform on, kept for 14 days. Not a release: install it on a test site under Plugins > Add New > Upload Plugin. Checks may still be running.' "${marker}" "${VERSION}" "${ARTIFACT_URL}")"
+          comment_id="$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100" \
+            --jq "[.[] | select(.body | startswith(\"${marker}\"))][0].id // empty")"
+          if [[ -n "${comment_id}" ]]; then
+            gh api -X PATCH "repos/${REPO}/issues/comments/${comment_id}" -f body="${body}" --silent
+          else
+            gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f body="${body}" --silent
+          fi
 
   supply-chain:
     name: Dependency audit and licences
@@ -454,7 +540,7 @@ jobs:
           version: "1.33.1"
           persona: pedantic
 
-  # The one check the ruleset for main requires. It passes only when every job
+  # The one check the rulesets for dev and main require. It passes only when every job
   # above passed, so jobs and matrix cells can change without a ruleset edit.
   required:
     name: CI passed

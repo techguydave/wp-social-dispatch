@@ -1,29 +1,36 @@
-# Release: runs when a version bump reaches `main` (a push that changes the
-# version files, with a plugin version that has no tag yet), for pushed SemVer
-# tags (vX.Y.Z, or vX.Y.Z-beta.N and vX.Y.Z-rc.N for pre-releases;
-# bin/version.php refuses any other suffix), or when started by hand from `main`
-# ("Run workflow"). From `main` it releases the version in the plugin header and
-# creates its tag, so no local checkout is needed. Builds the ZIP from
-# the tagged commit, scans it for secrets, writes a CycloneDX SBOM and SHA-256
-# checksums, attests provenance (public repositories), and publishes a GitHub
-# Release whose notes are the tag's CHANGELOG.md section. A pre-release tag gets
-# the same checks and assets, is marked as a pre-release and never becomes "Latest".
+# Release: runs when a version bump is merged (a push to `dev` or `main` that
+# changes the version files, with a plugin version that has no tag yet), for
+# pushed SemVer tags (vX.Y.Z, or vX.Y.Z-beta.N and vX.Y.Z-rc.N for
+# pre-releases; bin/version.php refuses any other suffix), or when started by
+# hand from `dev` or `main` ("Run workflow"). The branch decides what may be
+# released: `dev` publishes betas and release candidates, `main` publishes
+# stable releases. A stable version merged to `dev` is not released there; it
+# waits for the pull request that promotes `dev` to `main`. The run releases
+# the version in the plugin header and creates its tag, so no local checkout
+# is needed. Builds the ZIP from the tagged commit, scans it for secrets,
+# writes a CycloneDX SBOM and SHA-256 checksums, attests provenance (public
+# repositories), and publishes a GitHub Release whose notes are the tag's
+# CHANGELOG.md section. A pre-release gets the same checks and assets, is
+# marked as a pre-release and never becomes "Latest".
 name: Release
 
 on:
   push:
-    # A merged version bump releases itself. Every push to main that touches the
-    # plugin file starts a run; the plan job ends it at once unless the version
-    # in the header is new, so ordinary changes to that file release nothing.
+    # A merged version bump releases itself. Every push to dev or main that
+    # touches the plugin file starts a run; the plan job ends it at once unless
+    # the version in the header is new and is this branch's to release, so
+    # ordinary changes to that file release nothing.
     branches:
+      - dev
       - main
     paths:
       - social-dispatch.php
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
-  # Releases the version on main and tags it. Takes no inputs on purpose: what is
-  # released is decided by the reviewed version bump on main, never by a typed value.
+  # Releases the version on the branch it is run from (dev or main) and tags it.
+  # Takes no inputs on purpose: what is released is decided by the reviewed
+  # version bump on that branch, never by a typed value.
   workflow_dispatch:
 
 permissions:
@@ -55,15 +62,20 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           release=true
-          if [[ "${EVENT}" == "push" && "${REF}" == "refs/heads/main" ]]; then
-            # Only this case may end quietly: a tag push or a manual run that
-            # cannot release is a mistake, and the build job fails it loudly.
+          if [[ "${EVENT}" == "push" && "${REF}" == refs/heads/* ]]; then
+            # Only a branch push may end quietly: a tag push or a manual run
+            # that cannot release is a mistake, and the build job fails it loudly.
             version="$(sed -n -E 's/^ \* Version:[[:space:]]+([0-9A-Za-z.-]+)[[:space:]]*$/\1/p' social-dispatch.php | head -n 1)"
             [[ -n "${version}" ]] || { echo "No Version header found in social-dispatch.php" >&2; exit 1; }
             if git rev-parse -q --verify "refs/tags/v${version}" > /dev/null; then
               echo "v${version} is already released: nothing to do."
               release=false
+            elif [[ "${REF}" == "refs/heads/dev" && "${version}" != *-* ]]; then
+              # A stable version on dev is the bump that the promotion to main releases.
+              echo "v${version} is a stable version: it is released when dev is promoted to main."
+              release=false
             else
+              # A pre-release that reached main is refused by the build job.
               echo "v${version} has no tag yet: releasing it."
             fi
           fi
@@ -105,10 +117,22 @@ jobs:
         run: |
           php bin/version.php check
           if [[ "${REF}" != refs/tags/* ]]; then
-            # A run from main (a merged bump, or a manual run) has no tag yet: it
-            # releases main's version and the publish job creates the tag on this commit.
-            [[ "${REF}" == "refs/heads/main" ]] || { echo "Run this workflow from main, not ${REF}" >&2; exit 1; }
+            # A run from a branch (a merged bump, or a manual run) has no tag yet: it
+            # releases the branch's version and the publish job creates the tag on this commit.
             TAG="v$(php bin/version.php current)"
+            # Rule: dev releases betas and release candidates, main releases stable versions.
+            case "${REF}" in
+              refs/heads/main)
+                [[ "${TAG}" != *-* ]] || { echo "${TAG} is a pre-release: betas and release candidates are released from dev, not main" >&2; exit 1; }
+                ;;
+              refs/heads/dev)
+                [[ "${TAG}" == *-* ]] || { echo "${TAG} is a stable version: promote dev to main to release it (docs/DEVELOPMENT.md)" >&2; exit 1; }
+                ;;
+              *)
+                echo "Run this workflow from dev or main, not ${REF}" >&2
+                exit 1
+                ;;
+            esac
             if git rev-parse -q --verify "refs/tags/${TAG}" > /dev/null; then
               echo "${TAG} is already released. Bump the version first (docs/DEVELOPMENT.md)." >&2
               exit 1
