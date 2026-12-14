@@ -55,6 +55,18 @@ interface AuthStrategy {
 	public function fields(): array;
 
 	/**
+	 * How to set this platform up, for the connect form.
+	 *
+	 * The same steps as the platform's README section, so nobody has to
+	 * leave the screen to find them. Plain text only: the form escapes it.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array{intro: string, steps: list<string>, notes: list<string>, link: array{url: string, label: string}|null} An introduction, numbered steps, closing notes, and a link to the page where the platform's developer app (or credential) is created, if there is one.
+	 */
+	public function setup(): array;
+
+	/**
 	 * Which stored app credentials an OAUTH strategy needs.
 	 *
 	 * @since 0.2.0

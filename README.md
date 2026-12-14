@@ -14,6 +14,8 @@ delete), with approvals, scheduling, edit sync, deletion and an audit log.
 
 Accounts are connected under **Social Dispatch → Accounts and permissions → Connect an account** by a user who can manage the plugin's settings (administrators by default). Nothing needs to go in `wp-config.php`: app IDs, app secrets, tokens and passwords are entered on that screen and stored encrypted.
 
+The connect form shows these same steps for the platform you choose, with a direct link to the page where its app or app password is created.
+
 Three things apply to every platform:
 
 - **Who may post is set per account.** A newly connected account has no grants. Give roles or users Create, Send, Approve, Manage or Delete on it in the matrix on the same screen.
@@ -34,7 +36,7 @@ Limits: 2,000 characters; up to 10 files of at most 20 MiB each, images or video
 
 Bluesky is connected with an **app password**, never with your main password. Social Dispatch refuses anything that does not look like an app password.
 
-1. In Bluesky, open **Settings → Privacy and security → App passwords** and choose **Add App Password**. Name it (for example "WordPress"), leave "Allow access to your direct messages" off, and copy the password. It looks like `abcd-efgh-ijkl-mnop` and is shown once.
+1. In Bluesky, open [**Settings → Privacy and security → App passwords**](https://bsky.app/settings/app-passwords) and choose **Add App Password**. Name it (for example "WordPress"), leave "Allow access to your direct messages" off, and copy the password. It looks like `abcd-efgh-ijkl-mnop` and is shown once.
 2. In Social Dispatch, choose **Bluesky**, enter your full handle (such as `example.bsky.social`, or your own domain if you use one) and the app password, and connect.
 
 Limits: 300 characters (counted as Bluesky counts them); up to 4 images of at most 2 MB each, with alt text. Larger images are swapped automatically for the largest size WordPress has that fits. Links and hashtags in the text become clickable; a post with a link and no images gets a link card. Not supported yet: video, mentions, and accounts hosted on a server other than Bluesky's own (`bsky.social`). Posts cannot be edited on Bluesky. To revoke access, delete the app password in Bluesky.
@@ -43,7 +45,7 @@ Limits: 300 characters (counted as Bluesky counts them); up to 4 images of at mo
 
 Facebook Pages and Instagram share one Meta app. You create it once, in your own Meta developer account; it stays private to you and needs no App Review as long as only people with a role on the app use it for Pages and accounts they manage.
 
-1. Go to [developers.facebook.com/apps](https://developers.facebook.com/apps/), register as a developer if asked, and choose **Create app**. When asked what the app is for, pick the use cases for managing Pages and, if you want Instagram, managing messaging and content on Instagram (the Instagram API **with Facebook Login**). Meta renames these screens from time to time; you are looking for the option that mentions Pages.
+1. Go to [Meta for Developers: create an app](https://developers.facebook.com/apps/creation/), register as a developer if asked, and choose **Create app**. When asked what the app is for, pick the use cases for managing Pages and, if you want Instagram, managing messaging and content on Instagram (the Instagram API **with Facebook Login**). Meta renames these screens from time to time; you are looking for the option that mentions Pages.
 2. In the app's dashboard, under the Facebook Login settings, add the redirect address to **Valid OAuth Redirect URIs**. Social Dispatch shows the exact address to copy when you choose Facebook Pages or Instagram on the connect form. It must match character for character.
 3. Under **App settings → Basic**, copy the **App ID** and **App secret**.
 4. In Social Dispatch, choose **Facebook Pages** (or Instagram), enter the App ID and App secret once, and save. Both platforms use the same pair.
@@ -75,7 +77,7 @@ Limits: every post needs at least one image or video (no text-only posts); capti
 
 Threads has its own app ID and secret, separate from Facebook's, although you create it in the same place.
 
-1. At [developers.facebook.com/apps](https://developers.facebook.com/apps/), create an app (or open your existing one) and add the **Access the Threads API** use case.
+1. At [Meta for Developers: create an app](https://developers.facebook.com/apps/creation/), create an app (or open your existing one) and add the **Access the Threads API** use case.
 2. In that use case's settings, add the redirect address Social Dispatch shows for Threads to the **Redirect Callback URLs**. It must match character for character.
 3. Under **App settings → Basic**, copy the **Threads App ID** and **Threads App secret** (not the Facebook ones).
 4. Until the app has been through App Review, only **Threads testers** can connect: under **App roles → Roles**, add your Threads account as a Threads Tester, then accept the invitation in Threads under **Settings → Account → Website permissions → Invites**.

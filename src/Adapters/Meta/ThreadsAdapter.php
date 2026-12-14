@@ -202,6 +202,34 @@ final class ThreadsAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
+	 * How to set this platform up, as the README has it, for the connect form.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array{intro: string, steps: list<string>, notes: list<string>, link: array{url: string, label: string}|null} The steps, in words for the site's administrator.
+	 */
+	public function setup(): array {
+		return array(
+			'intro' => __( 'Threads needs an app of your own with its own Threads app ID and secret, separate from Facebook\'s, although you create it in the same place. The site must be on HTTPS, and media must be reachable from the internet without a login.', 'social-dispatch' ),
+			'steps' => array(
+				__( 'Open Meta for Developers with the link above, create an app (or open your existing one) and add the Access the Threads API use case.', 'social-dispatch' ),
+				__( 'In that use case\'s settings, add the redirect address shown below to the Redirect Callback URLs. It must match character for character.', 'social-dispatch' ),
+				__( 'Under App settings, Basic, copy the Threads App ID and Threads App secret (not the Facebook ones), enter them below and save.', 'social-dispatch' ),
+				__( 'Until the app has been through App Review, only Threads testers can connect: under App roles, Roles, add your Threads account as a Threads Tester, then accept the invitation in Threads under Settings, Account, Website permissions, Invites.', 'social-dispatch' ),
+				__( 'Choose Continue to Threads and approve in Threads.', 'social-dispatch' ),
+			),
+			'notes' => array(
+				__( 'Permissions asked for: threads_basic, threads_content_publish and threads_delete. The login lasts 60 days and is renewed automatically whenever the account posts, so an account in regular use does not need reconnecting; one left unused for 60 days does.', 'social-dispatch' ),
+				__( 'Limits: 500 characters (emoji count as more than one); JPEG or PNG images up to 8 MB and video up to 1 GB; 2 to 20 items make a carousel. A text post\'s link becomes its preview card. Threads allows 250 posts and 100 deletes a day per account. Posts cannot be edited.', 'social-dispatch' ),
+			),
+			'link'  => array(
+				'url'   => 'https://developers.facebook.com/apps/creation/',
+				'label' => __( 'Create the app at Meta for Developers', 'social-dispatch' ),
+			),
+		);
+	}
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * @since 0.2.0

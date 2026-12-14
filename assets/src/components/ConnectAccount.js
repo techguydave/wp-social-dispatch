@@ -17,6 +17,7 @@ import {
 	Card,
 	CardBody,
 	CardHeader,
+	ExternalLink,
 	Notice,
 	SelectControl,
 	TextControl,
@@ -28,6 +29,54 @@ import { __, sprintf } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { errorMessage, get, send } from '../api';
+
+/**
+ * Shows a platform's setup steps: the same ones as its README section, with a
+ * direct link to where its developer app or credential is created.
+ *
+ * @param {Object} props          Component props.
+ * @param {Object} props.platform The platform, as `GET /platforms` lists it.
+ * @return {?Element} The steps; nothing when the platform has none.
+ */
+export function SetupGuide( { platform } ) {
+	const setup = platform.setup;
+	if ( ! setup || ( ! setup.intro && setup.steps.length === 0 ) ) {
+		return null;
+	}
+
+	return (
+		<div className="socdis-connect-setup">
+			<p>{ setup.intro }</p>
+			{ setup.link && (
+				<p>
+					<ExternalLink href={ setup.link.url }>
+						{ setup.link.label }
+					</ExternalLink>
+				</p>
+			) }
+			{ setup.steps.length > 0 && (
+				<ol>
+					{ setup.steps.map( ( step ) => (
+						<li key={ step }>{ step }</li>
+					) ) }
+				</ol>
+			) }
+			{ platform.redirect_uri && (
+				<p>
+					{ __( 'Redirect address:', 'social-dispatch' ) }{ ' ' }
+					<code className="socdis-connect-uri">
+						{ platform.redirect_uri }
+					</code>
+				</p>
+			) }
+			{ setup.notes.map( ( note ) => (
+				<p key={ note } className="socdis-muted">
+					{ note }
+				</p>
+			) ) }
+		</div>
+	);
+}
 
 /**
  * Shows the form that stores a platform app's ID and secret.
@@ -53,20 +102,11 @@ export function AppForm( { platform, busy, onSave } ) {
 					: sprintf(
 							/* translators: %s: platform name. */
 							__(
-								'%s needs an app of your own first. Create it as the README describes, then enter its ID and secret here. They are stored encrypted.',
+								'%s needs an app of your own first. Create it as the steps above describe, then enter its ID and secret here. They are stored encrypted.',
 								'social-dispatch'
 							),
 							platform.name
 						) }
-			</p>
-			<p>
-				{ __(
-					'Register this exact address in the app as an allowed redirect URI:',
-					'social-dispatch'
-				) }{ ' ' }
-				<code className="socdis-connect-uri">
-					{ platform.redirect_uri }
-				</code>
 			</p>
 			<div className="socdis-row">
 				<TextControl
@@ -283,6 +323,7 @@ export function ConnectAccount( { reconnect, onDone } ) {
 						} }
 					/>
 				) }
+				{ platform && <SetupGuide platform={ platform } /> }
 				{ platform && platform.app && ( needsApp || editApp ) && (
 					<AppForm
 						key={ platform.app.key }

@@ -349,6 +349,7 @@ interface Adapter {
 interface AuthStrategy {
     public function type(): string;                        // oauth2 | form
     public function fields(): array;                       // form fields, for type "form"
+    public function setup(): array;                        // intro, steps, notes and a link to where the app is created, for the connect form
     public function app(): string;                         // key of the app ID and secret it needs, or ''
     public function authorize_url( ConnectRequest $request ): string;
     public function complete( ConnectRequest $request ): array;   // list<ConnectedAccount>

@@ -191,6 +191,29 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
+	 * How to set this platform up, as the README has it, for the connect form.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array{intro: string, steps: list<string>, notes: list<string>, link: array{url: string, label: string}|null} The steps, in words for the site's administrator.
+	 */
+	public function setup(): array {
+		return array(
+			'intro' => __( 'Discord posts through a channel webhook. Anyone who has the webhook URL can post to the channel, so treat it like a password. No developer app is needed.', 'social-dispatch' ),
+			'steps' => array(
+				__( 'In Discord, open Server Settings, Integrations, Webhooks (you need the Manage Webhooks permission) and choose New Webhook.', 'social-dispatch' ),
+				__( 'Give it a name, pick the channel, and choose Copy Webhook URL.', 'social-dispatch' ),
+				__( 'Paste the URL below and connect. To post into a forum or thread rather than the channel itself, also enter that thread\'s ID (turn on Developer Mode in Discord, then right-click the thread and choose Copy Thread ID).', 'social-dispatch' ),
+			),
+			'notes' => array(
+				__( 'Limits: 2,000 characters; up to 10 files of at most 20 MiB each, images or video; alt text up to 1,024 characters. Mentions in the text (@everyone, roles, users) are never triggered.', 'social-dispatch' ),
+				__( 'To disconnect for good, also delete the webhook in Discord.', 'social-dispatch' ),
+			),
+			'link'  => null,
+		);
+	}
+
+	/**
 	 * The app credentials needed: none.
 	 *
 	 * @since 0.2.0

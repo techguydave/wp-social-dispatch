@@ -195,6 +195,31 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
+	 * How to set this platform up, as the README has it, for the connect form.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array{intro: string, steps: list<string>, notes: list<string>, link: array{url: string, label: string}|null} The steps, in words for the site's administrator.
+	 */
+	public function setup(): array {
+		return array(
+			'intro' => __( 'Bluesky is connected with an app password, never with your main password. Anything that does not look like an app password is refused. No developer app is needed.', 'social-dispatch' ),
+			'steps' => array(
+				__( 'In Bluesky, open Settings, Privacy and security, App passwords (the link above goes there) and choose Add App Password. Name it (for example "WordPress"), leave "Allow access to your direct messages" off, and copy the password. It looks like abcd-efgh-ijkl-mnop and is shown once.', 'social-dispatch' ),
+				__( 'Enter your full handle below (such as example.bsky.social, or your own domain if you use one) and the app password, and connect.', 'social-dispatch' ),
+			),
+			'notes' => array(
+				__( 'Limits: 300 characters (counted as Bluesky counts them); up to 4 images of at most 2 MB each, with alt text. Larger images are swapped automatically for the largest size WordPress has that fits. Links and hashtags in the text become clickable; a post with a link and no images gets a link card.', 'social-dispatch' ),
+				__( 'Not supported yet: video, mentions, and accounts hosted on a server other than Bluesky\'s own (bsky.social). Posts cannot be edited on Bluesky. To revoke access, delete the app password in Bluesky.', 'social-dispatch' ),
+			),
+			'link'  => array(
+				'url'   => 'https://bsky.app/settings/app-passwords',
+				'label' => __( 'Open App passwords in Bluesky', 'social-dispatch' ),
+			),
+		);
+	}
+
+	/**
 	 * The app credentials needed: none.
 	 *
 	 * @since 0.2.0
