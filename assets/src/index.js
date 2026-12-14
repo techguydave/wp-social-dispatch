@@ -1,106 +1,137 @@
 /**
  * Admin app entry point.
  *
- * Mounts the Social Dispatch screens into the shell rendered by
- * SocialDispatch\Plugin::render_admin_page(): the Social Queue and, for
- * settings managers, the permissions matrix. On WordPress's own edit screen
- * for a social post it mounts the item panel instead.
+ * Mounts one of the plugin's screens into the shell rendered by
+ * SocialDispatch\Plugin: the dashboard, the Social Queue, the schedule
+ * calendar, Settings (accounts and permissions), or the audit log. The shell says which
+ * (`data-screen`); the server has already checked that the user may open it,
+ * and every route checks again. On WordPress's own edit screen for a social
+ * post it mounts the item panel instead.
  */
 
 /**
  * WordPress dependencies
  */
-import { Button, TabPanel } from '@wordpress/components';
-import { createRoot, useState } from '@wordpress/element';
+import { createRoot, useEffect, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
-import { addQueryArgs } from '@wordpress/url';
+import { addQueryArgs, removeQueryArgs } from '@wordpress/url';
 
 /**
  * Internal dependencies
  */
 import { boot } from './api';
+import { AuditLog } from './components/AuditLog';
+import { Calendar } from './components/Calendar';
+import { Dashboard } from './components/Dashboard';
 import { ItemPanel } from './components/ItemPanel';
 import { Permissions } from './components/Permissions';
 import { Queue } from './components/Queue';
 import './style.scss';
 
 /**
- * Lists the tabs the current user gets.
+ * Reads the item the address names (`socdis_item=123`).
  *
- * Hiding the permissions tab is a convenience, not a control: its routes
- * refuse everyone without `socdis_manage_settings`.
+ * Notices, emails and the calendar link straight to an item; the API still
+ * decides whether this user may see it.
  *
- * @param {boolean} manageSettings Whether the user manages settings.
- * @return {Array<{name: string, title: string}>} The tabs.
+ * @return {?number} The item ID, or null when the address names none.
  */
-export function tabs( manageSettings ) {
-	const list = [
-		{ name: 'queue', title: __( 'Social Queue', 'social-dispatch' ) },
-	];
-	if ( manageSettings ) {
-		list.push( {
-			name: 'permissions',
-			title: __( 'Accounts and permissions', 'social-dispatch' ),
-		} );
-	}
-	return list;
+export function linkedItem() {
+	const linked = parseInt(
+		new URLSearchParams( window.location.search ).get( 'socdis_item' ) ??
+			'',
+		10
+	);
+	return Number.isInteger( linked ) && linked > 0 ? linked : null;
 }
 
 /**
- * The admin app: a tab per screen.
+ * The Social Queue screen: the list, or one of its items in place of it.
  *
- * A row opened from the queue shows its item in place of the queue. That works
- * for every item the user sees there, including posts they may review but not
- * edit, which WordPress's own edit screen would refuse.
+ * An opened row shows its item here, which works for every item the user sees
+ * in the queue, including posts they may review but not edit, which
+ * WordPress's own edit screen would refuse. The address follows, so the
+ * browser's Back button returns to the list.
  *
+ * @return {Element} The screen.
+ */
+export function QueueScreen() {
+	const [ itemId, setItemId ] = useState( linkedItem );
+
+	useEffect( () => {
+		/**
+		 * Follows the browser's Back and Forward buttons.
+		 *
+		 * @return {void}
+		 */
+		const follow = () => setItemId( linkedItem() );
+		window.addEventListener( 'popstate', follow );
+		return () => window.removeEventListener( 'popstate', follow );
+	}, [] );
+
+	/**
+	 * Opens an item, or goes back to the list, and gives the view its own address.
+	 *
+	 * @param {?number} id The item to open; null for the list.
+	 * @return {void}
+	 */
+	const open = ( id ) => {
+		const { history, location } = window;
+		history.pushState(
+			null,
+			'',
+			id
+				? addQueryArgs( location.href, { socdis_item: id } )
+				: removeQueryArgs( location.href, 'socdis_item' )
+		);
+		setItemId( id );
+	};
+
+	if ( ! itemId ) {
+		return <Queue onOpen={ open } />;
+	}
+	return (
+		<>
+			<p>
+				<a
+					href={ boot().urls.queue }
+					onClick={ ( event ) => {
+						event.preventDefault();
+						open( null );
+					} }
+				>
+					{ __( '← Back to the Social Queue', 'social-dispatch' ) }
+				</a>
+			</p>
+			<div className="socdis-item-view">
+				<ItemPanel key={ itemId } itemId={ itemId } />
+			</div>
+		</>
+	);
+}
+
+/**
+ * The admin app: the screen the shell asked for.
+ *
+ * Showing a screen is a convenience, not a control: the routes behind the
+ * accounts screen refuse everyone without `socdis_manage_settings`, and the
+ * one behind the audit log everyone but administrators.
+ *
+ * @param {Object} props        Component props.
+ * @param {string} props.screen "dashboard", "queue", "calendar", "accounts" or "audit".
  * @return {Element} The rendered app.
  */
-export function App() {
-	const { manageSettings, version } = boot();
-	// The OAuth callback returns to the accounts tab (`socdis_tab=permissions`); the server still decides who may use it.
-	const query = new URLSearchParams( window.location.search );
-	const asked = query.get( 'socdis_tab' );
-	const [ tab, setTab ] = useState(
-		manageSettings && asked === 'permissions' ? 'permissions' : 'queue'
-	);
-	// Notices and emails link straight to an item (`socdis_item=123`); the API still decides whether this user may see it.
-	const linked = parseInt( query.get( 'socdis_item' ) ?? '', 10 );
-	const [ itemId, setItemId ] = useState(
-		Number.isInteger( linked ) && linked > 0 ? linked : null
-	);
-
+export function App( { screen } ) {
+	const { version } = boot();
 	return (
-		<div className="socdis-app">
-			<TabPanel
-				tabs={ tabs( manageSettings ) }
-				selectedTabName={ tab }
-				onSelect={ setTab }
-			>
-				{ ( current ) => (
-					<div className="socdis-screen">
-						{ current.name === 'queue' && ! itemId && (
-							<Queue onOpen={ setItemId } />
-						) }
-						{ current.name === 'queue' && itemId && (
-							<>
-								<p>
-									<Button
-										variant="link"
-										onClick={ () => setItemId( null ) }
-									>
-										{ __(
-											'Back to the Social Queue',
-											'social-dispatch'
-										) }
-									</Button>
-								</p>
-								<ItemPanel key={ itemId } itemId={ itemId } />
-							</>
-						) }
-						{ current.name === 'permissions' && <Permissions /> }
-					</div>
-				) }
-			</TabPanel>
+		<div className={ `socdis-app socdis-app--${ screen }` }>
+			<div className="socdis-screen">
+				{ screen === 'dashboard' && <Dashboard /> }
+				{ screen === 'queue' && <QueueScreen /> }
+				{ screen === 'calendar' && <Calendar /> }
+				{ screen === 'accounts' && <Permissions /> }
+				{ screen === 'audit' && <AuditLog /> }
+			</div>
 			{ version && <p className="socdis-app__version">{ version }</p> }
 		</div>
 	);
@@ -150,7 +181,29 @@ export function EditScreen( { itemId } ) {
 export function mount( doc ) {
 	const root = doc.getElementById( 'social-dispatch-root' );
 	if ( root ) {
-		createRoot( root ).render( <App /> );
+		const { manageSettings, urls } = boot();
+		const asked = new URLSearchParams( window.location.search ).get(
+			'socdis_tab'
+		);
+		// Links from before the accounts screen had its own address (emails, bookmarks) still arrive.
+		if ( asked === 'permissions' && manageSettings && urls.accounts ) {
+			window.location.replace( urls.accounts );
+			return false;
+		}
+		// The queue had the dashboard's address until the dashboard was added; links to a post from then still arrive.
+		if (
+			root.dataset.screen === 'dashboard' &&
+			linkedItem() &&
+			urls.queue
+		) {
+			window.location.replace(
+				addQueryArgs( urls.queue, { socdis_item: linkedItem() } )
+			);
+			return false;
+		}
+		createRoot( root ).render(
+			<App screen={ root.dataset.screen || 'queue' } />
+		);
 		return true;
 	}
 

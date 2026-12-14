@@ -412,27 +412,53 @@ Namespace `social-dispatch/v1`. Cookie authentication with the REST nonce. Every
 | `POST /accounts/connect` (connect or reconnect; returns the accounts, or the platform's login URL) | `socdis_manage_settings` | Phase 5 |
 | `admin-post.php?action=socdis_oauth_callback` (not REST: where a platform sends the user back) | Logged in, `socdis_manage_settings`, single-use state and nonce | Phase 5 |
 | `GET`, `POST`, `DELETE /grants`, `GET /users/{id}/grants` | `socdis_manage_settings` | Phase 4 |
+| `POST /grants/batch` (one save of the permissions screen: up to 500 grant changes, plus labels and the "different approver" setting of accounts). Each change is applied and audited as its own route would; one that names an unknown account or principal is skipped and counted in `failed` | `socdis_manage_settings`; a save counts once against the grant rate limit | Phase 7 |
 | `POST /items` (a standalone social post) | `edit_posts` and Create on an active account | Phase 4 |
 | `GET`, `POST /items/{id}`, `POST /items/{id}/targets`, `POST /items/{id}/publish` | Per section 4.4. `GET` also answers for an item in the trash or deleted, to users who can view at least one of its targets | Phase 4, removed items Phase 6 |
 | `GET`, `POST /targets/{id}` and `POST /targets/{id}/{transition}` | The matching target-level capability. The `edit`, `delete` and `delete_and_repost` transitions queue the jobs of section 5; editing a live post changes its text only | Phase 4, jobs Phase 6 |
 | `admin-post.php?action=socdis_dismiss_notice` (not REST: the Dismiss button of a notice) | Logged in, nonce; removes only the current user's own notices | Phase 6 |
+| `admin-ajax.php?action=socdis_dismiss_notice` (not REST: the same Dismiss button when JavaScript runs, so the page is not reloaded) | The same checks as the row above | Phase 7 |
 | `POST /targets/bulk` | Checked per target; at most 50 targets a call | Phase 4 |
-| `GET /queue` | Any grant holder; rows filtered by section 4.4 | Phase 4 |
-| `/audit` | `socdis_manage_settings` | Later |
+| `GET /queue` (`state`, `account`, `item`, `search` in the item's title and text, `from` and `to` on the scheduled time, `page`, `per_page`; answers with `targets`, `total`, `pages`, `counts` per state and `capped`) | Any grant holder; rows and counts filtered by section 4.4 | Phase 4; search, counts and pages Phase 7 |
+| `GET /audit` (`event` prefix, `result`, `account`, `user`, `platform`, `orderby` from a fixed list, `order`, `page`, `per_page`; newest first by default, without the hashed address; also `users`, who appears in the log). There is no route that changes or removes an entry | `socdis_view_audit`: users with the Administrator role only (super admins on a network). `socdis_manage_settings` given to another role does not open the log | Phase 7 |
 | `/settings`, `/tools/rotate-key` | `socdis_manage_settings` | Later |
 
 A refused request gets the same `403` body (`socdis_forbidden`) whether the item, target or account is missing or merely not visible to the caller, so the API does not reveal what exists. A logged-out request gets `401`. A transition the state machine refuses returns `409` (wrong state, or changed by someone else in the meantime) or `422` with the guard's reason.
 
 `POST /items/{id}/publish` moves every draft target of the item as far as the caller's rights allow: it sends (or schedules) where the caller holds Send and submits for approval where they hold only Create. The response lists what was done and what was skipped.
 
-**Screens.** The Social Dispatch menu has two sub-items. "Social Queue" is one admin page with two tabs (Social Queue, and Accounts and permissions, the last only for `socdis_manage_settings`); a row opened from the queue shows its item in place of the queue. "Social Posts" is WordPress's own list (`edit.php?post_type=socdis_social_post`), "add" and edit screens for standalone social posts, fitted to the rules above by `SocialDispatch\Admin\SocialPostsScreen`:
+**The queue's list.** Section 4.4 decides row by row, in PHP, whether a user may view a target, so the route cannot count or page in SQL alone. It reads the newest matching targets in batches of 100, keeps those the user may view, counts them per state and returns the requested page. It stops after 2,000 targets and then sets `capped`, and the screen says that older posts are found by searching or by choosing an account. The counts never include a target the user may not view.
+
+**Screens.** The Social Dispatch menu has six sub-items, each its own admin page:
+
+| Sub-item | Page | Who |
+|---|---|---|
+| Dashboard (where the menu opens) | `admin.php?page=social-dispatch` | `socdis_use_plugin` |
+| Social Queue | `admin.php?page=social-dispatch-queue` | `socdis_use_plugin` |
+| Social Posts | `edit.php?post_type=socdis_social_post` | `socdis_use_plugin` |
+| Calendar | `admin.php?page=social-dispatch-calendar` | `socdis_use_plugin` |
+| Settings (accounts and permissions) | `admin.php?page=social-dispatch-accounts` | `socdis_manage_settings` |
+| Audit log | `admin.php?page=social-dispatch-audit` | `socdis_view_audit` (Administrator role) |
+
+Every page re-checks its capability when it renders, so a direct request never relies on the menu being hidden. "Social Queue" carries a count of the posts waiting on accounts where the user holds Approve; the top-level title stays plain because WordPress derives the pages' hook names from it. Each page has Help tabs (`SocialDispatch\Admin\HelpTabs`).
+
+- The dashboard sums up the other screens through their own routes, so it shows nobody more than they would: counts per state and short lists from `GET /queue`, accounts needing reconnection for settings managers, and the latest audit entries for administrators. A link to `page=social-dispatch&socdis_item=…` from before the queue moved is passed on to the queue.
+- The Social Queue is drawn with WordPress's list-table markup: views by state with counts, search, an account filter, row and bulk actions, and pages. A row opened from it shows its item in place of the list. It is a React screen, not a `WP_List_Table`, so it has no Screen Options.
+- The item panel (the composer) keeps edits on the screen until "Save changes", and saves before any action. Text, link and media of a target are inherited from the item until changed for that account, and can be reset. A post that is live is edited with its own button, because that change is sent to the platform.
+- Settings keeps changes to grants, labels and the "different approver" setting on the screen until "Save changes" (`POST /grants/batch`), and asks before they are lost. Connect, reconnect, check and disconnect act at once.
+- The calendar shows scheduled targets by day in the site's time zone, read from `GET /queue` with `from` and `to`. Selecting a post shows it read-only in a dialog, with a link that opens the full post in a new tab, so the calendar stays where it was.
+- The audit log can be filtered by event, result, account, user and platform and sorted by its column headings. User names link to WordPress's Users screen for those who may list users.
+- Platform icons are bundled in `assets/icons/platforms.json` and read by both PHP (`SocialDispatch\Admin\PlatformIcons`) and JavaScript; nothing is loaded from another host. The five platform marks come from Simple Icons (CC0) and are shown unaltered in one colour, as each platform's brand rules ask.
+- Lists of the post types in the `post_types` setting get a "Shared to" column (`SocialDispatch\Admin\SharedTo`): only for users with `socdis_use_plugin`, and filled only for posts the user may edit.
+
+"Social Posts" is WordPress's own list, "add" and edit screens for standalone social posts, fitted to the rules above by `SocialDispatch\Admin\SocialPostsScreen`:
 
 - Users without `socdis_use_plugin` get neither the menu entry nor the screens (`403`), although the post type's capabilities are those of posts.
 - "Add Social Post" needs `socdis_compose`, the post type's `create_posts` capability: `edit_posts` and Create on an active account, the same as `POST /items`.
 - The list shows the start of each post's text where WordPress shows a title, and the state on each account. Because that text is content, users without `edit_others_posts` list only their own posts; posts they may review are in the Social Queue.
 - The edit screen holds the same item panel as the queue and the sidebar, in place of WordPress's editor and Publish box, and saves through the routes above. WordPress starts a new post as an auto-draft; the first saved text or account makes it a draft, and saving text to an auto-draft needs `socdis_compose`.
 
-A block editor sidebar sits on the post types in the `post_types` setting. All of these are React and talk only to the routes above. Each target carries the list of actions the current user may take, computed on the server, so the screens never decide permissions themselves.
+A block editor sidebar sits on the post types in the `post_types` setting, with a summary panel in the document settings and a reminder in the pre-publish panel. All of these are React and talk only to the routes above. Each target carries the list of actions the current user may take, computed on the server, so the screens never decide permissions themselves.
 
 Admin forms that are not REST (`admin-post.php` handlers such as the OAuth callback and the grants form fallback) verify a nonce and a capability first.
 

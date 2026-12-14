@@ -106,6 +106,29 @@ final class NotificationsSecurityTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Threat 6: dismissing a notice in the background needs the same nonce as the form; without it nothing is removed.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_dismissing_in_place_needs_a_nonce(): void {
+		$store = new NoticeStore();
+		$user  = self::factory()->user->create( array( 'role' => 'editor' ) );
+		$store->add( $user, 'info', 'Hello' );
+		$this->assertNotFalse( has_action( 'wp_ajax_' . Notices::ACTION ), 'The background route is registered for logged-in users only.' );
+		$this->assertFalse( has_action( 'wp_ajax_nopriv_' . Notices::ACTION ) );
+
+		$this->assertFalse( $this->press_dismiss( $user, 'wrong', '' ) );
+		try {
+			( new Notices( $store ) )->dismiss_in_place();
+			$this->fail( 'A background request without a valid nonce was accepted.' );
+		} catch ( WPDieException $refused ) {
+			$this->assertCount( 1, $store->all( $user ) );
+		}
+	}
+
+	/**
 	 * Rule: a user can only dismiss their own notices, one at a time or all at once; the ID of someone else's notice does nothing.
 	 *
 	 * @since 0.2.0

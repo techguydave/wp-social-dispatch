@@ -1,12 +1,13 @@
 /**
- * End-to-end checks for the Phase 4 screens: the permissions matrix, the
- * Social Posts list and edit screens, the Social Queue and the block editor
- * sidebar.
+ * End-to-end checks for the screens: Settings, the Social
+ * Posts list and edit screens, the Social Queue, the calendar, the audit log
+ * and the block editor sidebar.
  *
- * Rules protected: an administrator can grant an action from the matrix and
- * check an account's health; a
+ * Rules protected: an administrator can grant an action from the matrix, and
+ * nothing is stored until Save changes; an account's health can be checked; a
  * social post is sent where the user holds Send (Example 3); a bulk action
- * reports what it changed (Example 15); and a post can be shared from the
+ * reports what it changed (Example 15); the queue's row actions, the calendar
+ * and the audit log show the same posts; and a post can be shared from the
  * block editor.
  *
  * The test site turns on the mock platform (tests/e2e/mu-plugins), so an
@@ -21,6 +22,22 @@ const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 const ACCOUNT = `E2E page ${ Date.now() }`;
 const POST_TEXT = `Hello from Social Posts ${ Date.now() }`;
 
+/**
+ * Unfolds the card of the account this suite added, if it is folded.
+ *
+ * @param {import('@playwright/test').Page} page The page showing Settings.
+ * @return {Promise<void>} Settles when the card is open.
+ */
+async function openCard( page ) {
+	const toggle = page
+		.locator( '.socdis-account' )
+		.filter( { hasText: ACCOUNT } )
+		.getByRole( 'button', { name: ACCOUNT } );
+	if ( ( await toggle.getAttribute( 'aria-expanded' ) ) === 'false' ) {
+		await toggle.click();
+	}
+}
+
 test.describe( 'Social Dispatch screens', () => {
 	test.describe.configure( { mode: 'serial' } );
 
@@ -28,30 +45,61 @@ test.describe( 'Social Dispatch screens', () => {
 		await requestUtils.activatePlugin( 'social-dispatch' );
 	} );
 
-	test( 'an administrator adds an account and grants an action in the matrix', async ( {
+	test( 'an administrator adds an account, and a grant is stored only by Save changes', async ( {
 		admin,
 		page,
 	} ) => {
-		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch' );
-		await page
-			.getByRole( 'tab', { name: 'Accounts and permissions' } )
-			.click();
+		await admin.visitAdminPage(
+			'admin.php',
+			'page=social-dispatch-accounts'
+		);
 
+		// The mock platform is one of the platforms in the connect form, where the server turned it on.
+		await page.getByLabel( 'Platform' ).selectOption( 'mock' );
 		await page
-			.getByLabel( 'New mock account (for testing)' )
+			.locator( '.socdis-connect' )
+			.getByLabel( 'Label' )
 			.fill( ACCOUNT );
-		await page.getByRole( 'button', { name: 'Add mock account' } ).click();
+		await page
+			.getByRole( 'button', { name: 'Connect', exact: true } )
+			.click();
+		await expect(
+			page.locator( '.socdis-connect .components-notice__content' )
+		).toContainText( `Connected ${ ACCOUNT }.` );
+
+		await openCard( page );
 
 		const grant = page.getByLabel( `Create for Author on ${ ACCOUNT }` );
 		await expect( grant ).not.toBeChecked();
-		await grant.click();
-		await expect( grant ).toBeChecked();
+		await grant.check();
+		await expect( page.locator( '.socdis-savebar' ) ).toContainText(
+			'1 unsaved change.'
+		);
+
+		// Rule: no autosave. A reload without saving drops the tick, after the browser asked.
+		page.once( 'dialog', ( dialog ) => dialog.accept() );
+		await page.reload();
+		// Account cards start folded, and the whole header unfolds one.
+		const header = page
+			.locator( '.socdis-account' )
+			.filter( { hasText: ACCOUNT } )
+			.getByRole( 'button', { name: ACCOUNT } );
+		await expect( header ).toHaveAttribute( 'aria-expanded', 'false' );
+		await expect( header ).toContainText( 'Mock (for testing)' );
+		await openCard( page );
+		await expect(
+			page.getByLabel( `Create for Author on ${ ACCOUNT }` )
+		).not.toBeChecked();
+
+		await page.getByLabel( `Create for Author on ${ ACCOUNT }` ).check();
+		await page.getByRole( 'button', { name: 'Save changes' } ).click();
+		await expect(
+			page.locator( '.socdis-notice .components-notice__content' )
+		).toContainText( 'Changes saved.' );
 
 		// The grant is stored, not just drawn: it survives a reload.
 		await page.reload();
-		await page
-			.getByRole( 'tab', { name: 'Accounts and permissions' } )
-			.click();
+		await openCard( page );
 		await expect(
 			page.getByLabel( `Create for Author on ${ ACCOUNT }` )
 		).toBeChecked();
@@ -61,13 +109,16 @@ test.describe( 'Social Dispatch screens', () => {
 		admin,
 		page,
 	} ) => {
-		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch' );
-		await page
-			.getByRole( 'tab', { name: 'Accounts and permissions' } )
-			.click();
+		await admin.visitAdminPage(
+			'admin.php',
+			'page=social-dispatch-accounts'
+		);
+		await openCard( page );
 
-		// One health block per account; the newest account is the one this suite added.
-		const health = page.locator( '.socdis-health' ).last();
+		const health = page
+			.locator( '.socdis-account' )
+			.filter( { hasText: ACCOUNT } )
+			.locator( '.socdis-health' );
 		await expect( health ).toContainText( 'Not checked yet.' );
 		await health.getByRole( 'button', { name: 'Check now' } ).click();
 		await expect( health ).toContainText( 'Working when last checked' );
@@ -76,14 +127,14 @@ test.describe( 'Social Dispatch screens', () => {
 		);
 	} );
 
-	test( 'the connect form shows each platform its own fields and never the mock platform', async ( {
+	test( 'the connect form shows each platform its own fields', async ( {
 		admin,
 		page,
 	} ) => {
-		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch' );
-		await page
-			.getByRole( 'tab', { name: 'Accounts and permissions' } )
-			.click();
+		await admin.visitAdminPage(
+			'admin.php',
+			'page=social-dispatch-accounts'
+		);
 
 		const platform = page.getByLabel( 'Platform' );
 		await expect( platform.getByRole( 'option' ) ).toContainText( [
@@ -93,10 +144,6 @@ test.describe( 'Social Dispatch screens', () => {
 			'Instagram',
 			'Threads',
 		] );
-		await expect(
-			platform.getByRole( 'option', { name: 'Mock' } )
-		).toHaveCount( 0 );
-
 		await platform.selectOption( { label: 'Bluesky' } );
 		await expect( page.getByLabel( 'Handle' ) ).toBeVisible();
 		await expect( page.getByLabel( 'App password' ) ).toHaveAttribute(
@@ -134,7 +181,7 @@ test.describe( 'Social Dispatch screens', () => {
 			.click();
 		await expect(
 			page
-				.getByRole( 'tabpanel' )
+				.locator( '.socdis-connect' )
 				.getByText( 'not a Discord webhook URL' )
 		).toBeVisible();
 	} );
@@ -159,7 +206,7 @@ test.describe( 'Social Dispatch screens', () => {
 		await page.getByLabel( 'Post text' ).fill( POST_TEXT );
 		await page
 			.getByLabel( 'Add an account' )
-			.selectOption( { label: ACCOUNT } );
+			.selectOption( { label: `${ ACCOUNT } (Mock (for testing))` } );
 		await page.getByRole( 'button', { name: 'Add', exact: true } ).click();
 		await expect( page.locator( '.socdis-target' ) ).toContainText(
 			'Draft'
@@ -189,20 +236,130 @@ test.describe( 'Social Dispatch screens', () => {
 		await listed.getByRole( 'link', { name: POST_TEXT } ).first().click();
 		await expect( page.getByLabel( 'Post text' ) ).toHaveValue( POST_TEXT );
 
-		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch' );
-		await page.getByRole( 'tab', { name: 'Social Queue' } ).click();
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-queue' );
+		await expect(
+			page.getByRole( 'heading', { level: 1, name: 'Social Queue' } )
+		).toBeVisible();
+		// The state views count what the list holds.
+		await expect(
+			page.locator( '.subsubsub' ).getByRole( 'button', {
+				name: /^Scheduled \(\d+\)$/,
+			} )
+		).toBeVisible();
+		await page.getByLabel( 'Search posts' ).first().fill( POST_TEXT );
+		await page.getByRole( 'button', { name: 'Search posts' } ).click();
 		const row = page.getByRole( 'row' ).filter( { hasText: POST_TEXT } );
+		await expect( row ).toHaveCount( 1 );
 		await expect( row ).toContainText( 'Scheduled' );
 
-		await page.getByLabel( `Select ${ POST_TEXT }` ).check();
-		await page.getByLabel( 'Bulk action' ).selectOption( 'unschedule' );
 		await page
-			.getByRole( 'button', { name: 'Apply to 1 selected' } )
+			.getByLabel( `Select ${ POST_TEXT } on ${ ACCOUNT }` )
+			.check();
+		await page
+			.getByLabel( 'Select bulk action' )
+			.selectOption( 'unschedule' );
+		await page
+			.getByRole( 'button', { name: 'Apply', exact: true } )
 			.click();
 		await expect(
 			page.locator( '.components-notice__content' )
 		).toContainText( '1 changed.' );
 		await expect( row ).toContainText( 'Approved, not scheduled' );
+	} );
+
+	test( 'a row action withdraws a post, and the calendar and the audit log show what happened', async ( {
+		admin,
+		page,
+	} ) => {
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-queue' );
+		const row = page.getByRole( 'row' ).filter( { hasText: POST_TEXT } );
+		await row.hover();
+		await row
+			.getByRole( 'button', { name: /^Withdraw to draft:/ } )
+			.click();
+		await expect(
+			page.locator( '.components-notice__content' )
+		).toContainText( 'Withdrawn to draft.' );
+		await expect( row ).toContainText( 'Draft' );
+
+		// Opening a row shows the item in place of the list, at an address of its own.
+		await row.getByRole( 'link', { name: POST_TEXT } ).first().click();
+		await expect( page ).toHaveURL( /socdis_item=\d+/ );
+		const card = page.locator( '.socdis-target' );
+		await expect( card ).toContainText( 'Mock (for testing)' );
+		// Rule: the counter measures the text against the platform's limit.
+		await expect( card.locator( '.socdis-counter' ) ).toContainText(
+			`${ POST_TEXT.length } of 500`
+		);
+
+		// Text changed for one account is marked, stored by the one Save button, and can follow the post again.
+		await card.getByLabel( 'Text for this account' ).fill( 'Only here' );
+		await expect( card ).toContainText( 'Changed for this account.' );
+		await page.getByRole( 'button', { name: 'Save changes' } ).click();
+		await expect(
+			page.locator( '.components-notice__content' )
+		).toContainText( 'Saved.' );
+		await card
+			.getByRole( 'button', { name: 'Use the post’s text again' } )
+			.click();
+		await expect( card.getByLabel( 'Text for this account' ) ).toHaveValue(
+			POST_TEXT
+		);
+		await page.getByRole( 'button', { name: 'Save changes' } ).click();
+		await expect( card ).toContainText( 'Follows the post’s own text.' );
+
+		await card.getByRole( 'button', { name: 'Send', exact: true } ).click();
+		await expect( card ).toContainText( 'Scheduled' );
+
+		await admin.visitAdminPage(
+			'admin.php',
+			'page=social-dispatch-calendar'
+		);
+		await expect(
+			page
+				.locator( '.socdis-calendar__post' )
+				.filter( { hasText: POST_TEXT } )
+		).toBeVisible();
+
+		// Selecting a post shows it in a dialog and leaves the calendar where it is.
+		await page
+			.locator( '.socdis-calendar__post' )
+			.filter( { hasText: POST_TEXT } )
+			.click();
+		const popup = page.getByRole( 'dialog' );
+		await expect( popup ).toContainText( 'Scheduled' );
+		await expect(
+			popup.getByRole( 'link', { name: /Edit|Open/ } )
+		).toHaveAttribute( 'target', '_blank' );
+		await popup
+			.getByRole( 'button', { name: 'Close', exact: true } )
+			.click();
+		await expect( page ).toHaveURL( /page=social-dispatch-calendar/ );
+
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-audit' );
+		await page
+			.getByLabel( 'Event name starts with' )
+			.fill( 'target.withdraw' );
+		await page.getByRole( 'button', { name: 'Filter' } ).click();
+		await expect(
+			page.locator( '.socdis-audit-table tbody tr' ).first()
+		).toContainText( 'target.withdraw' );
+
+		const entry = page.locator( '.socdis-audit-table tbody tr' ).first();
+		await expect(
+			entry.getByRole( 'link', { name: 'admin', exact: true } )
+		).toHaveAttribute( 'href', /users\.php\?s=admin/ );
+		await expect(
+			entry.getByRole( 'link', { name: 'Open the post' } )
+		).toBeVisible();
+		await page.getByLabel( 'Filter by platform' ).selectOption( 'mock' );
+		await expect( entry ).toContainText( 'target.withdraw' );
+		await page
+			.locator( '.socdis-audit-table thead' )
+			.getByRole( 'link', { name: /Event/ } )
+			.click();
+		await expect( page ).toHaveURL( /orderby=event&order=asc/ );
+		await expect( entry ).toContainText( 'target.withdraw' );
 	} );
 
 	test( 'a post is shared from the block editor sidebar', async ( {
@@ -223,7 +380,7 @@ test.describe( 'Social Dispatch screens', () => {
 		const sidebar = page.locator( '.socdis-sidebar' );
 		await sidebar
 			.getByLabel( 'Add an account' )
-			.selectOption( { label: ACCOUNT } );
+			.selectOption( { label: `${ ACCOUNT } (Mock (for testing))` } );
 		await sidebar
 			.getByRole( 'button', { name: 'Add', exact: true } )
 			.click();
@@ -234,5 +391,25 @@ test.describe( 'Social Dispatch screens', () => {
 		await expect(
 			target.getByLabel( 'Text for this account' )
 		).toHaveValue( 'Shared from the editor' );
+
+		// The post's settings carry a summary of where it is shared.
+		await page
+			.getByRole( 'region', { name: 'Editor top bar' } )
+			.getByRole( 'button', { name: 'Settings', exact: true } )
+			.click();
+		const summary = page.locator( '.socdis-summary' );
+		if (
+			( await summary.locator( '.socdis-summary__list' ).count() ) === 0
+		) {
+			await summary
+				.getByRole( 'button', { name: 'Social Dispatch' } )
+				.click();
+		}
+		await expect(
+			summary.locator( '.socdis-summary__list' )
+		).toContainText( ACCOUNT );
+		await expect(
+			summary.locator( '.socdis-summary__list' )
+		).toContainText( 'Draft' );
 	} );
 } );

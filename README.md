@@ -5,14 +5,14 @@ Threads, Bluesky and Discord through each platform's official API. Every
 connected account has its own permission grants (create, send, approve, manage,
 delete), with approvals, scheduling, edit sync, deletion and an audit log.
 
-> Status: in development (Phase 6 of 8). Accounts on all five platforms can be connected; posts are sent, scheduled and retried; published posts can be edited (where the platform allows) and deleted from WordPress; and the plugin sends notifications and checks each account's health daily. Hardening (Phase 7) and interface improvements (Phase 8) are still to come. The platform adapters are tested against recorded answers, not yet against the live services, so treat a first post on each platform as a test.
+> Status: in development (Phase 7 of 8). Accounts on all five platforms can be connected; posts are sent, scheduled and retried; published posts can be edited (where the platform allows) and deleted from WordPress; the plugin sends notifications and checks each account's health daily; and the screens have had their usability pass (Phase 7): a searchable queue, a schedule calendar, an audit log, previews and in-screen help. Hardening (Phase 8) is still to come. The platform adapters are tested against recorded answers, not yet against the live services, so treat a first post on each platform as a test.
 
 - Requires WordPress 7.1 or later and PHP 8.2 or later.
 - Licence: GPL-2.0-or-later.
 
 ## Connecting accounts
 
-Accounts are connected under **Social Dispatch → Accounts and permissions → Connect an account** by a user who can manage the plugin's settings (administrators by default). Nothing needs to go in `wp-config.php`: app IDs, app secrets, tokens and passwords are entered on that screen and stored encrypted.
+Accounts are connected under **Social Dispatch → Settings → Connect an account** by a user who can manage the plugin's settings (administrators by default). Nothing needs to go in `wp-config.php`: app IDs, app secrets, tokens and passwords are entered on that screen and stored encrypted.
 
 The connect form shows these same steps for the platform you choose, with a direct link to the page where its app or app password is created.
 

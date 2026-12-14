@@ -71,17 +71,20 @@ final class TargetPresenter {
 	 */
 	public function present( Target $target, int $user_id ): array {
 		$account = $this->accounts->find( $target->account_id );
+		$adapter = null === $account ? null : $this->registry->get( $account->platform );
 		$partial = array(
 			'partial'       => true,
 			'account_label' => null === $account ? '' : $account->label,
 			'platform'      => null === $account ? '' : $account->platform,
+			// The platform's name says no more than its slug, which section 4.4 already allows.
+			'platform_name' => null === $adapter ? ( null === $account ? '' : $account->platform ) : $adapter->name(),
 			'state'         => $target->state->value,
 		);
 		if ( ! $this->can_view( $target, $user_id ) ) {
 			return $partial;
 		}
 
-		$adapter = null === $account ? null : $this->registry->get( $account->platform );
+		$content = $this->content->resolve( $target );
 		$actions = array();
 		foreach ( TargetAbility::cases() as $ability ) {
 			if ( TargetAbility::ViewContent !== $ability && $this->authorizer->can( $user_id, $ability, $target ) ) {
@@ -98,7 +101,10 @@ final class TargetPresenter {
 			'author_id'         => $target->author_id,
 			'author_name'       => $target->author_name,
 			'override'          => $target->override ?? array(),
-			'content'           => $this->content->resolve( $target ),
+			'content'           => $content,
+			// What the item itself gives, so the screen can tell inherited content from content changed for this account.
+			'inherited'         => $this->content->inherited( $target->item_id ),
+			'media_preview'     => self::media_preview( $content['media'] ),
 			'scheduled_at'      => self::date( $target->scheduled_at ),
 			'authorized_by'     => $target->authorized_by,
 			'authorized_via'    => $target->authorized_via,
@@ -112,6 +118,36 @@ final class TargetPresenter {
 			'deletes_left'      => null === $account ? null : self::deletes_left( $account->health ),
 			'item_status'       => ItemState::of( $target->item_id ),
 		) + $partial;
+	}
+
+	/**
+	 * What the screens need to show a target's media: a small image, a name and a type.
+	 *
+	 * Only shown to users who may view the target's content, of which its media is part.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array<mixed, mixed> $ids Attachment IDs.
+	 * @return list<array{id: int, thumb: string, title: string, mime: string}> One entry per attachment that still exists.
+	 */
+	public static function media_preview( array $ids ): array {
+		$out = array();
+		foreach ( $ids as $id ) {
+			$id = is_numeric( $id ) ? absint( $id ) : 0;
+			if ( $id <= 0 || 'attachment' !== get_post_type( $id ) ) {
+				continue;
+			}
+			// For a video WordPress has no small image of its own; the icon stands in.
+			$thumb = wp_get_attachment_image_url( $id, 'thumbnail', true );
+			$mime  = get_post_mime_type( $id );
+			$out[] = array(
+				'id'    => $id,
+				'thumb' => false === $thumb ? '' : $thumb,
+				'title' => get_the_title( $id ),
+				'mime'  => false === $mime ? '' : $mime,
+			);
+		}
+		return $out;
 	}
 
 	/**

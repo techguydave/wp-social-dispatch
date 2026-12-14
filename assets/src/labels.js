@@ -115,3 +115,92 @@ export function toUtc( local ) {
 	const date = getDate( local );
 	return Number.isNaN( date.getTime() ) ? null : date.toISOString();
 }
+
+/**
+ * Returns the sentence shown after a target action succeeded.
+ *
+ * @param {string} action The action name, as the API lists it.
+ * @return {string} The translated sentence.
+ */
+export function doneLabel( action ) {
+	const labels = {
+		submit: __( 'Submitted for approval.', 'social-dispatch' ),
+		send: __( 'Scheduled to send.', 'social-dispatch' ),
+		approve: __( 'Approved and scheduled to send.', 'social-dispatch' ),
+		reject: __( 'Rejected. The author has been told.', 'social-dispatch' ),
+		withdraw: __( 'Withdrawn to draft.', 'social-dispatch' ),
+		unschedule: __( 'Taken off the schedule.', 'social-dispatch' ),
+		reschedule: __( 'Rescheduled.', 'social-dispatch' ),
+		retry: __( 'Queued to send again.', 'social-dispatch' ),
+		delete: __(
+			'The live post is being deleted from the platform.',
+			'social-dispatch'
+		),
+		delete_and_repost: __(
+			'The live post is being deleted and will be posted again.',
+			'social-dispatch'
+		),
+	};
+	return labels[ action ] || __( 'Done.', 'social-dispatch' );
+}
+
+/**
+ * Measures a text the way a platform counts it (SocialDispatch\Adapters\TextMeter).
+ *
+ * The count drives the counters only; the server measures again before
+ * anything is submitted or sent.
+ *
+ * @param {string} text The text.
+ * @param {string} unit "characters", "graphemes" or "threads".
+ * @return {number} The length in that unit.
+ */
+export function textLength( text, unit ) {
+	if ( unit === 'graphemes' ) {
+		return typeof Intl !== 'undefined' && Intl.Segmenter
+			? Array.from( new Intl.Segmenter().segment( text ) ).length
+			: Array.from( text ).length;
+	}
+	if ( unit === 'threads' ) {
+		// Threads counts an emoji as the bytes it takes, and everything else as one.
+		const emoji =
+			text.match(
+				/[\u200D\u20E3\uFE0F\u2190-\u21FF\u2300-\u23FF\u2460-\u24FF\u25A0-\u27BF\u2900-\u297F\u2B00-\u2BFF\u3030\u303D\u3297\u3299\u{1F000}-\u{1FAFF}\u{E0020}-\u{E007F}]/gu
+			) || [];
+		const bytes = emoji.reduce(
+			( sum, character ) =>
+				sum + new TextEncoder().encode( character ).length,
+			0
+		);
+		return Array.from( text ).length - emoji.length + bytes;
+	}
+	// UTF-16 units: a character outside the Basic Multilingual Plane counts as two.
+	return text.length;
+}
+
+/**
+ * Names the site's time zone, for labels beside times.
+ *
+ * @return {string} Such as "Europe/Berlin" or "UTC+2".
+ */
+export function siteTimeZone() {
+	const zone = getSettings().timezone || {};
+	if ( zone.string ) {
+		return zone.string.replace( /_/g, ' ' );
+	}
+	return zone.offsetFormatted && String( zone.offset ) !== '0'
+		? `UTC${ Number( zone.offset ) > 0 ? '+' : '' }${
+				zone.offsetFormatted
+			}`
+		: 'UTC';
+}
+
+/**
+ * Formats a date-time typed in the site's time zone, for display.
+ *
+ * @param {string} local A "YYYY-MM-DDTHH:MM" or "YYYY-MM-DDTHH:MM:SS" value.
+ * @return {string} The formatted time; an empty string for an empty or invalid value.
+ */
+export function formatLocal( local ) {
+	const utc = toUtc( local );
+	return utc ? formatTime( utc ) : '';
+}

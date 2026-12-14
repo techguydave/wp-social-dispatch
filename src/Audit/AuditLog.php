@@ -114,6 +114,95 @@ final class AuditLog implements AuditSink {
 	}
 
 	/**
+	 * The columns the log may be sorted by, as the screen names them, and the column each stands for.
+	 *
+	 * @since 0.2.0
+	 * @var array<string, string>
+	 */
+	public const SORTS = array(
+		'time'    => 'id',
+		'user'    => 'user_login',
+		'event'   => 'event',
+		'result'  => 'result',
+		'account' => 'account_label',
+	);
+
+	/**
+	 * Reads one page of the log for the audit screen.
+	 *
+	 * Read-only: nothing here changes or removes an entry (threat 19). The
+	 * address hash is left out; it is for linking entries during an
+	 * investigation in the database, not for display.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array{event?: string, result?: string, account?: int, user?: int, platform?: string} $filter   Narrow to an event name prefix, a result, an account, a user or the accounts of a platform; a missing or empty one does not narrow.
+	 * @param string                                                                               $orderby  One of the keys of SORTS; anything else sorts by time.
+	 * @param string                                                                               $order    "asc" or "desc".
+	 * @param int                                                                                  $page     The page, from 1.
+	 * @param int                                                                                  $per_page Entries a page.
+	 * @return array{total: int, entries: list<array<string, mixed>>} The number of matching entries and one page of them, without the hashed address.
+	 */
+	public function search( array $filter, string $orderby, string $order, int $page, int $per_page ): array {
+		$wpdb      = Schema::db();
+		$event     = $filter['event'] ?? '';
+		$like      = '' === $event ? '' : $wpdb->esc_like( $event ) . '%';
+		$result    = in_array( $filter['result'] ?? '', self::RESULTS, true ) ? ( $filter['result'] ?? '' ) : '';
+		$account   = max( 0, $filter['account'] ?? 0 );
+		$user      = max( 0, $filter['user'] ?? 0 );
+		$platform  = $filter['platform'] ?? '';
+		$column    = self::SORTS[ $orderby ] ?? self::SORTS['time'];
+		$ascending = 'asc' === $order ? 1 : 0;
+		$per_page  = max( 1, $per_page );
+		$total     = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE ( %s = '' OR event LIKE %s ) AND ( %s = '' OR result = %s ) AND ( %d = 0 OR account_id = %d ) AND ( %d = 0 OR user_id = %d ) AND ( %s = '' OR account_id IN ( SELECT id FROM %i WHERE platform = %s ) )", Schema::audit_log(), $like, $like, $result, $result, $account, $account, $user, $user, $platform, Schema::accounts(), $platform ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the screen must show the latest entries.
+		// A direction cannot be a placeholder, so the query sorts both ways and a switch leaves one of them without effect. The column is one of SORTS, quoted as an identifier.
+		$rows    = $wpdb->get_results( $wpdb->prepare( "SELECT l.id, l.created_at, l.user_id, l.user_login, l.event, l.account_id, l.target_id, l.item_id, l.result, l.context, ( SELECT a.label FROM %i a WHERE a.id = l.account_id ) AS account_label, ( SELECT a.platform FROM %i a WHERE a.id = l.account_id ) AS platform FROM %i l WHERE ( %s = '' OR l.event LIKE %s ) AND ( %s = '' OR l.result = %s ) AND ( %d = 0 OR l.account_id = %d ) AND ( %d = 0 OR l.user_id = %d ) AND ( %s = '' OR l.account_id IN ( SELECT id FROM %i WHERE platform = %s ) ) ORDER BY ( CASE WHEN %d = 1 THEN %i END ) ASC, ( CASE WHEN %d = 0 THEN %i END ) DESC, l.id DESC LIMIT %d OFFSET %d", Schema::accounts(), Schema::accounts(), Schema::audit_log(), $like, $like, $result, $result, $account, $account, $user, $user, $platform, Schema::accounts(), $platform, $ascending, $column, $ascending, $column, $per_page, ( max( 1, $page ) - 1 ) * $per_page ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the screen must show the latest entries.
+		$entries = array();
+		foreach ( Schema::rows( $rows ) as $row ) {
+			$context   = is_string( $row['context'] ?? null ) ? json_decode( $row['context'], true ) : null;
+			$entries[] = array(
+				'id'            => Schema::int( $row['id'] ?? 0 ),
+				'created_at'    => Schema::to_timestamp( $row['created_at'] ?? null ),
+				'user_id'       => Schema::int( $row['user_id'] ?? 0 ),
+				'user_login'    => is_string( $row['user_login'] ?? null ) ? $row['user_login'] : '',
+				'event'         => is_string( $row['event'] ?? null ) ? $row['event'] : '',
+				'account_id'    => is_numeric( $row['account_id'] ?? null ) ? Schema::int( $row['account_id'] ) : null,
+				'account_label' => is_string( $row['account_label'] ?? null ) ? $row['account_label'] : '',
+				'platform'      => is_string( $row['platform'] ?? null ) ? $row['platform'] : '',
+				'target_id'     => is_numeric( $row['target_id'] ?? null ) ? Schema::int( $row['target_id'] ) : null,
+				'item_id'       => is_numeric( $row['item_id'] ?? null ) ? Schema::int( $row['item_id'] ) : null,
+				'result'        => is_string( $row['result'] ?? null ) ? $row['result'] : '',
+				'context'       => is_array( $context ) ? $context : array(),
+			);
+		}
+		return array(
+			'total'   => Schema::int( $total ),
+			'entries' => $entries,
+		);
+	}
+
+	/**
+	 * Lists the users who appear in the log, for the screen's user filter.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $limit The most users to return.
+	 * @return list<array{id: int, login: string}> Users by login name; the name is the one recorded with their latest entry.
+	 */
+	public function users( int $limit ): array {
+		$wpdb  = Schema::db();
+		$rows  = $wpdb->get_results( $wpdb->prepare( "SELECT user_id, MAX( user_login ) AS user_login FROM %i WHERE user_id > 0 AND user_login <> '' GROUP BY user_id ORDER BY user_login LIMIT %d", Schema::audit_log(), max( 1, $limit ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the filter must list who is in the log now.
+		$users = array();
+		foreach ( Schema::rows( $rows ) as $row ) {
+			$users[] = array(
+				'id'    => Schema::int( $row['user_id'] ?? 0 ),
+				'login' => is_string( $row['user_login'] ?? null ) ? $row['user_login'] : '',
+			);
+		}
+		return $users;
+	}
+
+	/**
 	 * A keyed hash of the client address: lets entries from one address be
 	 * linked without storing the address itself.
 	 *

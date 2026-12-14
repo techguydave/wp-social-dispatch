@@ -54,6 +54,18 @@ final class MetaCapabilities {
 	public const COMPOSE = 'socdis_compose';
 
 	/**
+	 * Meta capability: may read the audit log.
+	 *
+	 * Held only by users with the Administrator role (super admins on a
+	 * network). Being given `socdis_manage_settings` is not enough: the log
+	 * names every user and what they did or were refused (threat 19).
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const VIEW_AUDIT = 'socdis_view_audit';
+
+	/**
 	 * Builds the mapper.
 	 *
 	 * @since 0.2.0
@@ -117,6 +129,11 @@ final class MetaCapabilities {
 		}
 		if ( self::USE_PLUGIN === $cap ) {
 			return user_can( $user_id, Plugin::CAP_MANAGE_SETTINGS ) || array() !== $this->resolver->granted_account_ids( $user_id );
+		}
+
+		if ( self::VIEW_AUDIT === $cap ) {
+			$user = get_userdata( $user_id );
+			return ( false !== $user && in_array( 'administrator', $user->roles, true ) ) || ( is_multisite() && is_super_admin( $user_id ) );
 		}
 
 		if ( self::COMPOSE === $cap ) {

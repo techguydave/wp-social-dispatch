@@ -56,6 +56,18 @@ final class TargetsController extends Controller {
 	public const PAGE_MAX = 100;
 
 	/**
+	 * The most rows one queue request reads before it stops counting.
+	 *
+	 * Every row is checked against section 4.4 one by one, so the newest rows
+	 * are counted exactly and anything older is left out, and the response
+	 * says so (`capped`).
+	 *
+	 * @since 0.2.0
+	 * @var int
+	 */
+	public const SCAN_MAX = 2000;
+
+	/**
 	 * Builds the controller.
 	 *
 	 * @since 0.2.0
@@ -130,7 +142,20 @@ final class TargetsController extends Controller {
 					),
 					'account'  => array( 'type' => 'integer' ),
 					'item'     => array( 'type' => 'integer' ),
-					'before'   => array( 'type' => 'integer' ),
+					'search'   => array( 'type' => 'string' ),
+					'from'     => array(
+						'type'   => 'string',
+						'format' => 'date-time',
+					),
+					'to'       => array(
+						'type'   => 'string',
+						'format' => 'date-time',
+					),
+					'page'     => array(
+						'type'    => 'integer',
+						'minimum' => 1,
+						'default' => 1,
+					),
 					'per_page' => array(
 						'type'    => 'integer',
 						'minimum' => 1,
@@ -364,51 +389,61 @@ final class TargetsController extends Controller {
 	}
 
 	/**
-	 * The Social Queue: targets the user may view, newest first.
+	 * The Social Queue: targets the user may view, newest first, one page at a time.
 	 *
-	 * Section 4.4: only targets whose content the user may view are listed, so
-	 * the queue never reveals that someone else's item exists.
+	 * Section 4.4: only targets whose content the user may view are listed or
+	 * counted, so neither the rows nor the numbers reveal that someone else's
+	 * item exists. `counts` holds the number in each state for the same
+	 * account, item, search and time range, whatever state was asked for.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @param WP_REST_Request $request The request.
-	 * @return WP_REST_Response `targets`, and `next_before` when there may be more.
+	 * @return WP_REST_Response `targets`, `total`, `pages`, `counts` by state, and `capped` when older rows were left out.
 	 *
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 */
 	public function queue( WP_REST_Request $request ): WP_REST_Response {
 		$user_id  = get_current_user_id();
 		$per_page = min( self::PAGE_MAX, max( 1, self::int_param( $request, 'per_page' ) ) );
+		$page     = max( 1, self::int_param( $request, 'page' ) );
 		$state    = State::tryFrom( self::string_param( $request, 'state' ) );
-		$item_id  = self::int_param( $request, 'item' );
-		$before   = self::int_param( $request, 'before' );
 		$accounts = $this->account_ids( $user_id, self::int_param( $request, 'account' ) );
+		$search   = sanitize_text_field( self::string_param( $request, 'search' ) );
 
-		$rows = array();
-		$more = true;
-		// Rows the user may not view are dropped after the query, so keep reading until the page is full or the table ends.
-		$round = 0;
-		while ( $more && $round < 5 ) {
-			++$round;
-			$batch = $this->targets->page( $accounts, $state, $item_id, $before, self::PAGE_MAX );
-			$more  = self::PAGE_MAX === count( $batch );
+		$counts  = array();
+		$matches = array();
+		$before  = 0;
+		$scanned = 0;
+		$more    = true;
+		while ( $more && $scanned < self::SCAN_MAX ) {
+			$batch    = $this->targets->search( $accounts, self::int_param( $request, 'item' ), $search, self::time_param( $request, 'from' ), self::time_param( $request, 'to' ), $before, self::PAGE_MAX );
+			$more     = self::PAGE_MAX === count( $batch );
+			$scanned += count( $batch );
 			foreach ( $batch as $target ) {
 				$before = $target->id;
-				if ( $this->presenter->can_view( $target, $user_id ) ) {
-					$rows[] = $this->presenter->present( $target, $user_id );
+				if ( ! $this->presenter->can_view( $target, $user_id ) ) {
+					continue;
 				}
-				if ( count( $rows ) === $per_page ) {
-					// The page is full: stop here and let the next request continue from this row.
-					$more = $target !== $batch[ count( $batch ) - 1 ] || $more;
-					break 2;
+				$counts[ $target->state->value ] = ( $counts[ $target->state->value ] ?? 0 ) + 1;
+				if ( null === $state || $state === $target->state ) {
+					$matches[] = $target;
 				}
 			}
 		}
 
+		$rows = array();
+		foreach ( array_slice( $matches, ( $page - 1 ) * $per_page, $per_page ) as $target ) {
+			$rows[] = $this->presenter->present( $target, $user_id );
+		}
+
 		return new WP_REST_Response(
 			array(
-				'targets'     => $rows,
-				'next_before' => $more ? $before : null,
+				'targets' => $rows,
+				'total'   => count( $matches ),
+				'pages'   => (int) ceil( count( $matches ) / $per_page ),
+				'counts'  => (object) $counts,
+				'capped'  => $more,
 			)
 		);
 	}
