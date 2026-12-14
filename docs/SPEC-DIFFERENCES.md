@@ -41,7 +41,7 @@ The platform-by-platform detail is in [PLATFORM-CAPABILITIES.md, "Differences fr
 
 ## Left open
 
-24. **Privacy tools.** The plugin does not register a personal-data exporter or eraser with WordPress. The audit log holds user IDs, login names and a hashed address, pruned after the retention period (30 days to 10 years, default 365).
+24. **Privacy tools.** The plugin does not register a personal-data exporter or eraser with WordPress. The audit log holds user IDs, login names and a hashed address, pruned after the retention period (30 days to 10 years, default 90).
 25. **Leftover Action Scheduler rows after uninstall** when no other plugin has Action Scheduler loaded at that moment. Nothing runs them.
 26. **A logged-in user with no rights who sends malformed arguments gets WordPress's `400`** instead of the uniform `403`. It reveals only argument names, which are documented.
 27. **Multisite is supported but lightly tested.** Tables, options and settings are per site and one key serves the network; the test suites run on a single site.

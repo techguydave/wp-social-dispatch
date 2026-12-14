@@ -8,12 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- General settings on the Settings screen, with their own Save button: which content types can be shared, whether people who manage the settings hold every right on every account, email notifications, how long the audit log is kept, and whether deleting the plugin removes its data. Until now these could only be changed in the database.
+- General settings at the top of the Settings screen, with their own Save button: which content types can be shared, whether admins (everyone who can manage the settings) have full rights on all accounts, email notifications, how long the audit log is kept, and whether deleting the plugin removes its data. Until now these could only be changed in the database.
 - "Re-encrypt with the current key" on the Settings screen, for after the encryption key was changed in `wp-config.php`. It reports how many stored secrets were moved, never overwrites one it cannot read, and says when `SOCDIS_ENCRYPTION_KEY_PREVIOUS` can be removed.
 - REST routes `GET` and `POST /settings` and `POST /tools/rotate-key`, for users who can manage the plugin's settings.
 
 ### Changed
 
+- Audit log entries are now kept for 90 days by default instead of 365. A site that never saved its own number follows the new default, so entries older than 90 days are removed at the next daily clean-up; set "Days to keep audit log entries" under Settings to keep them longer.
+- On the Settings screen the connect form opens from a "Connect an account" button instead of always being shown.
 - The README is complete: installing, first steps, permissions, settings, the encryption key, removing the plugin and troubleshooting, besides the setup steps for each platform. `docs/SPEC-DIFFERENCES.md` lists what could not be done or differs from the original brief.
 
 ### Fixed

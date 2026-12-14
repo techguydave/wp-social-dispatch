@@ -175,9 +175,9 @@ Under **Social Dispatch → Settings → General settings**, with its own **Save
 | Setting | Default | What it does |
 |---|---|---|
 | Content that can be shared | Posts | The content types whose editor gets the Social Dispatch panel. Social posts can always be shared. |
-| People who manage these settings hold every right on every account | On | When off, they need rights like everyone else (and can give them to themselves). |
+| Admins have full rights on all accounts | On | "Admins" are everyone who can manage these settings: the Administrator role, and super admins on a multisite network. When off, they need rights like everyone else (and can give them to themselves). |
 | Also send notifications by email | On | Notices inside WordPress are always left. |
-| Days to keep audit log entries | 365 | Between 30 and 3650. Older entries are removed once a day. |
+| Days to keep audit log entries | 90 | Between 30 and 3650. Older entries are removed once a day. |
 | Remove all Social Dispatch data when the plugin is deleted | Off | See [Removing the plugin](#removing-the-plugin). |
 
 ## The encryption key

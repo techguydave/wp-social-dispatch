@@ -54,6 +54,12 @@ test.describe( 'Social Dispatch screens', () => {
 			'page=social-dispatch-accounts'
 		);
 
+		// The connect form is behind a button, so the screen opens on the settings and the accounts.
+		await expect( page.locator( '.socdis-connect' ) ).toHaveCount( 0 );
+		await page
+			.getByRole( 'button', { name: 'Connect an account' } )
+			.click();
+
 		// The mock platform is one of the platforms in the connect form, where the server turned it on.
 		await page.getByLabel( 'Platform' ).selectOption( 'mock' );
 		await page
@@ -136,6 +142,9 @@ test.describe( 'Social Dispatch screens', () => {
 			'page=social-dispatch-accounts'
 		);
 
+		await page
+			.getByRole( 'button', { name: 'Connect an account' } )
+			.click();
 		const platform = page.getByLabel( 'Platform' );
 		await expect( platform.getByRole( 'option' ) ).toContainText( [
 			'Discord',

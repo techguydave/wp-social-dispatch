@@ -205,11 +205,11 @@ export function GeneralSettings() {
 				<ToggleControl
 					__nextHasNoMarginBottom
 					label={ __(
-						'People who manage these settings hold every right on every account',
+						'Admins have full rights on all accounts',
 						'social-dispatch'
 					) }
 					help={ __(
-						'When off, they need rights from the permissions above like everyone else. They can still give those rights to themselves.',
+						'“Admins” here means everyone who can manage these settings: the Administrator role, and super admins on a multisite network. When off, they need rights from the permissions below like everyone else, and can still give those rights to themselves.',
 						'social-dispatch'
 					) }
 					checked={ !! draft.admins_get_all }

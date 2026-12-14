@@ -43,14 +43,14 @@ final class Settings {
 	}
 
 	/**
-	 * Days to keep audit entries (default 365, at least 30).
+	 * Days to keep audit entries (default 90, at least 30).
 	 *
 	 * @since 0.2.0
 	 *
 	 * @return int Days.
 	 */
 	public static function audit_retention_days(): int {
-		return min( self::RETENTION_MAX, max( self::RETENTION_MIN, Schema::int( self::all()['audit_retention_days'] ?? 365 ) ) );
+		return min( self::RETENTION_MAX, max( self::RETENTION_MIN, Schema::int( self::all()['audit_retention_days'] ?? 90 ) ) );
 	}
 
 	/**
