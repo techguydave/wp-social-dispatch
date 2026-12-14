@@ -125,6 +125,7 @@ final class ConnectController extends Controller {
 				'name'         => $adapter->name(),
 				'auth'         => $strategy->type(),
 				'fields'       => $strategy->fields(),
+				'setup'        => $strategy->setup(),
 				'app'          => '' === $app ? null : array(
 					'key'        => $app,
 					'app_id'     => $this->apps->id( $app ),

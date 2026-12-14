@@ -145,6 +145,35 @@ final class InstagramAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
+	 * How to set this platform up, as the README has it, for the connect form.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array{intro: string, steps: list<string>, notes: list<string>, link: array{url: string, label: string}|null} The steps, in words for the site's administrator.
+	 */
+	public function setup(): array {
+		return array(
+			'intro' => __( 'Instagram needs a professional (Business or Creator) account that is linked to a Facebook Page you manage; personal accounts cannot be posted to through the API. It uses a Meta app of your own, shared with Facebook Pages, which needs no App Review as long as only people with a role on the app use it. The site must be on HTTPS, and media must be reachable from the internet without a login.', 'social-dispatch' ),
+			'steps' => array(
+				__( 'Open Meta for Developers with the link above, register as a developer if asked, and choose Create app. When asked what the app is for, pick the use case for managing Pages and, if you want Instagram, the one for managing content on Instagram (the Instagram API with Facebook Login). Meta renames these screens from time to time; you are looking for the option that mentions Pages.', 'social-dispatch' ),
+				__( 'In the app\'s dashboard, under the Facebook Login settings, add the redirect address shown below to Valid OAuth Redirect URIs. It must match character for character.', 'social-dispatch' ),
+				__( 'Under App settings, Basic, copy the App ID and App secret, enter them below and save. Facebook Pages and Instagram use the same pair, so you do this once.', 'social-dispatch' ),
+				__( 'Switch the app from Development to Live mode before real use. Posts made by an app in Development mode are visible only to people with a role on the app, and become public when you switch, so delete test posts first.', 'social-dispatch' ),
+				__( 'Choose Continue to Instagram. In Facebook\'s dialog, select both the Instagram account and the Page it is linked to.', 'social-dispatch' ),
+				__( 'Each Instagram account found becomes its own account here.', 'social-dispatch' ),
+			),
+			'notes' => array(
+				__( 'Permissions asked for: instagram_basic, instagram_content_publish, instagram_manage_contents, pages_show_list, pages_read_engagement and business_management. Instagram\'s login expires after about 60 days and cannot be renewed in the background, so reconnect the account before then; the expiry date is stored with the account.', 'social-dispatch' ),
+				__( 'Limits: every post needs at least one image or video (no text-only posts); captions up to 2,200 characters; JPEG images only, at most 8 MB; a single video is published as a Reel; 2 to 20 items make a carousel. Links in captions are not clickable on Instagram. Publishing takes up to a few minutes because Instagram fetches and processes the media first. Posts cannot be edited.', 'social-dispatch' ),
+			),
+			'link'  => array(
+				'url'   => 'https://developers.facebook.com/apps/creation/',
+				'label' => __( 'Create the app at Meta for Developers', 'social-dispatch' ),
+			),
+		);
+	}
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * @since 0.2.0

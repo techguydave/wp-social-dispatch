@@ -149,6 +149,22 @@ final class MockAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
+	 * How to set this platform up.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array{intro: string, steps: list<string>, notes: list<string>, link: array{url: string, label: string}|null} Nothing: the mock platform has its own form.
+	 */
+	public function setup(): array {
+		return array(
+			'intro' => '',
+			'steps' => array(),
+			'notes' => array(),
+			'link'  => null,
+		);
+	}
+
+	/**
 	 * The app credentials needed: none.
 	 *
 	 * @since 0.2.0

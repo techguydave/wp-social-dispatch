@@ -91,6 +91,19 @@ test.describe( 'Social Dispatch screens', () => {
 			'admin-post.php?action=socdis_oauth_callback&platform=threads'
 		);
 
+		// The setup steps are on the form, with a direct link to where the app is created.
+		await expect(
+			page.getByText( 'add the Access the Threads API use case' )
+		).toBeVisible();
+		await expect(
+			page.getByRole( 'link', {
+				name: 'Create the app at Meta for Developers',
+			} )
+		).toHaveAttribute(
+			'href',
+			'https://developers.facebook.com/apps/creation/'
+		);
+
 		// A refusal comes back as a message, not as a broken screen.
 		await platform.selectOption( { label: 'Discord' } );
 		await page

@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Facebook Pages: text, a link with Facebook's preview, up to 10 photos with alt text, or one video. Every Page you select when connecting becomes its own account.
 - Instagram: an image, a Reel, or a carousel of 2 to 20 items, with caption and alt text. JPEG images only.
 - Threads: text with a link card, an image, a video, or a carousel of 2 to 20 items, with alt text. The login is renewed automatically while the account is in use.
+- The connect form shows each platform's setup steps, the same as in the README, with a direct link to the page where its developer app (Facebook Pages, Instagram, Threads) or app password (Bluesky) is created.
 - Content is checked against each platform's limits (length, number and type of media, file size) before it can be submitted or sent.
 - Reconnect an account without losing its grants or queued posts.
 - For developers: the `socdis_register_adapters` filter adds or removes platforms, and the mock platform now behaves like a real one (`[fail]`, `[retry]`, `[auth]` and `[async]` in the text choose the outcome).

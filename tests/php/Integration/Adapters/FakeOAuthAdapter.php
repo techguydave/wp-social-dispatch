@@ -104,6 +104,22 @@ final class FakeOAuthAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
+	 * How to set this platform up.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array{intro: string, steps: list<string>, notes: list<string>, link: array{url: string, label: string}|null} Nothing: a test double.
+	 */
+	public function setup(): array {
+		return array(
+			'intro' => '',
+			'steps' => array(),
+			'notes' => array(),
+			'link'  => null,
+		);
+	}
+
+	/**
 	 * The app credentials it needs.
 	 *
 	 * @since 0.2.0
