@@ -224,7 +224,12 @@ final class SocialPostsScreen {
 			echo '<span aria-hidden="true">&#8212;</span><span class="screen-reader-text">' . esc_html__( 'Not shared to any account yet', 'social-dispatch' ) . '</span>';
 			return;
 		}
-		echo implode( '<br />', array_map( 'esc_html', $lines ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- every line is escaped by esc_html() just here; only the line breaks are markup.
+		foreach ( $lines as $index => $line ) {
+			if ( $index > 0 ) {
+				echo '<br />';
+			}
+			echo esc_html( $line );
+		}
 	}
 
 	/**
