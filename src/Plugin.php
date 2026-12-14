@@ -5,8 +5,9 @@
  * Sits at the top of the architecture (docs/ARCHITECTURE.md, section 1): the
  * main plugin file calls Plugin::instance()->boot(), and this class registers
  * every WordPress hook the plugin needs, and builds the core services (storage,
- * permissions, workflow, audit) on first use. Later phases add the REST
- * controllers, job handlers, adapters and screens here.
+ * permissions, workflow, audit) on first use, the REST controllers, and the
+ * admin and block editor screens. Later phases add the job handlers and
+ * adapters here.
  *
  * @package SocialDispatch
  * @since   0.1.0
@@ -30,6 +31,13 @@ use SocialDispatch\Grants\GrantService;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Queue\ActionSchedulerQueue;
+use SocialDispatch\Rest\AccountsController;
+use SocialDispatch\Rest\Controller;
+use SocialDispatch\Rest\GrantsController;
+use SocialDispatch\Rest\ItemsController;
+use SocialDispatch\Rest\TargetPresenter;
+use SocialDispatch\Rest\TargetsController;
+use SocialDispatch\Support\RateLimiter;
 use SocialDispatch\Support\SystemClock;
 use SocialDispatch\Targets\EffectiveContent;
 use SocialDispatch\Targets\TargetRepository;
@@ -70,6 +78,14 @@ final class Plugin {
 	 * @var string
 	 */
 	public const SCRIPT_HANDLE = 'social-dispatch-admin';
+
+	/**
+	 * Script handle for the block editor sidebar bundle.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const EDITOR_HANDLE = 'social-dispatch-editor';
 
 	/**
 	 * The single instance.
@@ -125,6 +141,8 @@ final class Plugin {
 		add_action( 'init', array( $this, 'load_textdomain' ) );
 		add_action( 'admin_menu', array( $this, 'register_admin_page' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_assets' ) );
+		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_editor_assets' ) );
+		add_action( 'rest_api_init', array( $this, 'register_rest_routes' ) );
 
 		// Schema updates run before anything reads the tables, including cron and jobs.
 		add_action( 'plugins_loaded', array( Migrator::class, 'maybe_migrate' ), 5 );
@@ -245,8 +263,65 @@ final class Plugin {
 		if ( 'toplevel_page_' . self::MENU_SLUG !== $hook_suffix ) {
 			return;
 		}
+		// The composer picks media from the Media Library (threat 16), which the block editor already loads for itself.
+		wp_enqueue_media();
+		$this->enqueue_bundle( self::SCRIPT_HANDLE, 'index' );
+	}
 
-		$asset_file = SOCDIS_PLUGIN_DIR . 'build/index.asset.php';
+	/**
+	 * Enqueues the block editor sidebar for shareable post types.
+	 *
+	 * Users with no grants get no sidebar, like every other plugin screen
+	 * (section 4.4). The sidebar's data comes from REST routes that check
+	 * again, so this only keeps the script away from pages it cannot serve.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function enqueue_editor_assets(): void {
+		$screen = get_current_screen();
+		if ( null === $screen || ! in_array( $screen->post_type, Settings::post_types(), true ) || ! current_user_can( MetaCapabilities::USE_PLUGIN ) ) {
+			return;
+		}
+		$this->enqueue_bundle( self::EDITOR_HANDLE, 'editor' );
+	}
+
+	/**
+	 * Registers the REST routes (docs/ARCHITECTURE.md, section 9).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function register_rest_routes(): void {
+		$limiter   = new RateLimiter( new SystemClock() );
+		$presenter = new TargetPresenter( $this->authorizer(), $this->accounts(), new EffectiveContent() );
+
+		$controllers = array(
+			new AccountsController( $this->accounts(), $this->resolver(), $this->audit() ),
+			new GrantsController( $this->grant_service(), $this->grants(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
+			new ItemsController( $this->workflow(), $this->targets(), $this->accounts(), $this->authorizer(), $presenter ),
+			new TargetsController( $this->workflow(), $this->targets(), $this->accounts(), $this->resolver(), $presenter, $this->audit(), $limiter ),
+		);
+		foreach ( $controllers as $controller ) {
+			$controller->register_routes();
+		}
+	}
+
+	/**
+	 * Enqueues one built bundle with its styles, translations and boot data.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $handle Script and style handle.
+	 * @param string $name   Bundle name in /build, without extension.
+	 * @return void
+	 *
+	 * @phpstan-param non-empty-string $handle
+	 */
+	private function enqueue_bundle( string $handle, string $name ): void {
+		$asset_file = SOCDIS_PLUGIN_DIR . 'build/' . $name . '.asset.php';
 		if ( ! is_readable( $asset_file ) ) {
 			return;
 		}
@@ -269,22 +344,38 @@ final class Plugin {
 		}
 
 		wp_enqueue_script(
-			self::SCRIPT_HANDLE,
-			plugins_url( 'build/index.js', SOCDIS_PLUGIN_FILE ),
+			$handle,
+			plugins_url( 'build/' . $name . '.js', SOCDIS_PLUGIN_FILE ),
 			$deps,
 			$version,
 			array( 'in_footer' => true )
 		);
-		wp_set_script_translations( self::SCRIPT_HANDLE, 'social-dispatch', SOCDIS_PLUGIN_DIR . 'languages' );
+		wp_set_script_translations( $handle, 'social-dispatch', SOCDIS_PLUGIN_DIR . 'languages' );
 
+		// Boot data holds no secrets: who the user is to the plugin, and where its screens live (threat 15).
+		$boot = wp_json_encode(
+			array(
+				'restNamespace'  => Controller::REST_NAMESPACE,
+				'manageSettings' => current_user_can( self::CAP_MANAGE_SETTINGS ),
+				'mockEnabled'    => defined( 'SOCDIS_ENABLE_MOCK_ADAPTER' ) && true === constant( 'SOCDIS_ENABLE_MOCK_ADAPTER' ),
+				'adminUrl'       => admin_url( 'admin.php?page=' . self::MENU_SLUG ),
+				'version'        => SOCDIS_VERSION,
+			),
+			JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+		);
+		if ( false !== $boot ) {
+			wp_add_inline_script( $handle, 'window.socdisBoot = ' . $boot . ';', 'before' );
+		}
+
+		// Both bundles import the same stylesheet, which the build emits once.
 		if ( is_readable( SOCDIS_PLUGIN_DIR . 'build/style-index.css' ) ) {
 			wp_enqueue_style(
-				self::SCRIPT_HANDLE,
+				$handle,
 				plugins_url( 'build/style-index.css', SOCDIS_PLUGIN_FILE ),
 				array( 'wp-components' ),
 				$version
 			);
-			wp_style_add_data( self::SCRIPT_HANDLE, 'rtl', 'replace' );
+			wp_style_add_data( $handle, 'rtl', 'replace' );
 		}
 	}
 

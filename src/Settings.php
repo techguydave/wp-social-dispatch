@@ -64,6 +64,24 @@ final class Settings {
 	}
 
 	/**
+	 * The WordPress post types whose items may be shared, besides social posts (default: posts).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return list<string> Post type names.
+	 */
+	public static function post_types(): array {
+		$stored = self::all()['post_types'] ?? array( 'post' );
+		$types  = array();
+		foreach ( is_array( $stored ) ? $stored : array() as $type ) {
+			if ( is_string( $type ) && '' !== $type ) {
+				$types[] = $type;
+			}
+		}
+		return $types;
+	}
+
+	/**
 	 * The stored option as an array.
 	 *
 	 * @since 0.2.0

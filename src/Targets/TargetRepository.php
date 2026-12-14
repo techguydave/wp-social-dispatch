@@ -108,6 +108,41 @@ final class TargetRepository implements TargetStore {
 	}
 
 	/**
+	 * Lists targets for the Social Queue, newest first.
+	 *
+	 * Paged by ID ("before"), not by offset, because the caller drops rows the
+	 * user may not see and then asks for more.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int[]      $account_ids Accounts to include; an empty list returns nothing.
+	 * @param State|null $state       Only this state, or null for all.
+	 * @param int        $item_id     Only this item, or 0 for all.
+	 * @param int        $before      Only targets with a lower ID, or 0 to start from the newest.
+	 * @param int        $limit       Maximum rows.
+	 * @return list<Target> The targets.
+	 */
+	public function page( array $account_ids, ?State $state, int $item_id, int $before, int $limit ): array {
+		$wpdb = Schema::db();
+		if ( array() === $account_ids ) {
+			return array();
+		}
+		$state_name = null === $state ? '' : $state->value;
+		$rows       = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the queue must show the latest state.
+			$wpdb->prepare(
+				'SELECT * FROM %i WHERE account_id IN (' . implode( ', ', array_fill( 0, count( $account_ids ), '%d' ) ) . ") AND ( %s = '' OR state = %s ) AND ( %d = 0 OR item_id = %d ) AND ( %d = 0 OR id < %d ) ORDER BY id DESC LIMIT %d",
+				array_merge( array( Schema::targets() ), $account_ids, array( $state_name, $state_name, $item_id, $item_id, $before, $before, max( 1, $limit ) ) )
+			),
+			ARRAY_A
+		);
+		$targets    = array();
+		foreach ( Schema::rows( $rows ) as $row ) {
+			$targets[] = self::hydrate( $row );
+		}
+		return $targets;
+	}
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * @since 0.2.0
