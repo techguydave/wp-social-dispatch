@@ -25,6 +25,7 @@ use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Accounts\ConnectService;
 use SocialDispatch\Adapters\Adapter;
 use SocialDispatch\Adapters\AppCredentials;
+use SocialDispatch\Adapters\Bluesky\BlueskyAdapter;
 use SocialDispatch\Adapters\ContentBuilder;
 use SocialDispatch\Adapters\ContentValidator;
 use SocialDispatch\Adapters\Discord\DiscordAdapter;
@@ -587,6 +588,7 @@ final class Plugin {
 	private function core_adapters(): array {
 		$adapters = array(
 			DiscordAdapter::SLUG => static fn (): Adapter => new DiscordAdapter( Client::for_hosts( DiscordAdapter::HOSTS ) ),
+			BlueskyAdapter::SLUG => static fn (): Adapter => new BlueskyAdapter( Client::for_hosts( BlueskyAdapter::HOSTS ), Client::public_fetch() ),
 		);
 		if ( MockPlatform::enabled() ) {
 			$adapters[ MockAdapter::SLUG ] = static fn (): Adapter => new MockAdapter();

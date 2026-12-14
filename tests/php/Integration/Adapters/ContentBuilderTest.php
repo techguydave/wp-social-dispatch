@@ -42,12 +42,12 @@ final class ContentBuilderTest extends IntegrationTestCase {
 	 * @since 0.2.0
 	 *
 	 * @param string $name  File name.
+	 * @phpstan-param non-empty-string $name
 	 * @param string $bytes File content.
 	 * @param string $mime  The MIME type the attachment claims.
 	 * @return int The attachment ID.
 	 */
 	private function attachment( string $name, string $bytes, string $mime ): int {
-		$this->assertNotSame( '', $name );
 		$upload = wp_upload_bits( $name, null, $bytes );
 		$this->assertFalse( $upload['error'] );
 		$id = wp_insert_attachment(

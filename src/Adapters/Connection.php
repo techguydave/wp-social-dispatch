@@ -39,6 +39,12 @@ final class Connection {
 		#[\SensitiveParameter] private array $credentials,
 		private readonly ?\Closure $saver = null,
 	) {
+		// Whatever a platform echoes back, these values must not reach a message, a log or the audit trail (threat 15).
+		foreach ( $this->credentials as $value ) {
+			if ( '' !== $value ) {
+				Scrubber::shared()->register( new Secret( $value ) );
+			}
+		}
 	}
 
 	/**

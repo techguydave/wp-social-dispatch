@@ -121,4 +121,24 @@ final class FakeRequester implements Requester {
 		$decoded = is_string( $body ) ? json_decode( $body, true ) : null;
 		return is_array( $decoded ) ? $decoded : array();
 	}
+
+	/**
+	 * Reads one value from deep inside a recorded request's JSON body.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int        $index   Which request, from 0.
+	 * @param string|int ...$path Keys to follow.
+	 * @return mixed The value; null when the path does not exist.
+	 */
+	public function dig( int $index, string|int ...$path ): mixed {
+		$value = $this->json( $index );
+		foreach ( $path as $key ) {
+			if ( ! is_array( $value ) || ! array_key_exists( $key, $value ) ) {
+				return null;
+			}
+			$value = $value[ $key ];
+		}
+		return $value;
+	}
 }
