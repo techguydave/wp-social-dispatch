@@ -1,9 +1,10 @@
 /**
  * End-to-end checks for the Phase 4 screens: the permissions matrix, the
- * composer, the Social Queue and the block editor sidebar.
+ * Social Posts list and edit screens, the Social Queue and the block editor
+ * sidebar.
  *
  * Rules protected: an administrator can grant an action from the matrix; a
- * composed post is sent where the user holds Send (Example 3); a bulk action
+ * social post is sent where the user holds Send (Example 3); a bulk action
  * reports what it changed (Example 15); and a post can be shared from the
  * block editor.
  *
@@ -17,7 +18,7 @@ const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
 // A label no earlier run used, so the suite can run twice against one site.
 const ACCOUNT = `E2E page ${ Date.now() }`;
-const POST_TEXT = `Hello from the composer ${ Date.now() }`;
+const POST_TEXT = `Hello from Social Posts ${ Date.now() }`;
 
 test.describe( 'Social Dispatch screens', () => {
 	test.describe.configure( { mode: 'serial' } );
@@ -55,15 +56,24 @@ test.describe( 'Social Dispatch screens', () => {
 		).toBeChecked();
 	} );
 
-	test( 'a composed post is scheduled, then unscheduled in bulk from the queue', async ( {
+	test( 'a social post is written on the Social Posts screen, scheduled, then unscheduled in bulk from the queue', async ( {
 		admin,
 		page,
 	} ) => {
-		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch' );
-		await page.getByRole( 'tab', { name: 'Compose' } ).click();
-		await page.getByLabel( 'Post text' ).fill( POST_TEXT );
-		await page.getByRole( 'button', { name: 'Save draft' } ).click();
+		await admin.visitAdminPage(
+			'edit.php',
+			'post_type=socdis_social_post'
+		);
+		await expect(
+			page.getByRole( 'heading', { level: 1, name: 'Social Posts' } )
+		).toBeVisible();
+		await page
+			.locator( '.page-title-action' )
+			.filter( { hasText: 'Add Social Post' } )
+			.click();
 
+		// Adding an account stores the text typed so far, and the post begun on the "Add" screen becomes one that can be reopened.
+		await page.getByLabel( 'Post text' ).fill( POST_TEXT );
 		await page
 			.getByLabel( 'Add an account' )
 			.selectOption( { label: ACCOUNT } );
@@ -71,6 +81,8 @@ test.describe( 'Social Dispatch screens', () => {
 		await expect( page.locator( '.socdis-target' ) ).toContainText(
 			'Draft'
 		);
+		await expect( page ).toHaveURL( /post\.php\?post=\d+&action=edit/ );
+		await expect( page.getByLabel( 'Post text' ) ).toHaveValue( POST_TEXT );
 
 		await page
 			.getByRole( 'button', { name: 'Publish all drafts' } )
@@ -82,6 +94,19 @@ test.describe( 'Social Dispatch screens', () => {
 			'Scheduled'
 		);
 
+		// WordPress's own list shows the post by its text, with the state on each account.
+		await admin.visitAdminPage(
+			'edit.php',
+			'post_type=socdis_social_post'
+		);
+		const listed = page
+			.locator( '#the-list tr' )
+			.filter( { hasText: POST_TEXT } );
+		await expect( listed ).toContainText( `${ ACCOUNT }: Scheduled` );
+		await listed.getByRole( 'link', { name: POST_TEXT } ).first().click();
+		await expect( page.getByLabel( 'Post text' ) ).toHaveValue( POST_TEXT );
+
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch' );
 		await page.getByRole( 'tab', { name: 'Social Queue' } ).click();
 		const row = page.getByRole( 'row' ).filter( { hasText: POST_TEXT } );
 		await expect( row ).toContainText( 'Scheduled' );

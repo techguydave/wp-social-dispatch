@@ -85,6 +85,27 @@ final class TargetAuthorizer implements Authorizer {
 	}
 
 	/**
+	 * Whether the user holds an action on at least one active account.
+	 *
+	 * Goes through every account, not only those with a stored grant, so that
+	 * the "administrators get all grants" setting counts.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int    $user_id The user.
+	 * @param Action $action  The action.
+	 * @return bool Whether held anywhere.
+	 */
+	public function holds_anywhere( int $user_id, Action $action ): bool {
+		foreach ( $this->accounts->all() as $account ) {
+			if ( $this->holds( $user_id, $account->id, $action ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * @since 0.2.0

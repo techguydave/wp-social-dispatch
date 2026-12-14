@@ -477,6 +477,48 @@ final class RestApiTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Rule: a post begun on the "Add Social Post" screen exists once its text or an account is saved, and saving needs the right to compose.
+	 *
+	 * WordPress starts the screen with an auto-draft, which it hides from
+	 * lists and deletes after a week. Section 4.2, addition 1: Create is tied
+	 * to the item, so a user without Create cannot turn one into a post.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_post_begun_on_the_add_screen_is_kept_on_first_save(): void {
+		$account  = $this->account();
+		$author   = $this->user( 'author' );
+		$approver = $this->user( 'editor' );
+		$this->grant( $account, 'role', 'author', 'create' );
+		$this->grant( $account, 'role', 'editor', 'approve' );
+
+		$begin = static fn( int $user ): int => self::factory()->post->create(
+			array(
+				'post_type'    => SocialPost::TYPE,
+				'post_status'  => 'auto-draft',
+				'post_author'  => $user,
+				'post_content' => '',
+			)
+		);
+
+		$by_text = $begin( $author );
+		$saved   = self::body( $this->rest( $author, 'POST', '/items/' . $by_text, array( 'text' => 'First words' ) ) );
+		$this->assertSame( 'First words', $saved['text'] ?? null );
+		$this->assertSame( 'draft', get_post_status( $by_text ) );
+
+		$by_account = $begin( $author );
+		$this->assertSame( 201, $this->rest( $author, 'POST', '/items/' . $by_account . '/targets', array( 'account_id' => $account ) )->get_status() );
+		$this->assertSame( 'draft', get_post_status( $by_account ) );
+
+		$refused = $begin( $approver );
+		$this->assertSame( 403, $this->rest( $approver, 'POST', '/items/' . $refused, array( 'text' => 'No Create right' ) )->get_status() );
+		$this->assertSame( 'auto-draft', get_post_status( $refused ) );
+		$this->assertSame( '', get_post_field( 'post_content', $refused ) );
+	}
+
+	/**
 	 * A social post's text can be changed by its editors only, and shared posts expose no text through the item.
 	 *
 	 * @since 0.2.0

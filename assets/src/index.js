@@ -2,22 +2,24 @@
  * Admin app entry point.
  *
  * Mounts the Social Dispatch screens into the shell rendered by
- * SocialDispatch\Plugin::render_admin_page(): the Social Queue, the composer
- * and, for settings managers, the permissions matrix.
+ * SocialDispatch\Plugin::render_admin_page(): the Social Queue and, for
+ * settings managers, the permissions matrix. On WordPress's own edit screen
+ * for a social post it mounts the item panel instead.
  */
 
 /**
  * WordPress dependencies
  */
-import { TabPanel } from '@wordpress/components';
+import { Button, TabPanel } from '@wordpress/components';
 import { createRoot, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
+import { addQueryArgs } from '@wordpress/url';
 
 /**
  * Internal dependencies
  */
 import { boot } from './api';
-import { Composer } from './components/Composer';
+import { ItemPanel } from './components/ItemPanel';
 import { Permissions } from './components/Permissions';
 import { Queue } from './components/Queue';
 import './style.scss';
@@ -34,7 +36,6 @@ import './style.scss';
 export function tabs( manageSettings ) {
 	const list = [
 		{ name: 'queue', title: __( 'Social Queue', 'social-dispatch' ) },
-		{ name: 'compose', title: __( 'Compose', 'social-dispatch' ) },
 	];
 	if ( manageSettings ) {
 		list.push( {
@@ -48,23 +49,16 @@ export function tabs( manageSettings ) {
 /**
  * The admin app: a tab per screen.
  *
+ * A row opened from the queue shows its item in place of the queue. That works
+ * for every item the user sees there, including posts they may review but not
+ * edit, which WordPress's own edit screen would refuse.
+ *
  * @return {Element} The rendered app.
  */
 export function App() {
 	const { manageSettings, version } = boot();
 	const [ tab, setTab ] = useState( 'queue' );
 	const [ itemId, setItemId ] = useState( null );
-
-	/**
-	 * Opens an item from the queue in the composer.
-	 *
-	 * @param {number} id The item ID.
-	 * @return {void}
-	 */
-	const open = ( id ) => {
-		setItemId( id );
-		setTab( 'compose' );
-	};
 
 	return (
 		<div className="socdis-app">
@@ -75,14 +69,24 @@ export function App() {
 			>
 				{ ( current ) => (
 					<div className="socdis-screen">
-						{ current.name === 'queue' && (
-							<Queue onOpen={ open } />
+						{ current.name === 'queue' && ! itemId && (
+							<Queue onOpen={ setItemId } />
 						) }
-						{ current.name === 'compose' && (
-							<Composer
-								itemId={ itemId }
-								onItemId={ setItemId }
-							/>
+						{ current.name === 'queue' && itemId && (
+							<>
+								<p>
+									<Button
+										variant="link"
+										onClick={ () => setItemId( null ) }
+									>
+										{ __(
+											'Back to the Social Queue',
+											'social-dispatch'
+										) }
+									</Button>
+								</p>
+								<ItemPanel key={ itemId } itemId={ itemId } />
+							</>
 						) }
 						{ current.name === 'permissions' && <Permissions /> }
 					</div>
@@ -94,17 +98,63 @@ export function App() {
 }
 
 /**
- * Mounts the app into its root element, if the current page has one.
+ * The item panel on WordPress's edit screen for a social post.
+ *
+ * @param {Object} props        Component props.
+ * @param {number} props.itemId The social post's ID.
+ * @return {Element} The panel.
+ */
+export function EditScreen( { itemId } ) {
+	/**
+	 * Gives a post begun on the "Add" screen the address of its edit screen.
+	 *
+	 * Once something is saved the post exists; without this, reloading the
+	 * "Add" screen would start a new, empty post.
+	 *
+	 * @return {void}
+	 */
+	const keepAddress = () => {
+		const { history, location } = window;
+		if ( location.pathname.endsWith( '/post-new.php' ) ) {
+			history.replaceState(
+				null,
+				'',
+				addQueryArgs( 'post.php', { post: itemId, action: 'edit' } )
+			);
+		}
+	};
+
+	return (
+		<div className="socdis-app socdis-edit-screen">
+			<ItemPanel itemId={ itemId } onSaved={ keepAddress } />
+		</div>
+	);
+}
+
+/**
+ * Mounts the app, or the item panel, into its root element, if the current
+ * page has one.
  *
  * @param {Document} doc The document to mount into.
- * @return {boolean} Whether the app was mounted.
+ * @return {boolean} Whether anything was mounted.
  */
 export function mount( doc ) {
 	const root = doc.getElementById( 'social-dispatch-root' );
-	if ( ! root ) {
+	if ( root ) {
+		createRoot( root ).render( <App /> );
+		return true;
+	}
+
+	const panel = doc.getElementById( 'social-dispatch-item' );
+	const itemId = Number( panel?.dataset.itemId );
+	if ( ! panel || ! itemId ) {
 		return false;
 	}
-	createRoot( root ).render( <App /> );
+	// The panel sits inside WordPress's post form and saves through the REST API, so pressing Enter in one of its fields must not submit that form.
+	panel
+		.closest( 'form' )
+		?.addEventListener( 'submit', ( event ) => event.preventDefault() );
+	createRoot( panel ).render( <EditScreen itemId={ itemId } /> );
 	return true;
 }
 

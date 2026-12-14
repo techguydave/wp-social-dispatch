@@ -41,6 +41,19 @@ final class MetaCapabilities {
 	public const USE_PLUGIN = 'socdis_use_plugin';
 
 	/**
+	 * Meta capability: may write a new social post.
+	 *
+	 * Rule: Create is tied to the item (section 4.2, addition 1). The user
+	 * needs Create on at least one active account, and WordPress's own right
+	 * to write posts. It is the social post type's `create_posts` capability,
+	 * so WordPress's own "Add" screen and button obey it too.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const COMPOSE = 'socdis_compose';
+
+	/**
 	 * Builds the mapper.
 	 *
 	 * @since 0.2.0
@@ -104,6 +117,10 @@ final class MetaCapabilities {
 		}
 		if ( self::USE_PLUGIN === $cap ) {
 			return user_can( $user_id, Plugin::CAP_MANAGE_SETTINGS ) || array() !== $this->resolver->granted_account_ids( $user_id );
+		}
+
+		if ( self::COMPOSE === $cap ) {
+			return user_can( $user_id, 'edit_posts' ) && $this->authorizer->holds_anywhere( $user_id, Action::Create );
 		}
 
 		foreach ( Action::cases() as $action ) {

@@ -2,7 +2,8 @@
  * End-to-end checks for the Social Dispatch admin page.
  *
  * Rule protected: only users with socdis_manage_settings can reach the admin page,
- * and for them it renders the React app.
+ * and for them it renders the React app. The same goes for the Social Posts
+ * screens in its menu.
  *
  * @since 0.1.0
  */
@@ -40,6 +41,11 @@ test.describe( 'Social Dispatch admin page', () => {
 			page.getByRole( 'heading', { level: 1, name: 'Social Dispatch' } )
 		).toBeVisible();
 		await expect(
+			page
+				.locator( '#adminmenu' )
+				.getByRole( 'link', { name: 'Social Posts', exact: true } )
+		).toHaveAttribute( 'href', 'edit.php?post_type=socdis_social_post' );
+		await expect(
 			page.locator( '#social-dispatch-root .socdis-app' )
 		).toBeVisible();
 	} );
@@ -76,6 +82,11 @@ test.describe( 'Social Dispatch admin page', () => {
 		await expect( page.locator( '#social-dispatch-root' ) ).toHaveCount(
 			0
 		);
+
+		const list = await page.goto(
+			'/wp-admin/edit.php?post_type=socdis_social_post'
+		);
+		expect( list?.status() ).toBe( 403 );
 
 		await context.close();
 	} );
