@@ -276,7 +276,11 @@ jobs:
         run: npx playwright install chromium
       - name: Start WordPress
         run: npm run env:test:start
+      # wp-scripts would otherwise download Firefox and WebKit too, which no
+      # spec uses; Chromium is installed by the step above.
       - name: Playwright
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
         run: npm run test:e2e
       - name: Upload Playwright artefacts
         if: failure()
