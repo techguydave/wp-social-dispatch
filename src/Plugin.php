@@ -103,6 +103,14 @@ final class Plugin {
 	public const MENU_SLUG = 'social-dispatch';
 
 	/**
+	 * Page slug of the Social Queue.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const QUEUE_SLUG = 'social-dispatch-queue';
+
+	/**
 	 * Slug of the "Accounts and permissions" screen.
 	 *
 	 * @since 0.2.0
@@ -300,7 +308,7 @@ final class Plugin {
 			__( 'Social Dispatch', 'social-dispatch' ),
 			MetaCapabilities::USE_PLUGIN,
 			self::MENU_SLUG,
-			array( $this, 'render_admin_page' ),
+			array( $this, 'render_dashboard_page' ),
 			'dashicons-share',
 			26
 		);
@@ -317,9 +325,9 @@ final class Plugin {
 			);
 		}
 
-		// Named for what the page opens on; without it WordPress would repeat "Social Dispatch" above "Social Posts".
-		$hook = add_submenu_page( self::MENU_SLUG, __( 'Social Queue', 'social-dispatch' ), $queue, MetaCapabilities::USE_PLUGIN, self::MENU_SLUG );
-		self::add_help( $hook, 'queue' );
+		// Named for what the page opens on; without it WordPress would repeat "Social Dispatch" as the first sub-item.
+		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Dashboard', 'social-dispatch' ), __( 'Dashboard', 'social-dispatch' ), MetaCapabilities::USE_PLUGIN, self::MENU_SLUG ), 'dashboard' );
+		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Social Queue', 'social-dispatch' ), $queue, MetaCapabilities::USE_PLUGIN, self::QUEUE_SLUG, array( $this, 'render_admin_page' ) ), 'queue' );
 	}
 
 	/**
@@ -336,7 +344,7 @@ final class Plugin {
 	public function register_more_pages(): void {
 		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Schedule calendar', 'social-dispatch' ), __( 'Calendar', 'social-dispatch' ), MetaCapabilities::USE_PLUGIN, self::CALENDAR_SLUG, array( $this, 'render_calendar_page' ) ), 'calendar' );
 		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Accounts and permissions', 'social-dispatch' ), __( 'Accounts and permissions', 'social-dispatch' ), self::CAP_MANAGE_SETTINGS, self::ACCOUNTS_SLUG, array( $this, 'render_accounts_page' ) ), 'accounts' );
-		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Audit log', 'social-dispatch' ), __( 'Audit log', 'social-dispatch' ), self::CAP_MANAGE_SETTINGS, self::AUDIT_SLUG, array( $this, 'render_audit_page' ) ), 'audit' );
+		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Audit log', 'social-dispatch' ), __( 'Audit log', 'social-dispatch' ), MetaCapabilities::VIEW_AUDIT, self::AUDIT_SLUG, array( $this, 'render_audit_page' ) ), 'audit' );
 	}
 
 	/**
@@ -401,6 +409,17 @@ final class Plugin {
 	}
 
 	/**
+	 * Renders the dashboard's shell: the page the Social Dispatch menu opens on.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function render_dashboard_page(): void {
+		$this->render_shell( 'dashboard', __( 'Social Dispatch', 'social-dispatch' ), MetaCapabilities::USE_PLUGIN );
+	}
+
+	/**
 	 * Renders the Social Queue's shell.
 	 *
 	 * @since 0.1.0
@@ -441,7 +460,7 @@ final class Plugin {
 	 * @return void
 	 */
 	public function render_audit_page(): void {
-		$this->render_shell( 'audit', __( 'Audit log', 'social-dispatch' ), self::CAP_MANAGE_SETTINGS );
+		$this->render_shell( 'audit', __( 'Audit log', 'social-dispatch' ), MetaCapabilities::VIEW_AUDIT );
 	}
 
 	/**
@@ -527,7 +546,7 @@ final class Plugin {
 
 		$controllers = array(
 			new AccountsController( $this->accounts(), $this->resolver(), $this->audit(), $this->monitor(), $limiter ),
-			new AuditController( $this->audit(), $this->accounts() ),
+			new AuditController( $this->audit() ),
 			new ConnectController( $this->registry(), $this->connect_service(), $this->app_credentials(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
 			new GrantsController( $this->grant_service(), $this->grants(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
 			new ItemsController( $this->workflow(), $this->targets(), $this->accounts(), $this->authorizer(), $presenter ),
@@ -586,15 +605,19 @@ final class Plugin {
 			array(
 				'restNamespace'  => Controller::REST_NAMESPACE,
 				'manageSettings' => current_user_can( self::CAP_MANAGE_SETTINGS ),
+				'viewAudit'      => current_user_can( MetaCapabilities::VIEW_AUDIT ),
 				'canCompose'     => current_user_can( MetaCapabilities::COMPOSE ),
 				'mockEnabled'    => MockPlatform::enabled(),
-				'adminUrl'       => self::screen_url(),
+				'adminUrl'       => self::screen_url( self::QUEUE_SLUG ),
 				'urls'           => array(
-					'queue'    => self::screen_url(),
-					'calendar' => self::screen_url( self::CALENDAR_SLUG ),
-					'accounts' => self::screen_url( self::ACCOUNTS_SLUG ),
-					'audit'    => self::screen_url( self::AUDIT_SLUG ),
-					'newPost'  => admin_url( 'post-new.php?post_type=' . SocialPost::TYPE ),
+					'dashboard' => self::screen_url(),
+					'queue'     => self::screen_url( self::QUEUE_SLUG ),
+					// Where the audit log links a user name to; only for those WordPress lets list users.
+					'users'     => current_user_can( 'list_users' ) ? admin_url( 'users.php' ) : '',
+					'calendar'  => self::screen_url( self::CALENDAR_SLUG ),
+					'accounts'  => self::screen_url( self::ACCOUNTS_SLUG ),
+					'audit'     => self::screen_url( self::AUDIT_SLUG ),
+					'newPost'   => admin_url( 'post-new.php?post_type=' . SocialPost::TYPE ),
 				),
 				'platforms'      => $this->platform_facts(),
 				'version'        => SOCDIS_VERSION,

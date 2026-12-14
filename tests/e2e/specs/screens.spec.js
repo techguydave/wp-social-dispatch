@@ -229,7 +229,7 @@ test.describe( 'Social Dispatch screens', () => {
 		await listed.getByRole( 'link', { name: POST_TEXT } ).first().click();
 		await expect( page.getByLabel( 'Post text' ) ).toHaveValue( POST_TEXT );
 
-		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch' );
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-queue' );
 		await expect(
 			page.getByRole( 'heading', { level: 1, name: 'Social Queue' } )
 		).toBeVisible();
@@ -264,7 +264,7 @@ test.describe( 'Social Dispatch screens', () => {
 		admin,
 		page,
 	} ) => {
-		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch' );
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-queue' );
 		const row = page.getByRole( 'row' ).filter( { hasText: POST_TEXT } );
 		await row.hover();
 		await row
@@ -314,6 +314,21 @@ test.describe( 'Social Dispatch screens', () => {
 				.filter( { hasText: POST_TEXT } )
 		).toBeVisible();
 
+		// Selecting a post shows it in a dialog and leaves the calendar where it is.
+		await page
+			.locator( '.socdis-calendar__post' )
+			.filter( { hasText: POST_TEXT } )
+			.click();
+		const popup = page.getByRole( 'dialog' );
+		await expect( popup ).toContainText( 'Scheduled' );
+		await expect(
+			popup.getByRole( 'link', { name: /Edit|Open/ } )
+		).toHaveAttribute( 'target', '_blank' );
+		await popup
+			.getByRole( 'button', { name: 'Close', exact: true } )
+			.click();
+		await expect( page ).toHaveURL( /page=social-dispatch-calendar/ );
+
 		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-audit' );
 		await page
 			.getByLabel( 'Event name starts with' )
@@ -322,6 +337,22 @@ test.describe( 'Social Dispatch screens', () => {
 		await expect(
 			page.locator( '.socdis-audit-table tbody tr' ).first()
 		).toContainText( 'target.withdraw' );
+
+		const entry = page.locator( '.socdis-audit-table tbody tr' ).first();
+		await expect(
+			entry.getByRole( 'link', { name: 'admin', exact: true } )
+		).toHaveAttribute( 'href', /users\.php\?s=admin/ );
+		await expect(
+			entry.getByRole( 'link', { name: 'Open the post' } )
+		).toBeVisible();
+		await page.getByLabel( 'Filter by platform' ).selectOption( 'mock' );
+		await expect( entry ).toContainText( 'target.withdraw' );
+		await page
+			.locator( '.socdis-audit-table thead' )
+			.getByRole( 'link', { name: /Event/ } )
+			.click();
+		await expect( page ).toHaveURL( /orderby=event&order=asc/ );
+		await expect( entry ).toContainText( 'target.withdraw' );
 	} );
 
 	test( 'a post is shared from the block editor sidebar', async ( {

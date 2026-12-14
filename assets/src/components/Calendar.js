@@ -9,7 +9,7 @@
 /**
  * WordPress dependencies
  */
-import { Button, Spinner } from '@wordpress/components';
+import { Button, Modal, Spinner } from '@wordpress/components';
 import { date, dateI18n, getSettings } from '@wordpress/date';
 import { useEffect, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
@@ -18,9 +18,9 @@ import { __, sprintf } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { errorMessage, get, itemUrl } from '../api';
-import { siteTimeZone, stateLabel, toUtc } from '../labels';
+import { formatTime, siteTimeZone, stateLabel, toUtc } from '../labels';
 import { useFeedback } from './Feedback';
-import { PlatformIcon } from './PlatformIcon';
+import { AccountName, PlatformIcon } from './PlatformIcon';
 
 /**
  * Writes a number with two digits.
@@ -66,6 +66,117 @@ export function monthWeeks( year, month, startOfWeek ) {
 }
 
 /**
+ * Shows one post of the calendar in a dialog, read-only, so a look at it does
+ * not leave the calendar. The full post opens in a new tab.
+ *
+ * @param {Object}     props         Component props.
+ * @param {Object}     props.row     The target, as the queue returns it.
+ * @param {() => void} props.onClose Called when the dialog is closed.
+ * @return {Element} The dialog.
+ */
+export function PostPopup( { row, onClose } ) {
+	const content = row.content || {};
+	const media = row.media_preview || [];
+	const canEdit = ( row.actions || [] ).includes( 'edit_content' );
+	return (
+		<Modal
+			className="socdis-popup-modal"
+			title={ row.item_title || __( '(no title)', 'social-dispatch' ) }
+			onRequestClose={ onClose }
+			size="medium"
+		>
+			<div className="socdis-app">
+				<dl className="socdis-popup">
+					<dt>{ __( 'Account', 'social-dispatch' ) }</dt>
+					<dd>
+						<AccountName
+							platform={ row.platform }
+							label={ row.account_label }
+						/>
+					</dd>
+					<dt>{ __( 'State', 'social-dispatch' ) }</dt>
+					<dd>
+						<span
+							className={ `socdis-state socdis-state--${ row.state }` }
+						>
+							{ stateLabel( row.state ) }
+						</span>
+					</dd>
+					<dt>{ __( 'Scheduled', 'social-dispatch' ) }</dt>
+					<dd>{ formatTime( row.scheduled_at ) }</dd>
+					{ row.author_name && (
+						<>
+							<dt>{ __( 'Author', 'social-dispatch' ) }</dt>
+							<dd>{ row.author_name }</dd>
+						</>
+					) }
+					<dt>{ __( 'Text', 'social-dispatch' ) }</dt>
+					<dd className="socdis-popup__text">
+						{ content.text || __( '(no text)', 'social-dispatch' ) }
+					</dd>
+					{ content.link && (
+						<>
+							<dt>{ __( 'Link', 'social-dispatch' ) }</dt>
+							<dd className="socdis-popup__text">
+								{ content.link }
+							</dd>
+						</>
+					) }
+					{ media.length > 0 && (
+						<>
+							<dt>{ __( 'Media', 'social-dispatch' ) }</dt>
+							<dd className="socdis-popup__media">
+								{ media.map( ( item ) => (
+									<img
+										key={ item.id }
+										src={ item.thumb }
+										alt={ item.title || '' }
+									/>
+								) ) }
+							</dd>
+						</>
+					) }
+					{ row.last_error && (
+						<>
+							<dt>{ __( 'Error', 'social-dispatch' ) }</dt>
+							<dd>{ row.last_error }</dd>
+						</>
+					) }
+				</dl>
+				<div className="socdis-row socdis-confirm__buttons">
+					{ row.remote_url && (
+						<Button
+							variant="tertiary"
+							href={ row.remote_url }
+							target="_blank"
+							rel="noreferrer"
+						>
+							{ __(
+								'View on the platform (opens in a new tab)',
+								'social-dispatch'
+							) }
+						</Button>
+					) }
+					<Button
+						variant="primary"
+						href={ itemUrl( row.item_id ) }
+						target="_blank"
+						rel="noreferrer"
+					>
+						{ canEdit
+							? __( 'Edit', 'social-dispatch' )
+							: __( 'Open', 'social-dispatch' ) }
+						<span className="screen-reader-text">
+							{ __( '(opens in a new tab)', 'social-dispatch' ) }
+						</span>
+					</Button>
+				</div>
+			</div>
+		</Modal>
+	);
+}
+
+/**
  * Shows the calendar.
  *
  * @return {Element} The screen.
@@ -77,6 +188,7 @@ export function Calendar() {
 		month: Number( today.slice( 5, 7 ) ) - 1,
 	} );
 	const [ rows, setRows ] = useState( null );
+	const [ opened, setOpened ] = useState( null );
 	const { element: notice, notify } = useFeedback();
 	const { year, month } = shown;
 	const startOfWeek = Number( getSettings().l10n?.startOfWeek ?? 1 );
@@ -271,6 +383,22 @@ export function Calendar() {
 																	row.item_id
 																) }
 																className={ `socdis-calendar__post socdis-state--${ row.state }` }
+																onClick={ (
+																	click
+																) => {
+																	// A plain click looks at the post here; with a modifier key the browser opens the link itself.
+																	if (
+																		click.metaKey ||
+																		click.ctrlKey ||
+																		click.shiftKey
+																	) {
+																		return;
+																	}
+																	click.preventDefault();
+																	setOpened(
+																		row
+																	);
+																} }
 															>
 																<PlatformIcon
 																	platform={
@@ -311,6 +439,9 @@ export function Calendar() {
 					) }
 				</tbody>
 			</table>
+			{ opened && (
+				<PostPopup row={ opened } onClose={ () => setOpened( null ) } />
+			) }
 		</div>
 	);
 }

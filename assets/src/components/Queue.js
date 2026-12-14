@@ -180,7 +180,13 @@ export function EmptyQueue( { filtered } ) {
 export function Queue( { onOpen } ) {
 	const [ data, setData ] = useState( null );
 	const [ accounts, setAccounts ] = useState( [] );
-	const [ state, setState ] = useState( '' );
+	// The dashboard links to the queue with one state already chosen.
+	const [ state, setState ] = useState(
+		() =>
+			new URLSearchParams( window.location.search ).get(
+				'socdis_state'
+			) || ''
+	);
 	const [ account, setAccount ] = useState( '' );
 	const [ search, setSearch ] = useState( '' );
 	const [ typed, setTyped ] = useState( '' );

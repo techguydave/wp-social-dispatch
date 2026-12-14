@@ -353,7 +353,7 @@ final class ScreensApiTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Rule: the audit log route returns entries newest first, narrowed by event prefix, result and account, without the hashed address.
+	 * Rule: the audit log route returns entries newest first unless asked otherwise, narrowed by event prefix, result, account, user and platform, without the hashed address.
 	 *
 	 * @since 0.2.0
 	 *
@@ -399,6 +399,55 @@ final class ScreensApiTest extends IntegrationTestCase {
 
 		$elsewhere = self::body( $this->rest( $admin, 'GET', '/audit', array( 'account' => $account + 999 ) ) );
 		$this->assertSame( 0, $elsewhere['total'] ?? null );
+
+		$this->assertSame( 'mock', Data::str( $entries, '0', 'platform' ) );
+		$this->assertSame( count( $entries ), self::body( $this->rest( $admin, 'GET', '/audit', array( 'platform' => 'mock' ) ) )['total'] ?? null, 'Every entry so far is about the mock account.' );
+		$this->assertSame( 0, self::body( $this->rest( $admin, 'GET', '/audit', array( 'platform' => 'discord' ) ) )['total'] ?? null );
+
+		$by_author = self::rows( self::body( $this->rest( $admin, 'GET', '/audit', array( 'user' => $author ) ) )['entries'] ?? null );
+		$this->assertCount( 1, $by_author );
+		$this->assertSame( 'grant.change', Data::str( $by_author, '0', 'event' ) );
+
+		$logins = array();
+		foreach ( self::rows( $all['users'] ?? null ) as $user ) {
+			$logins[ Data::int( $user, 'id' ) ] = Data::str( $user, 'login' );
+		}
+		$this->assertSame( get_userdata( $author )->user_login ?? '', $logins[ $author ] ?? null, 'The user filter lists who appears in the log.' );
+
+		$oldest_first = self::rows(
+			self::body(
+				$this->rest(
+					$admin,
+					'GET',
+					'/audit',
+					array(
+						'orderby' => 'time',
+						'order'   => 'asc',
+					)
+				)
+			)['entries'] ?? null
+		);
+		$this->assertSame( array_reverse( array_column( $entries, 'id' ) ), array_column( $oldest_first, 'id' ) );
+
+		$by_event = array();
+		foreach ( self::rows(
+			self::body(
+				$this->rest(
+					$admin,
+					'GET',
+					'/audit',
+					array(
+						'orderby' => 'event',
+						'order'   => 'desc',
+					)
+				)
+			)['entries'] ?? null
+		) as $entry ) {
+			$by_event[] = Data::str( $entry, 'event' );
+		}
+		$sorted = $by_event;
+		rsort( $sorted );
+		$this->assertSame( $sorted, $by_event, 'Sorted by event name, Z to A.' );
 
 		$paged = self::body(
 			$this->rest(

@@ -2,8 +2,8 @@
  * Admin app entry point.
  *
  * Mounts one of the plugin's screens into the shell rendered by
- * SocialDispatch\Plugin: the Social Queue, the schedule calendar, Accounts
- * and permissions, or the audit log. The shell says which
+ * SocialDispatch\Plugin: the dashboard, the Social Queue, the schedule
+ * calendar, Accounts and permissions, or the audit log. The shell says which
  * (`data-screen`); the server has already checked that the user may open it,
  * and every route checks again. On WordPress's own edit screen for a social
  * post it mounts the item panel instead.
@@ -22,6 +22,7 @@ import { addQueryArgs, removeQueryArgs } from '@wordpress/url';
 import { boot } from './api';
 import { AuditLog } from './components/AuditLog';
 import { Calendar } from './components/Calendar';
+import { Dashboard } from './components/Dashboard';
 import { ItemPanel } from './components/ItemPanel';
 import { Permissions } from './components/Permissions';
 import { Queue } from './components/Queue';
@@ -113,11 +114,11 @@ export function QueueScreen() {
  * The admin app: the screen the shell asked for.
  *
  * Showing a screen is a convenience, not a control: the routes behind the
- * accounts and audit log screens refuse everyone without
- * `socdis_manage_settings`.
+ * accounts screen refuse everyone without `socdis_manage_settings`, and the
+ * one behind the audit log everyone but administrators.
  *
  * @param {Object} props        Component props.
- * @param {string} props.screen "queue", "calendar", "accounts" or "audit".
+ * @param {string} props.screen "dashboard", "queue", "calendar", "accounts" or "audit".
  * @return {Element} The rendered app.
  */
 export function App( { screen } ) {
@@ -125,6 +126,7 @@ export function App( { screen } ) {
 	return (
 		<div className={ `socdis-app socdis-app--${ screen }` }>
 			<div className="socdis-screen">
+				{ screen === 'dashboard' && <Dashboard /> }
 				{ screen === 'queue' && <QueueScreen /> }
 				{ screen === 'calendar' && <Calendar /> }
 				{ screen === 'accounts' && <Permissions /> }
@@ -186,6 +188,17 @@ export function mount( doc ) {
 		// Links from before the accounts screen had its own address (emails, bookmarks) still arrive.
 		if ( asked === 'permissions' && manageSettings && urls.accounts ) {
 			window.location.replace( urls.accounts );
+			return false;
+		}
+		// The queue had the dashboard's address until the dashboard was added; links to a post from then still arrive.
+		if (
+			root.dataset.screen === 'dashboard' &&
+			linkedItem() &&
+			urls.queue
+		) {
+			window.location.replace(
+				addQueryArgs( urls.queue, { socdis_item: linkedItem() } )
+			);
 			return false;
 		}
 		createRoot( root ).render(

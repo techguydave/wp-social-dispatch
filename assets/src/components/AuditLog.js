@@ -1,7 +1,7 @@
 /**
  * The audit log: who did what and when, newest first.
  *
- * Read-only, and only for users with `socdis_manage_settings`; the server
+ * Read-only, and only for users with the Administrator role; the server
  * checks that on every request and has no route that changes an entry
  * (docs/ARCHITECTURE.md, threat 19). Entries were scrubbed of secrets when
  * they were written.
@@ -13,11 +13,12 @@
 import { Spinner } from '@wordpress/components';
 import { useCallback, useEffect, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
+import { addQueryArgs } from '@wordpress/url';
 
 /**
  * Internal dependencies
  */
-import { errorMessage, get, itemUrl } from '../api';
+import { boot, errorMessage, get, itemUrl, platformFacts } from '../api';
 import { formatTime } from '../labels';
 import { useFeedback } from './Feedback';
 import { Pagination } from './Pagination';
@@ -57,6 +58,37 @@ export function contextText( context ) {
 }
 
 /**
+ * The columns the log can be sorted by, in the order they are shown.
+ *
+ * @return {Array<{key: string, label: string}>} The API's name for each and its heading.
+ */
+export function sortableColumns() {
+	return [
+		{ key: 'time', label: __( 'Time', 'social-dispatch' ) },
+		{ key: 'user', label: __( 'User', 'social-dispatch' ) },
+		{ key: 'event', label: __( 'Event', 'social-dispatch' ) },
+		{ key: 'result', label: __( 'Result', 'social-dispatch' ) },
+		{ key: 'account', label: __( 'Account', 'social-dispatch' ) },
+	];
+}
+
+/**
+ * Reads the order the address asks for (`orderby=user&order=asc`).
+ *
+ * @return {{orderby: string, order: string}} A column the log can be sorted by and a direction; time, newest first, by default.
+ */
+export function sortFromAddress() {
+	const params = new URLSearchParams( window.location.search );
+	const orderby = params.get( 'orderby' );
+	return {
+		orderby: sortableColumns().some( ( column ) => column.key === orderby )
+			? orderby
+			: 'time',
+		order: params.get( 'order' ) === 'asc' ? 'asc' : 'desc',
+	};
+}
+
+/**
  * Shows the log.
  *
  * @return {Element} The screen.
@@ -68,15 +100,28 @@ export function AuditLog() {
 	const [ typed, setTyped ] = useState( '' );
 	const [ result, setResult ] = useState( '' );
 	const [ account, setAccount ] = useState( '' );
+	const [ user, setUser ] = useState( '' );
+	const [ platform, setPlatform ] = useState( '' );
+	const [ sort, setSort ] = useState( sortFromAddress );
 	const [ page, setPage ] = useState( 1 );
 	const [ expanded, setExpanded ] = useState( [] );
 	const { element: notice, notify } = useFeedback();
 
 	const load = useCallback( async () => {
 		try {
-			setData( await get( '/audit', { event, result, account, page } ) );
+			setData(
+				await get( '/audit', {
+					event,
+					result,
+					account,
+					user,
+					platform,
+					...sort,
+					page,
+				} )
+			);
 		} catch ( e ) {
-			setData( { entries: [], total: 0, pages: 0 } );
+			setData( { entries: [], total: 0, pages: 0, users: [] } );
 			notify(
 				'error',
 				errorMessage(
@@ -88,7 +133,7 @@ export function AuditLog() {
 				)
 			);
 		}
-	}, [ event, result, account, page, notify ] );
+	}, [ event, result, account, user, platform, sort, page, notify ] );
 
 	useEffect( () => {
 		load();
@@ -112,7 +157,30 @@ export function AuditLog() {
 		setPage( 1 );
 	};
 
+	/**
+	 * Builds the address of the log sorted by a column.
+	 *
+	 * Selecting the column the log is already sorted by turns the order round.
+	 *
+	 * @param {string} key The column.
+	 * @return {{orderby: string, order: string, href: string}} The new order and its address.
+	 */
+	const sortedBy = ( key ) => {
+		let order = key === 'time' ? 'desc' : 'asc';
+		if ( sort.orderby === key ) {
+			order = sort.order === 'asc' ? 'desc' : 'asc';
+		}
+		return {
+			orderby: key,
+			order,
+			href: addQueryArgs( window.location.href, { orderby: key, order } ),
+		};
+	};
+
 	const entries = data ? data.entries : [];
+	const users = data ? data.users || [] : [];
+	const usersUrl = boot().urls.users;
+	const platforms = Object.keys( boot().platforms );
 
 	return (
 		<div className="socdis-audit">
@@ -187,6 +255,50 @@ export function AuditLog() {
 							</option>
 						) ) }
 					</select>{ ' ' }
+					<label
+						className="screen-reader-text"
+						htmlFor="socdis-audit-user"
+					>
+						{ __( 'Filter by user', 'social-dispatch' ) }
+					</label>
+					<select
+						id="socdis-audit-user"
+						value={ user }
+						onChange={ ( change ) =>
+							filter( setUser, change.target.value )
+						}
+					>
+						<option value="">
+							{ __( 'All users', 'social-dispatch' ) }
+						</option>
+						{ users.map( ( one ) => (
+							<option key={ one.id } value={ String( one.id ) }>
+								{ one.login }
+							</option>
+						) ) }
+					</select>{ ' ' }
+					<label
+						className="screen-reader-text"
+						htmlFor="socdis-audit-platform"
+					>
+						{ __( 'Filter by platform', 'social-dispatch' ) }
+					</label>
+					<select
+						id="socdis-audit-platform"
+						value={ platform }
+						onChange={ ( change ) =>
+							filter( setPlatform, change.target.value )
+						}
+					>
+						<option value="">
+							{ __( 'All platforms', 'social-dispatch' ) }
+						</option>
+						{ platforms.map( ( slug ) => (
+							<option key={ slug } value={ slug }>
+								{ platformFacts( slug ).name }
+							</option>
+						) ) }
+					</select>{ ' ' }
 					<button type="submit" className="button">
 						{ __( 'Filter', 'social-dispatch' ) }
 					</button>
@@ -207,36 +319,93 @@ export function AuditLog() {
 				</caption>
 				<thead>
 					<tr>
-						<th scope="col" className="column-primary">
-							{ __( 'Time', 'social-dispatch' ) }
-						</th>
-						<th scope="col">{ __( 'User', 'social-dispatch' ) }</th>
-						<th scope="col">
-							{ __( 'Event', 'social-dispatch' ) }
-						</th>
-						<th scope="col">
-							{ __( 'Result', 'social-dispatch' ) }
-						</th>
-						<th scope="col">
-							{ __( 'Account', 'social-dispatch' ) }
-						</th>
+						{ sortableColumns().map( ( column ) => {
+							const next = sortedBy( column.key );
+							const sorted = sort.orderby === column.key;
+							return (
+								<th
+									key={ column.key }
+									scope="col"
+									className={ [
+										'manage-column',
+										column.key === 'time'
+											? 'column-primary'
+											: '',
+										sorted ? 'sorted' : 'sortable',
+										sorted ? sort.order : next.order,
+									]
+										.join( ' ' )
+										.trim() }
+									aria-sort={
+										sorted
+											? `${ sort.order }ending`
+											: undefined
+									}
+								>
+									<a
+										href={ next.href }
+										onClick={ ( click ) => {
+											click.preventDefault();
+											window.history.replaceState(
+												null,
+												'',
+												next.href
+											);
+											setSort( {
+												orderby: next.orderby,
+												order: next.order,
+											} );
+											setPage( 1 );
+										} }
+									>
+										<span>{ column.label }</span>
+										<span className="sorting-indicators">
+											<span
+												className="sorting-indicator asc"
+												aria-hidden="true"
+											/>
+											<span
+												className="sorting-indicator desc"
+												aria-hidden="true"
+											/>
+										</span>
+										{ ! sorted && (
+											<span className="screen-reader-text">
+												{ next.order === 'asc'
+													? __(
+															'Sort ascending.',
+															'social-dispatch'
+														)
+													: __(
+															'Sort descending.',
+															'social-dispatch'
+														) }
+											</span>
+										) }
+									</a>
+								</th>
+							);
+						} ) }
 						<th scope="col" className="socdis-audit-details">
 							{ __( 'Details', 'social-dispatch' ) }
+						</th>
+						<th scope="col" className="socdis-audit-post">
+							{ __( 'Post', 'social-dispatch' ) }
 						</th>
 					</tr>
 				</thead>
 				<tbody>
 					{ data === null && (
 						<tr>
-							<td colSpan="6">
+							<td colSpan="7">
 								<Spinner />
 							</td>
 						</tr>
 					) }
 					{ data !== null && entries.length === 0 && (
 						<tr className="no-items">
-							<td className="colspanchange" colSpan="6">
-								{ event || result || account
+							<td className="colspanchange" colSpan="7">
+								{ event || result || account || user || platform
 									? __(
 											'No entries match.',
 											'social-dispatch'
@@ -287,8 +456,20 @@ export function AuditLog() {
 							<td
 								data-colname={ __( 'User', 'social-dispatch' ) }
 							>
-								{ entry.user_login ||
+								{ ! entry.user_login &&
 									__( '(system)', 'social-dispatch' ) }
+								{ entry.user_login && usersUrl && (
+									<a
+										href={ addQueryArgs( usersUrl, {
+											s: entry.user_login,
+										} ) }
+									>
+										{ entry.user_login }
+									</a>
+								) }
+								{ entry.user_login &&
+									! usersUrl &&
+									entry.user_login }
 							</td>
 							<td
 								data-colname={ __(
@@ -328,17 +509,30 @@ export function AuditLog() {
 									'social-dispatch'
 								) }
 							>
-								{ entry.item_id && (
-									<>
-										<a href={ itemUrl( entry.item_id ) }>
-											{ __(
-												'Open the post',
-												'social-dispatch'
-											) }
-										</a>{ ' ' }
-									</>
-								) }
 								{ contextText( entry.context ) }
+							</td>
+							<td
+								className="socdis-audit-post"
+								data-colname={ __( 'Post', 'social-dispatch' ) }
+							>
+								{ entry.item_id && (
+									<a
+										href={ itemUrl( entry.item_id ) }
+										aria-label={ __(
+											'Open the post',
+											'social-dispatch'
+										) }
+										title={ __(
+											'Open the post',
+											'social-dispatch'
+										) }
+									>
+										<span
+											className="dashicons dashicons-admin-links"
+											aria-hidden="true"
+										/>
+									</a>
+								) }
 							</td>
 						</tr>
 					) ) }

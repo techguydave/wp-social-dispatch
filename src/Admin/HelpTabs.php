@@ -28,7 +28,7 @@ final class HelpTabs {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param string $screen Which screen: "queue", "calendar", "accounts" or "audit".
+	 * @param string $screen Which screen: "dashboard", "queue", "calendar", "accounts" or "audit".
 	 * @return void
 	 */
 	public static function add( string $screen ): void {
@@ -80,6 +80,16 @@ final class HelpTabs {
 		);
 
 		return match ( $screen ) {
+			'dashboard' => array(
+				'overview' => array(
+					'title'      => __( 'Overview', 'social-dispatch' ),
+					'paragraphs' => array(
+						__( 'The dashboard sums up what you may see: how many posts are in each state, what is waiting for your approval, what is scheduled next and what failed. Select a number or a post to open it.', 'social-dispatch' ),
+						__( 'Settings managers also see accounts that need attention, and administrators the latest entries of the audit log.', 'social-dispatch' ),
+					),
+				),
+				'states'   => $states,
+			),
 			'queue'    => array(
 				'overview' => array(
 					'title'      => __( 'Overview', 'social-dispatch' ),

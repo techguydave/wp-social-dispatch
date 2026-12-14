@@ -160,7 +160,7 @@ final class ItemLifecycle {
 			$user_id,
 			'warning',
 			implode( ' ', $parts ),
-			admin_url( 'admin.php?page=' . Plugin::MENU_SLUG . '&socdis_item=' . $item_id ),
+			admin_url( 'admin.php?page=' . Plugin::QUEUE_SLUG . '&socdis_item=' . $item_id ),
 			__( 'Review its social posts', 'social-dispatch' )
 		);
 	}

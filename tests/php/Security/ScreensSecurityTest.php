@@ -166,21 +166,37 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Threat 19: only settings managers read the audit log, whatever rights a user holds on accounts, and no method changes it.
+	 * Threat 19: only users with the Administrator role read the audit log, whatever rights or capabilities others hold, and no method changes it.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @return void
 	 */
-	public function test_audit_log_is_for_settings_managers_and_read_only(): void {
+	public function test_audit_log_is_for_administrators_and_read_only(): void {
 		$account = $this->account();
 		$editor  = $this->user( 'editor' );
 		$this->grant( $account, 'user', (string) $editor, 'create', 'send', 'approve', 'manage', 'delete' );
+		$manager = $this->user( 'editor' );
+		$granted = get_userdata( $manager );
+		$this->assertNotFalse( $granted );
+		$granted->add_cap( Plugin::CAP_MANAGE_SETTINGS );
 
 		$this->assertSame( 403, $this->rest( $editor, 'GET', '/audit' )->get_status() );
+		$this->assertSame( 403, $this->rest( $manager, 'GET', '/audit' )->get_status(), 'Being given the settings capability does not open the log.' );
 		$this->assertSame( 401, $this->rest( 0, 'GET', '/audit' )->get_status() );
+		$this->assertFalse( user_can( $manager, MetaCapabilities::VIEW_AUDIT ) );
+		$this->assertTrue( user_can( $manager, Plugin::CAP_MANAGE_SETTINGS ) );
+
+		wp_set_current_user( $manager );
+		try {
+			Plugin::instance()->render_audit_page();
+			$this->fail( 'The audit log screen must refuse a settings manager who is not an administrator.' );
+		} catch ( WPDieException $refused ) {
+			$this->assertStringContainsString( 'not allowed', $refused->getMessage() );
+		}
 
 		$admin = $this->user( 'administrator' );
+		$this->assertTrue( user_can( $admin, MetaCapabilities::VIEW_AUDIT ) );
 		$this->assertSame( 200, $this->rest( $admin, 'GET', '/audit' )->get_status() );
 		foreach ( array( 'POST', 'PUT', 'PATCH', 'DELETE' ) as $method ) {
 			$this->assertSame( 404, $this->rest( $admin, $method, '/audit' )->get_status(), $method . ' has no handler.' );
@@ -188,7 +204,22 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Section 4.4: the accounts and audit log screens need the settings capability, in the menu and on a direct request; the calendar needs only the right to use the plugin.
+	 * Rule: the address the audit log sorts by is one of a fixed list; anything else is refused before it reaches the query.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_audit_log_sort_column_is_from_a_fixed_list(): void {
+		$admin = $this->user( 'administrator' );
+		$this->assertSame( 400, $this->rest( $admin, 'GET', '/audit', array( 'orderby' => 'context; DROP TABLE x' ) )->get_status() );
+		$this->assertSame( 400, $this->rest( $admin, 'GET', '/audit', array( 'order' => 'sideways' ) )->get_status() );
+		$this->assertSame( 200, $this->rest( $admin, 'GET', '/audit', array( 'platform' => "mock' OR '1'='1" ) )->get_status() );
+		$this->assertSame( 0, self::body( $this->rest( $admin, 'GET', '/audit', array( 'platform' => "mock' OR '1'='1" ) ) )['total'] ?? null );
+	}
+
+	/**
+	 * Section 4.4: the accounts screen needs the settings capability and the audit log the Administrator role, in the menu and on a direct request; the dashboard and the calendar need only the right to use the plugin.
 	 *
 	 * @since 0.2.0
 	 *
@@ -208,6 +239,7 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		$this->assertSame(
 			array(
 				Plugin::MENU_SLUG     => MetaCapabilities::USE_PLUGIN,
+				Plugin::QUEUE_SLUG    => MetaCapabilities::USE_PLUGIN,
 				Plugin::CALENDAR_SLUG => MetaCapabilities::USE_PLUGIN,
 			),
 			self::submenu_capabilities(),
@@ -217,6 +249,10 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		ob_start();
 		Plugin::instance()->render_calendar_page();
 		$this->assertStringContainsString( 'data-screen="calendar"', (string) ob_get_clean(), 'A grant holder may open the calendar.' );
+
+		ob_start();
+		Plugin::instance()->render_dashboard_page();
+		$this->assertStringContainsString( 'data-screen="dashboard"', (string) ob_get_clean(), 'A grant holder may open the dashboard.' );
 
 		try {
 			Plugin::instance()->render_accounts_page();
@@ -238,9 +274,10 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		$this->assertSame(
 			array(
 				Plugin::MENU_SLUG     => MetaCapabilities::USE_PLUGIN,
+				Plugin::QUEUE_SLUG    => MetaCapabilities::USE_PLUGIN,
 				Plugin::CALENDAR_SLUG => MetaCapabilities::USE_PLUGIN,
 				Plugin::ACCOUNTS_SLUG => Plugin::CAP_MANAGE_SETTINGS,
-				Plugin::AUDIT_SLUG    => Plugin::CAP_MANAGE_SETTINGS,
+				Plugin::AUDIT_SLUG    => MetaCapabilities::VIEW_AUDIT,
 			),
 			self::submenu_capabilities()
 		);
@@ -275,7 +312,7 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Reads the titles of the plugin's top-level menu entry and of its first sub-item.
+	 * Reads the titles of the plugin's top-level menu entry and of its Social Queue sub-item.
 	 *
 	 * Read in its own scope so static analysis does not carry over the empty
 	 * arrays the test assigned before the menu was registered.
@@ -298,7 +335,7 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		}
 		$entries = is_array( $submenu ) && is_array( $submenu[ Plugin::MENU_SLUG ] ?? null ) ? $submenu[ Plugin::MENU_SLUG ] : array();
 		foreach ( $entries as $entry ) {
-			if ( is_array( $entry ) && Plugin::MENU_SLUG === ( $entry[2] ?? null ) && is_string( $entry[0] ?? null ) ) {
+			if ( is_array( $entry ) && Plugin::QUEUE_SLUG === ( $entry[2] ?? null ) && is_string( $entry[0] ?? null ) ) {
 				$titles['queue'] = $entry[0];
 			}
 		}
@@ -413,6 +450,7 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		$this->assertSame( array( 'overview', 'states' ), array_keys( HelpTabs::tabs( 'calendar' ) ) );
 		$this->assertSame( array( 'overview', 'rights', 'approver' ), array_keys( HelpTabs::tabs( 'accounts' ) ) );
 		$this->assertSame( array( 'overview' ), array_keys( HelpTabs::tabs( 'audit' ) ) );
+		$this->assertSame( array( 'overview', 'states' ), array_keys( HelpTabs::tabs( 'dashboard' ) ) );
 		$this->assertSame( array(), HelpTabs::tabs( 'no-such-screen' ) );
 
 		set_current_screen( 'toplevel_page_social-dispatch' );

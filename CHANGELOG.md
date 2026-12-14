@@ -38,10 +38,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Trashing or deleting a WordPress post no longer leaves its social posts unattended: you are told which ones are still live (they are never removed from a platform automatically) with a link to review them, queued ones are not sent while the post is in the trash, and nothing can be submitted or sent from a trashed post.
 - For developers: actions `socdis_target_content_edited`, `socdis_account_needs_reconnect` and `socdis_account_token_expiring`; the mock platform can edit and delete, and `[fail-edit]`, `[retry-edit]`, `[fail-delete]`, `[retry-delete]` and `[auth-delete]` choose the outcome.
 
-- Every screen has its own place in the Social Dispatch menu: Social Queue, Social Posts, Calendar, Accounts and permissions, and Audit log. A count beside Social Queue shows how many posts are waiting for your approval.
+- Dashboard: the Social Dispatch menu opens on a summary of posts by state, what is waiting for approval, what is scheduled next, what failed, accounts that need reconnecting and the latest activity, each shown only to those who may see it.
+- Every screen has its own place in the Social Dispatch menu: Dashboard, Social Queue, Social Posts, Calendar, Accounts and permissions, and Audit log. A count beside Social Queue shows how many posts are waiting for your approval.
 - Social Queue: links for each state with counts, a search box, pages instead of "Load more", and actions on each row (approve, reject, send now, unschedule, retry and more, depending on your rights).
-- Calendar: the scheduled posts you may see, month by month, in the site's time zone.
-- Audit log screen for administrators: who did what and when, filtered by kind of event, result and account.
+- Calendar: the scheduled posts you may see, month by month, in the site's time zone. Selecting a post shows its details without leaving the calendar, with a button that opens it in a new tab.
+- Audit log screen: who did what and when, filtered by kind of event, result, account, user and platform, and sorted by selecting a column heading. User names link to the Users screen. Only users with the Administrator role can open it or read the log.
 - Composer: a character counter for each platform's limit, thumbnails of the chosen media, the platform's icon and name on every account, a clear mark where an account's text differs from the post's with a button to reset it, a date and time picker that names the site's time zone, a preview of what each account will receive, and one Save changes button.
 - Platform icons wherever an account is shown. They ship with the plugin; nothing is loaded from another site.
 - Help: a Help tab on every screen, an explanation of each right on the permissions matrix, hints on empty screens that say what to do next, and a getting-started checklist on the queue.

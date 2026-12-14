@@ -38,6 +38,14 @@ test.describe( 'Social Dispatch admin page', () => {
 			page.getByRole( 'link', { name: 'Social Dispatch', exact: true } )
 		).toBeVisible();
 		await expect(
+			page.getByRole( 'heading', { level: 1, name: 'Social Dispatch' } )
+		).toBeVisible();
+		await expect(
+			page.getByRole( 'heading', { name: 'Waiting for approval' } )
+		).toBeVisible();
+
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-queue' );
+		await expect(
 			page.getByRole( 'heading', { level: 1, name: 'Social Queue' } )
 		).toBeVisible();
 		await expect(

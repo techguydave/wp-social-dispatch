@@ -372,12 +372,101 @@
 			overflow-wrap: anywhere;
 		}
 
+		.socdis-audit-post {
+			width: 4em;
+		}
+
 		// Only on a phone, where the event's own column is folded away, is it repeated under the time.
 		.socdis-audit-brief {
 			display: none;
 
 			@media (max-width: 782px) {
 				display: block;
+			}
+		}
+	}
+
+	.socdis-dashboard {
+
+		&__counts {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 12px;
+			margin: 16px 0;
+
+			li {
+				margin: 0;
+			}
+
+			a {
+				background: #fff;
+				border: 1px solid #dcdcde;
+				border-radius: 4px;
+				display: block;
+				min-width: 7.5rem;
+				padding: 12px 16px;
+				text-decoration: none;
+			}
+
+			strong {
+				display: block;
+				font-size: 24px;
+				line-height: 1.2;
+			}
+		}
+
+		&__grid {
+			display: grid;
+			gap: 16px;
+			grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+		}
+
+		&__card h2 {
+			font-size: 14px;
+			margin: 0;
+		}
+
+		&__list {
+			margin: 0;
+
+			li {
+				display: flex;
+				flex-direction: column;
+				gap: 2px;
+				margin: 0 0 10px;
+			}
+		}
+	}
+
+	.socdis-popup {
+		display: grid;
+		gap: 6px 16px;
+		grid-template-columns: max-content 1fr;
+		margin: 0 0 16px;
+
+		dt {
+			font-weight: 600;
+		}
+
+		dd {
+			margin: 0;
+		}
+
+		&__text {
+			overflow-wrap: anywhere;
+			white-space: pre-wrap;
+		}
+
+		&__media {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 8px;
+
+			img {
+				border-radius: 2px;
+				height: 64px;
+				object-fit: cover;
+				width: 64px;
 			}
 		}
 	}
