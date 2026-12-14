@@ -79,7 +79,7 @@ final class KeyHealthTest extends WP_UnitTestCase {
 				'async'  => array(),
 			)
 		);
-		$test = self::registered( $tests );
+		$test  = self::registered( $tests );
 		$this->assertIsCallable( $test );
 
 		$result = call_user_func( $test );
