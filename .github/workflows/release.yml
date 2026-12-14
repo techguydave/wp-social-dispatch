@@ -1,5 +1,7 @@
 # Release: runs only for SemVer tags (vX.Y.Z, or vX.Y.Z-beta.N and vX.Y.Z-rc.N
-# for pre-releases; bin/version.php refuses any other suffix). Builds the ZIP from
+# for pre-releases; bin/version.php refuses any other suffix), or when started by
+# hand from `main` ("Run workflow"), which releases the version in the plugin
+# header and creates its tag, so no local checkout is needed. Builds the ZIP from
 # the tagged commit, scans it for secrets, writes a CycloneDX SBOM and SHA-256
 # checksums, attests provenance (public repositories), and publishes a GitHub
 # Release whose notes are the tag's CHANGELOG.md section. A pre-release tag gets
@@ -11,6 +13,9 @@ on:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
+  # Releases the version on main and tags it. Takes no inputs on purpose: what is
+  # released is decided by the reviewed version bump on main, never by a typed value.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,6 +31,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -48,15 +54,32 @@ jobs:
       - name: Check the tag against the plugin version and earlier releases
         id: version
         env:
-          TAG: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           php bin/version.php check
+          if [[ "${EVENT}" == "workflow_dispatch" ]]; then
+            # A manual run has no tag yet: it releases main's version and the
+            # publish job creates the tag on this commit.
+            [[ "${REF}" == "refs/heads/main" ]] || { echo "Run this workflow from main, not ${REF}" >&2; exit 1; }
+            TAG="v$(php bin/version.php current)"
+            if git rev-parse -q --verify "refs/tags/${TAG}" > /dev/null; then
+              echo "${TAG} is already released. Bump the version first (docs/DEVELOPMENT.md)." >&2
+              exit 1
+            fi
+          else
+            TAG="${REF_NAME}"
+          fi
           mapfile -t previous < <(git tag --list 'v*' | grep -vxF "${TAG}")
           php bin/version.php assert-tag "${TAG}" "${previous[@]}"
           version="${TAG#v}"
           grep -qE "^## \[${version//./\\.}\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for ${version}" >&2; exit 1; }
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
-          if [[ "${version}" == *-* ]]; then echo "prerelease=true"; else echo "prerelease=false"; fi >> "${GITHUB_OUTPUT}"
+          {
+            echo "version=${version}"
+            echo "tag=${TAG}"
+            if [[ "${version}" == *-* ]]; then echo "prerelease=true"; else echo "prerelease=false"; fi
+          } >> "${GITHUB_OUTPUT}"
       - name: Build assets and the ZIP
         run: |
           npm ci
@@ -154,14 +177,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ needs.build.outputs.tag }}
           VERSION: ${{ needs.build.outputs.version }}
           PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: |
           flags=()
           if [[ "${PRERELEASE}" == "true" ]]; then flags+=(--prerelease); else flags+=(--latest); fi
+          if [[ "${EVENT}" == "workflow_dispatch" ]]; then
+            # Creates the tag on the commit that was built.
+            flags+=(--target "${GITHUB_SHA}")
+          else
+            flags+=(--verify-tag)
+          fi
           gh release create "${TAG}" \
-            --verify-tag \
             --title "Social Dispatch ${VERSION}" \
             --notes-file dist/release-notes.md \
             "${flags[@]}" \

@@ -99,9 +99,12 @@ The plugin follows [Semantic Versioning 2.0.0](https://semver.org). The
    an explicit version such as `0.2.0`). This updates every version string
    and turns the Unreleased section into a dated version section. It refuses
    to release an empty section.
-3. Commit, open a pull request and merge it. Then tag the merge commit on
-   `main` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
-   `release.yml` builds and publishes the release.
+3. Commit, open a pull request and merge it.
+4. Publish it. Either open **Actions > Release > Run workflow** on GitHub and
+   run it on `main` (it releases the version now on `main` and creates the
+   tag), or tag the merge commit yourself and push the tag:
+   `git tag v0.2.0 && git push origin v0.2.0`. Either way `release.yml` builds
+   and publishes the release.
 
 ### Beta releases and release candidates
 
@@ -112,7 +115,8 @@ GitHub marks as a pre-release. Pre-release versions are `X.Y.Z-beta.N` and
 1. Start the first beta by naming it: `composer version:bump -- 0.2.0-beta.1`.
    The Unreleased section becomes `## [0.2.0-beta.1]`, which is that beta's
    release notes.
-2. Merge, then tag and push as above: `v0.2.0-beta.1`.
+2. Merge, then publish as above (run the Release workflow, or push the tag
+   `v0.2.0-beta.1`).
 3. For each further beta, record the fixes under `## [Unreleased]` and run
    `composer version:bump -- beta` (`0.2.0-beta.2`, and so on). Its section
    holds only what changed since the previous beta.
