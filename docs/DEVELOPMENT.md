@@ -46,6 +46,23 @@ environment, add `define( 'SOCDIS_ENABLE_MOCK_ADAPTER', true );` to its
 `wp-config.php`; a form to add a mock account then appears under
 Accounts and permissions. Never define it on a live site.
 
+### Development builds (no `wp-config.php` needed)
+
+On a site whose `wp-config.php` you cannot edit, install a development build
+instead. Every merge to `main` runs the **Dev build** workflow, which uploads
+`social-dispatch-X.Y.Z-dev.<run>.g<sha>.zip` as a workflow artifact: open
+Actions, **Dev build**, the latest run, and download it from Artifacts (you
+must be signed in to GitHub; artifacts are kept for 30 days). It is a normal
+plugin ZIP, so upload it under Plugins, Add New, Upload Plugin, and let
+WordPress replace the installed copy.
+
+A development build turns the mock platform on by itself, because its version
+carries the `-dev.` stamp. Releases, betas and release candidates never carry
+it, so they keep the mock platform off unless the constant is set. To turn it
+off in a development build, define `SOCDIS_ENABLE_MOCK_ADAPTER` as `false`.
+Development builds are never published on the Releases page; use them on test
+sites only.
+
 To change the PHP or WordPress version locally, create `.wp-env.override.json`
 or `.wp-env.test.override.json` (both are git-ignored). For example:
 

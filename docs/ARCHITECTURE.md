@@ -355,7 +355,7 @@ interface AuthStrategy {
 - Adapters register through the `socdis_register_adapters` filter, which receives and returns a map of slug to class name. Core never names a platform.
 - Adapters receive an `Http\Client` bound to their own host allowlist. They cannot call `wp_remote_*` directly; a Semgrep rule enforces this.
 - `Capabilities` is a value object (limits, `can_edit`, `can_delete`, `async`, `counts_graphemes`, `needs_public_media`, media rules). The editor's counters, previews and validation read it through REST, so a new adapter needs no JavaScript changes for basic support.
-- `MockAdapter` implements everything in memory or to a log, can be told to fail, delay or go async, and is registered only when `SOCDIS_ENABLE_MOCK_ADAPTER` is defined. Tests and dry runs use it. Phase 4 ships only the way to add a mock account (`POST /accounts/mock` and its form on the permissions screen); the adapter itself arrives with the job handlers in Phase 5.
+- `MockAdapter` implements everything in memory or to a log, can be told to fail, delay or go async, and is registered only when the mock platform is on. `Support\MockPlatform` is the one place that decides: `SOCDIS_ENABLE_MOCK_ADAPTER` wins when it is defined (`true` turns it on, anything else off); otherwise it is on only in a CI development build, recognised by the `X.Y.Z-dev.<run>.g<sha>` version that `bin/build-zip.sh --dev` stamps. `bin/version.php` refuses to bump to or tag such a version, so a stable, beta or release-candidate build never turns it on by itself. Tests and dry runs use it. Phase 4 ships only the way to add a mock account (`POST /accounts/mock` and its form on the permissions screen); the adapter itself arrives with the job handlers in Phase 5.
 - Future adapters fit the same shape. Strava, for example, would report `can_delete` as true and implement `publish` and `delete` as "append to activity description" and "restore original".
 
 ## 7. Credentials and encryption
@@ -395,7 +395,7 @@ Namespace `social-dispatch/v1`. Cookie authentication with the REST nonce. Every
 |---|---|---|
 | `GET /accounts` | Any grant holder, filtered to visible accounts; never includes credentials | Phase 4 |
 | `POST /accounts/{id}` (label, "different approver" setting), `POST /accounts/{id}/disconnect` | `socdis_manage_settings` | Phase 4 |
-| `POST /accounts/mock` | `socdis_manage_settings`; the route is registered only when `SOCDIS_ENABLE_MOCK_ADAPTER` is `true` | Phase 4 |
+| `POST /accounts/mock` | `socdis_manage_settings`; the route is registered only when the mock platform is on (section 6) | Phase 4 |
 | `/accounts` (connect, reconnect), `/oauth/*` | `socdis_manage_settings` | Phase 5 |
 | `GET`, `POST`, `DELETE /grants`, `GET /users/{id}/grants` | `socdis_manage_settings` | Phase 4 |
 | `POST /items` (a standalone social post) | `edit_posts` and Create on an active account | Phase 4 |

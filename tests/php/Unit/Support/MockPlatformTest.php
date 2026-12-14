@@ -1,0 +1,111 @@
+<?php
+/**
+ * Unit tests for the mock platform switch.
+ *
+ * @package SocialDispatch\Tests
+ * @since   0.2.0
+ */
+
+declare( strict_types = 1 );
+
+namespace SocialDispatch\Tests\Unit\Support;
+
+use PHPUnit\Framework\TestCase;
+use SocialDispatch\Support\MockPlatform;
+
+/**
+ * Protects the rule that the mock platform is on only for a developer's
+ * constant or a CI development build, and never in a release.
+ *
+ * @since 0.2.0
+ * @covers \SocialDispatch\Support\MockPlatform
+ */
+final class MockPlatformTest extends TestCase {
+
+	/**
+	 * Rule: only the `X.Y.Z-dev.<run>.g<sha>` stamp of bin/build-zip.sh is a development build.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @dataProvider versions
+	 *
+	 * @param string $version  A plugin version.
+	 * @param bool   $expected Whether it is a development build.
+	 * @return void
+	 */
+	public function test_only_the_ci_stamp_is_a_development_build( string $version, bool $expected ): void {
+		$this->assertSame( $expected, MockPlatform::is_dev_build( $version ) );
+	}
+
+	/**
+	 * Versions and whether each is a development build.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array<string, array{string, bool}>
+	 */
+	public static function versions(): array {
+		return array(
+			'dev build of a stable version'  => array( '0.2.0-dev.41.g2cd3aea', true ),
+			'dev build of a beta'            => array( '0.2.0-beta.1-dev.41.g2cd3aea', true ),
+			'dev build of a release cand.'   => array( '1.0.0-rc.2-dev.7.g0123456', true ),
+			'stable release'                 => array( '0.2.0', false ),
+			'beta release'                   => array( '0.2.0-beta.1', false ),
+			'release candidate'              => array( '1.0.0-rc.2', false ),
+			'empty'                          => array( '', false ),
+			'dev without run and hash'       => array( '0.2.0-dev', false ),
+			'dev without a hash'             => array( '0.2.0-dev.41', false ),
+			'hash too short'                 => array( '0.2.0-dev.41.g2cd3ae', false ),
+			'hash too long'                  => array( '0.2.0-dev.41.g2cd3aea1', false ),
+			'hash not hex'                   => array( '0.2.0-dev.41.gzzzzzzz', false ),
+			'unknown pre-release before dev' => array( '0.2.0-alpha.1-dev.41.g2cd3aea', false ),
+			'text before the version'        => array( 'v0.2.0-dev.41.g2cd3aea', false ),
+			'text after the stamp'           => array( '0.2.0-dev.41.g2cd3aea-beta.1', false ),
+			'trailing newline'               => array( "0.2.0-dev.41.g2cd3aea\n", false ),
+		);
+	}
+
+	/**
+	 * Rule: with no constant, the mock platform follows the build: on in a development build, off in a release.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_without_the_constant_only_a_development_build_turns_it_on(): void {
+		$this->assertTrue( MockPlatform::decide( '0.2.0-beta.1-dev.41.g2cd3aea', null ) );
+		$this->assertFalse( MockPlatform::decide( '0.2.0-beta.1', null ) );
+		$this->assertFalse( MockPlatform::decide( '0.2.0', null ) );
+	}
+
+	/**
+	 * Rule: a defined constant wins over the build, and only a strict `true` turns the mock platform on.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_a_defined_constant_wins_over_the_build(): void {
+		$this->assertTrue( MockPlatform::decide( '0.2.0', true ) );
+		$this->assertFalse( MockPlatform::decide( '0.2.0-dev.41.g2cd3aea', false ) );
+		$this->assertFalse( MockPlatform::decide( '0.2.0-dev.41.g2cd3aea', 1 ) );
+		$this->assertFalse( MockPlatform::decide( '0.2.0', 'true' ) );
+	}
+
+	/**
+	 * Rule: the repository's own version is never a development build, so tests and releases start with the mock platform off.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_the_plugin_header_version_is_not_a_development_build(): void {
+		$header = (string) file_get_contents( dirname( __DIR__, 4 ) . '/social-dispatch.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local file, no WordPress in the unit suite.
+
+		preg_match( '/^ \* Version:\s+(\S+)\s*$/m', $header, $found );
+		$version = $found[1] ?? '';
+
+		$this->assertNotSame( '', $version, 'The plugin header has a Version line.' );
+		$this->assertFalse( MockPlatform::is_dev_build( $version ) );
+	}
+}
