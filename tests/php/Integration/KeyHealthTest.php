@@ -44,6 +44,26 @@ final class KeyHealthTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Picks this plugin's test callback out of Site Health's list of tests.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $tests The filtered tests.
+	 * @return mixed The registered callback.
+	 */
+	private static function registered( mixed $tests ): mixed {
+		self::assertIsArray( $tests );
+		self::assertArrayHasKey( 'direct', $tests );
+		$direct = $tests['direct'];
+		self::assertIsArray( $direct );
+		self::assertArrayHasKey( KeyHealth::TEST_ID, $direct );
+		$entry = $direct[ KeyHealth::TEST_ID ];
+		self::assertIsArray( $entry );
+		self::assertArrayHasKey( 'test', $entry );
+		return $entry['test'];
+	}
+
+	/**
 	 * Section 7: the plugin registers the test with Site Health.
 	 *
 	 * @since 0.2.0
@@ -59,10 +79,11 @@ final class KeyHealthTest extends WP_UnitTestCase {
 				'async'  => array(),
 			)
 		);
-		$this->assertArrayHasKey( KeyHealth::TEST_ID, $tests['direct'] );
-		$this->assertIsCallable( $tests['direct'][ KeyHealth::TEST_ID ]['test'] );
+		$test = self::registered( $tests );
+		$this->assertIsCallable( $test );
 
-		$result = call_user_func( $tests['direct'][ KeyHealth::TEST_ID ]['test'] );
+		$result = call_user_func( $test );
+		$this->assertIsArray( $result );
 		$this->assertSame( KeyHealth::TEST_ID, $result['test'] );
 		// The test bootstrap defines SOCDIS_ENCRYPTION_KEY, so the real key ring is pinned.
 		$this->assertSame( 'good', $result['status'] );
@@ -79,7 +100,7 @@ final class KeyHealthTest extends WP_UnitTestCase {
 		$health = new KeyHealth( new KeyRing( KeyRing::generate() ) );
 		$this->assertSame( 'broken', $health->add_test( 'broken' ) );
 		$this->assertSame( array( 'direct' => 'broken' ), $health->add_test( array( 'direct' => 'broken' ) ) );
-		$this->assertArrayHasKey( KeyHealth::TEST_ID, $health->add_test( array() )['direct'] );
+		$this->assertIsCallable( self::registered( $health->add_test( array() ) ) );
 	}
 
 	/**

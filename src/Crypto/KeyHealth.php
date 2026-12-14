@@ -50,12 +50,18 @@ final class KeyHealth {
 	 * @return mixed The tests with this one added.
 	 */
 	public function add_test( mixed $tests ): mixed {
-		if ( is_array( $tests ) && ( ! isset( $tests['direct'] ) || is_array( $tests['direct'] ) ) ) {
-			$tests['direct'][ self::TEST_ID ] = array(
-				'label' => __( 'Social Dispatch encryption key', 'social-dispatch' ),
-				'test'  => array( $this, 'result' ),
-			);
+		if ( ! is_array( $tests ) ) {
+			return $tests;
 		}
+		$direct = $tests['direct'] ?? array();
+		if ( ! is_array( $direct ) ) {
+			return $tests;
+		}
+		$direct[ self::TEST_ID ] = array(
+			'label' => __( 'Social Dispatch encryption key', 'social-dispatch' ),
+			'test'  => array( $this, 'result' ),
+		);
+		$tests['direct']         = $direct;
 		return $tests;
 	}
 
