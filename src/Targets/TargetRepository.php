@@ -143,6 +143,28 @@ final class TargetRepository implements TargetStore {
 	}
 
 	/**
+	 * Lists targets that have sat in one state since before a given time.
+	 *
+	 * Finds edits and deletes whose job never reported back, so they can be released.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param State $state  The state.
+	 * @param int   $before Unix time; only targets last changed before it.
+	 * @param int   $limit  Maximum rows.
+	 * @return list<Target> The targets, oldest change first.
+	 */
+	public function stale( State $state, int $before, int $limit = 50 ): array {
+		$wpdb    = Schema::db();
+		$rows    = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE state = %s AND updated_at < %s ORDER BY updated_at LIMIT %d', Schema::targets(), $state->value, Schema::to_datetime( $before ), max( 1, $limit ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the job must see the latest state.
+		$targets = array();
+		foreach ( Schema::rows( $rows ) as $row ) {
+			$targets[] = self::hydrate( $row );
+		}
+		return $targets;
+	}
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * @since 0.2.0

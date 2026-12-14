@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 3, the REST routes and screens marked in section 9 as of Phase 4, and the send and poll job handlers, the five platform adapters, the mock adapter and account connection as of Phase 5. Edit and delete jobs, token-refresh and health jobs, and notifications are not built yet (Phase 6). Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
+Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 3, the REST routes and screens marked in section 9 as of Phase 4, the send and poll job handlers, the five platform adapters, the mock adapter and account connection as of Phase 5, and the edit and delete jobs, the daily health job, notifications and the trash rules (threat 23) as of Phase 6. Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
 
 **Baseline:** WordPress 7.2 is the current stable release. Plugin header: `Requires at least: 7.1`, `Requires PHP: 8.2`, `Update URI: false`. CI tests PHP 8.2 to 8.5 against WordPress 7.1, 7.2 and trunk (see [Decisions made](#12-decisions-made)).
 
@@ -96,7 +96,7 @@ Append-only. `id`, `created_at`, `user_id`, `user_login` (snapshot), `event`, `a
 - **Post type `socdis_social_post`:** `public => false`, `publicly_queryable => false`, `exclude_from_search => true`, `has_archive => false`, `rewrite => false`, `query_var => false`, `show_in_rest => false`, `show_in_nav_menus => false`, `can_export => false`, `show_ui => true` under the plugin's menu. Excluded from core sitemaps by filter. Reachable only through the plugin's REST routes and, in the admin, the Social Posts screens (section 9).
 - **Options:** settings, per-platform templates, enabled post types, app credentials (encrypted), `socdis_db_version`.
 - **Transients:** OAuth `state` records, per-user rate-limit counters.
-- **User meta:** dismissed notices.
+- **User meta:** `socdis_notices`, each user's pending admin notices (at most 20; dismissing one removes it). Removed at uninstall.
 
 ## 3. Per-target state machine
 
@@ -141,7 +141,7 @@ Rules that hold for every transition:
 - T9 also returns the target to `pending_approval` (T9a) when its content no longer matches the authorisation hash. On an account that is no longer active, T9 is followed at once by T12.
 - An edit made in `draft`, or in `pending_approval` by someone without Approve, is an edit under Create rights and sets `last_draft_editor_id`. An Approve holder's edit of a pending target is a review edit (section 4.2).
 - A target on a disconnected account is read-only: every transition is refused.
-- Trashing or deleting the WordPress item performs no transition. Target rows are kept. The trash screen warns when any target is `sent` and links to the Social Queue filtered to that item.
+- Trashing or deleting the WordPress item performs no transition and deletes nothing from a platform. Target rows are kept. While the item is in the trash, or once it is gone, nothing is submitted, approved or sent from it (the "content validates" guard refuses, and a send job that was already queued fails with the reason; restoring the post and retrying sends it). The user who trashed or deleted the item gets a warning notice when it has live or queued targets, linking to the item's targets, and the removal is audited (`item.trashed`, `item.deleted`). Live targets of a removed item stay visible to those who could see them (`GET /items/{id}` answers with `status` `trash` or `deleted`), so they can still be deleted from their platforms.
 - Editing a target's content in `approved`, `scheduled` or `failed` is not possible in place. The author withdraws it to `draft` first (T6), which clears the authorisation. This keeps "what was approved" equal to "what is sent"; T9 also verifies the hash as a second line of defence.
 
 ## 4. Permissions
@@ -305,22 +305,23 @@ Action Scheduler is bundled through Composer. All hooks use the group `social-di
 | `socdis_job_poll` | target ID, attempt | Follow-up for Instagram and Threads containers; attempt 0 is the watchdog for a send that never reported back |
 | `socdis_job_edit` | target ID, actor ID | T15 |
 | `socdis_job_delete` | target ID, actor ID, repost flag | T17, T18, T19 |
-| `socdis_job_refresh_token` | account ID | Token refresh |
-| `socdis_job_health` | (recurring, daily) | Token expiry warnings, revoked-access detection, quota snapshots |
+| `socdis_job_health` | (recurring, daily) | Token expiry warnings, revoked-access detection, quota snapshots; also releases edits and deletes stuck for over two hours |
 | `socdis_job_prune_audit` | (recurring, daily) | Audit retention |
 
 **Every job, before doing anything:**
 
 1. Loads the target and confirms it is in the state the job expects. Otherwise it exits quietly; this makes duplicate and stale jobs harmless.
 2. Claims the row with a conditional `UPDATE ... WHERE id = %d AND state = %s`. Zero rows changed means another worker has it.
-3. Re-checks permission for the recorded actor. Send jobs check the **authoriser** (`authorized_by` still holds Approve or Send, per `authorized_via`). Edit and delete jobs check the actor still holds Manage or Delete. A failed check never publishes: send returns the target to `pending_approval` (T9a); edit and delete return it to `sent` with an audit entry.
+3. Re-checks permission for the recorded actor. Send jobs check the **authoriser** (`authorized_by` still holds Approve or Send, per `authorized_via`). Edit and delete jobs check the actor still holds Manage or Delete. A failed check never publishes: send returns the target to `pending_approval` (T9a). An edit whose actor lost Manage is not sent: the target returns to `sent` with its earlier text (T15, audited as denied). A delete whose actor lost Delete is not sent either; the state machine has no way back from `deleting` to `sent`, so the target ends in `delete_failed` (T18) with the reason, from where someone who holds Delete can retry.
 4. Confirms the account is `active`.
 
 **Scheduling.** Times are entered and shown in the site timezone and stored in UTC.
 
 **Retry and backoff.** Adapters classify failures as `retryable` (network error, 5xx, 429), `auth` (token rejected) or `permanent` (validation, 4xx). Retryable failures re-queue with delays of 1, 5, 15, 60 and 180 minutes plus up to 20% jitter, then fail. A 429 uses the platform's own wait (`Retry-After`, `retry_after`, `estimated_time_to_regain_access`) when it is longer. `auth` failures mark the account `needs_reconnect`, fail the target and notify administrators.
 
-**Rate limits.** As built in Phase 5, the plugin does not keep its own per-account budget: when a platform says the limit is reached, the adapter returns a retryable failure carrying the platform's own wait, and the job is re-queued for then. Reading quotas ahead of time (Instagram and Threads publish quotas, the Threads delete quota) belongs to the health job of Phase 6.
+Edit and delete jobs (`Queue\SyncJob`) follow the same classes with a shorter leash, because someone is usually waiting for the answer: a retryable failure is tried again up to 4 times with the same delays, and a platform wait longer than an hour ends the job instead. A failed edit puts the earlier text back (T15); a failed delete ends in `delete_failed` (T18). Delete and repost (T19) deletes, then records a new authorisation for the actor and queues a send; if the new send is refused the target stays `deleted` with the reason. There is no token-refresh job: adapters renew a token when they use it, and the daily health check uses every account's token once a day.
+
+**Rate limits.** As built in Phase 5, the plugin does not keep its own per-account budget: when a platform says the limit is reached, the adapter returns a retryable failure carrying the platform's own wait, and the job is re-queued for then. The health job reads the quotas the platforms publish (Instagram and Threads posts in 24 hours, Threads deletes in 24 hours) and stores them with the account, for display only; the count is refreshed after each Threads delete.
 
 **Asynchronous publishing.** The send job creates the container and checks it once; media that is ready at once (most images) is published in the same job. Otherwise the container's ID is stored in `remote_state` and `socdis_job_poll` is queued for 30 seconds later. Polls repeat once a minute for up to 5 attempts, as Meta recommends, then publish or fail. For a carousel the state holds the item containers until all are ready, then the parent. No web request ever waits on a container.
 
@@ -356,14 +357,15 @@ interface AuthStrategy {
 }
 ```
 
-- A `Connection` is an account together with its decrypted credentials. It is the only way an adapter reads a token, it registers every credential with the scrubber, and `Connection::update()` is how an adapter stores a renewed token (Bluesky sessions, Threads tokens). There is no separate `refresh()` on the strategy: an adapter renews when it uses a token, which needs no scheduled job; the daily health job of Phase 6 will call `check_health()` for accounts that have been idle.
+- A `Connection` is an account together with its decrypted credentials. It is the only way an adapter reads a token, it registers every credential with the scrubber, and `Connection::update()` is how an adapter stores a renewed token (Bluesky sessions, Threads tokens). There is no separate `refresh()` on the strategy: an adapter renews when it uses a token, which needs no scheduled job; the daily health job calls `check_health()` for every active account, which also renews a token that is due.
 - Failures carry one of three kinds, `retryable`, `auth` or `permanent`, and an optional wait (`Failure`). One `Result` type serves edit, delete and health; the separate result classes sketched in Phase 1 had nothing to tell apart.
 - `connect/authorize` from the brief lives on `AuthStrategy`. This is what lets Bluesky add an OAuth strategy later beside the app-password one without touching the adapter's publishing code.
 - Adapters register through the `socdis_register_adapters` filter, which receives and returns a map of slug to a factory callable or a class name. Core never names a platform outside `Plugin::core_adapters()`.
-- Adapters receive an `Http\Requester` (the guarded `Http\Client`) bound to their own host allowlist: `discord.com`, `bsky.social`, `graph.facebook.com`, `graph.threads.com`. They cannot call `wp_remote_*` directly; a Semgrep rule enforces this. Bluesky also gets the public-fetch client, to read a linked page's title for its link card.
+- Adapters receive an `Http\Requester` (the guarded `Http\Client`) bound to their own host allowlist: `discord.com`, `bsky.social` and `video.bsky.app`, `graph.facebook.com`, `graph.threads.com`. They cannot call `wp_remote_*` directly; a Semgrep rule enforces this. Bluesky also gets the public-fetch client, to read a linked page's title for its link card.
 - Facebook Pages and Instagram share `Meta\MetaLogin` (one Meta app, one login) and `Meta\Graph` (requests and error classification); Instagram and Threads share `Meta\ContainerFlow` (create containers, wait, publish). App IDs and secrets are stored encrypted by `AppCredentials` in the options `socdis_app_meta` and `socdis_app_threads`.
 - `Capabilities` is a value object (limits, `can_edit`, `can_delete`, `async`, `counts_graphemes`, `needs_public_media`, media rules). The editor's counters, previews and validation read it through REST, so a new adapter needs no JavaScript changes for basic support.
-- `MockAdapter` implements everything in memory or to a log, can be told to fail, delay or go async, and is registered only when the mock platform is on. `Support\MockPlatform` is the one place that decides: `SOCDIS_ENABLE_MOCK_ADAPTER` wins when it is defined (`true` turns it on, anything else off); otherwise it is on only in a CI development build, recognised by the `X.Y.Z-dev.<run>.g<sha>` version that `bin/build-zip.sh --dev` stamps. `bin/version.php` refuses to bump to or tag such a version, so a stable, beta or release-candidate build never turns it on by itself. Tests and dry runs use it. A mock account is added with `POST /accounts/mock` or its form on the permissions screen. Text containing `[fail]`, `[retry]`, `[auth]` or `[async]` makes the mock adapter answer with that outcome; what it "posted" is kept in the option `socdis_mock_log`.
+- `MockAdapter` implements everything in memory or to a log, can be told to fail, delay or go async, and is registered only when the mock platform is on. `Support\MockPlatform` is the one place that decides: `SOCDIS_ENABLE_MOCK_ADAPTER` wins when it is defined (`true` turns it on, anything else off); otherwise it is on only in a CI development build, recognised by the `X.Y.Z-dev.<run>.g<sha>` version that `bin/build-zip.sh --dev` stamps. `bin/version.php` refuses to bump to or tag such a version, so a stable, beta or release-candidate build never turns it on by itself. Tests and dry runs use it. A mock account is added with `POST /accounts/mock` or its form on the permissions screen. Text containing `[fail]`, `[retry]`, `[auth]` or `[async]` makes the mock adapter answer with that outcome; what it "posted" is kept in the option `socdis_mock_log`. Edits and deletes work on that log: `[fail-edit]` or `[retry-edit]` in the new text of an edit, and `[fail-delete]`, `[retry-delete]` or `[auth-delete]` in the text of a live post, make those fail. Its health check always passes and reports a made-up quota (50 posts, 10 deletes a day, counting what the log holds and the option `socdis_mock_deletes`).
+- `Access\AdapterFeatures` tells the permission layer which platforms can edit and delete, from each adapter's `Capabilities`, so an Edit or Delete button appears only where the platform has the feature.
 - Future adapters fit the same shape. Strava, for example, would report `can_delete` as true and implement `publish` and `delete` as "append to activity description" and "restore original".
 
 ## 7. Credentials and encryption
@@ -401,8 +403,9 @@ Namespace `social-dispatch/v1`. Cookie authentication with the REST nonce. Every
 
 | Route group | Who | Built |
 |---|---|---|
-| `GET /accounts` | Any grant holder, filtered to visible accounts; never includes credentials | Phase 4 |
+| `GET /accounts` | Any grant holder, filtered to visible accounts; never includes credentials. `quota` is shown to every grant holder; `health` (last check, its error) and `token_expires_at` only to `socdis_manage_settings` | Phase 4, health fields Phase 6 |
 | `POST /accounts/{id}` (label, "different approver" setting), `POST /accounts/{id}/disconnect` | `socdis_manage_settings` | Phase 4 |
+| `POST /accounts/{id}/check` (run the health check now; returns the account with its health, expiry and quota) | `socdis_manage_settings`; 10 a minute per user | Phase 6 |
 | `POST /accounts/mock` | `socdis_manage_settings`; the route is registered only when the mock platform is on (section 6) | Phase 4 |
 | `GET /platforms` (platforms, their limits, form fields, redirect address, whether the app is set up; never a secret) | `socdis_manage_settings` | Phase 5 |
 | `POST /platforms/app` (store an app ID and secret) | `socdis_manage_settings` | Phase 5 |
@@ -410,8 +413,9 @@ Namespace `social-dispatch/v1`. Cookie authentication with the REST nonce. Every
 | `admin-post.php?action=socdis_oauth_callback` (not REST: where a platform sends the user back) | Logged in, `socdis_manage_settings`, single-use state and nonce | Phase 5 |
 | `GET`, `POST`, `DELETE /grants`, `GET /users/{id}/grants` | `socdis_manage_settings` | Phase 4 |
 | `POST /items` (a standalone social post) | `edit_posts` and Create on an active account | Phase 4 |
-| `GET`, `POST /items/{id}`, `POST /items/{id}/targets`, `POST /items/{id}/publish` | Per section 4.4 | Phase 4 |
-| `GET`, `POST /targets/{id}` and `POST /targets/{id}/{transition}` | The matching target-level capability | Phase 4 |
+| `GET`, `POST /items/{id}`, `POST /items/{id}/targets`, `POST /items/{id}/publish` | Per section 4.4. `GET` also answers for an item in the trash or deleted, to users who can view at least one of its targets | Phase 4, removed items Phase 6 |
+| `GET`, `POST /targets/{id}` and `POST /targets/{id}/{transition}` | The matching target-level capability. The `edit`, `delete` and `delete_and_repost` transitions queue the jobs of section 5; editing a live post changes its text only | Phase 4, jobs Phase 6 |
+| `admin-post.php?action=socdis_dismiss_notice` (not REST: the Dismiss button of a notice) | Logged in, nonce; removes only the current user's own notices | Phase 6 |
 | `POST /targets/bulk` | Checked per target; at most 50 targets a call | Phase 4 |
 | `GET /queue` | Any grant holder; rows filtered by section 4.4 | Phase 4 |
 | `/audit` | `socdis_manage_settings` | Later |
@@ -434,7 +438,7 @@ Admin forms that are not REST (`admin-post.php` handlers such as the OAuth callb
 
 **OAuth callback.** `state` is 32 random bytes, stored hashed in a transient keyed to the user ID with a 10-minute life, and deleted on first use. The callback also requires the logged-in user to match and hold `socdis_manage_settings`. The redirect URI is a fixed `admin-post.php?action=socdis_oauth_callback&platform=…` URL, HTTPS only, compared exactly. PKCE (S256) is used where the platform supports it; the verifier is stored with the state record. An authorization code is exchanged once; a replay finds no state record and is refused.
 
-**Rate limits per user:** connect attempts (10 a minute), grant changes (60 a minute) and bulk actions (10 a minute) each have a sliding-window counter. Exceeding it returns `429` and writes an audit entry.
+**Rate limits per user:** connect attempts (10 a minute), account checks (10 a minute), grant changes (60 a minute) and bulk actions (10 a minute) each have a sliding-window counter. Exceeding it returns `429` and writes an audit entry.
 
 ## 10. Threat model
 
@@ -498,15 +502,19 @@ Out of scope: an attacker who is already a WordPress administrator, can write fi
 | 20 | Read other authors' drafts | X3 | A4 | Create-based access requires `edit_post` on the item; partial visibility returns label and state only |
 | 21 | Front-end exposure of social posts | X1 | A4 | Post type is non-public with no rewrite, query var, feed, search, sitemap or core REST exposure |
 | 22 | Platform returns a hostile or huge response | X6 | A7 | Response size caps; JSON decoded to arrays, never unserialised; fields validated before storage |
-| 23 | Deleting a WordPress post silently wipes live social posts, or hides them | X3 (or accident) | A3 | Trash never deletes remotely; targets are kept and a warning links to them |
+| 23 | Deleting a WordPress post silently wipes live social posts, or hides them | X3 (or accident) | A3 | Trash never deletes remotely; targets are kept and stay visible, the removal is audited and a warning links to them; nothing is submitted or sent from a trashed or deleted post (section 3) |
 | 24 | Data left behind, or lost, at uninstall | (operator error) | A1, A4 | Uninstall removes tables and options only when the setting is on; credentials are wiped on disconnect regardless |
 | 25 | Compromised dependency or workflow | X7 | A1, A7 | Minimal dependencies; lockfile-exact builds; pinned action SHAs; least-privilege workflow permissions; audit, licence and secret scans; SBOM and provenance on releases |
 | 26 | Telemetry or unexpected outbound calls | (privacy) | A4 | None exist; the HTTP wrapper is the only outbound path and it allows platform hosts only |
 
 ## 11. Notifications and health
 
-- **Notifier:** email plus a per-user admin notice. Approvers of an account are told when a target becomes pending there. Authors are told on approval, rejection (with the comment), failure, and when an approver changed their content. Message bodies never include tokens or raw platform payloads.
-- **Health job (daily):** refreshes Threads tokens older than 24 hours and Bluesky sessions; checks Meta tokens with a cheap read; warns by notice and email 14, 7 and 1 days before a known expiry and immediately when access is revoked; refreshes quota snapshots, including the Threads "deletes left today" figure shown beside every Threads delete button.
+As built in Phase 6 (`src/Notifications/`, `src/Health/`, `src/Admin/Notices.php`):
+
+- **Notifier:** email plus a per-user admin notice. Approvers of an account (found from its grants, then checked with the resolver, so the list follows the same rule as the Approve button) are told when a target becomes pending there. Authors are told on approval, rejection (with the comment), failure, and when an approver changed their content; the author and whoever asked are told when an edit or delete of a live post fails. A published post leaves a notice but sends no email. Nobody is told about their own action. Message bodies never include tokens or raw platform payloads, and a notice's text is escaped when shown. Emails can be turned off for the site with the `email_notifications` setting or per message with the `socdis_notification_email` filter (docs/HOOKS.md).
+- **Notices** are shown on the Dashboard, on lists of posts and on the plugin's own screens, newest first, five at a time, each with a Dismiss button (a nonce-checked form).
+- **Health job (daily, `Health\AccountMonitor`):** calls each active or needs-reconnect account's `check_health()`, which also renews Threads tokens and Bluesky sessions that are due. Only rejected credentials change an account's status: the account is marked `needs_reconnect` at once and settings managers get a notice and an email, once per outage; a platform that is merely unreachable leaves the account usable and records the (scrubbed) error. An account that passes again returns to `active`. Managers are warned by notice and email 14, 7 and 1 days before a known token expiry, once per step. The check stores the quota figures the platform reports (Instagram and Threads posts in 24 hours; Threads deletes in 24 hours, shown beside every Threads delete button).
+- **Check now:** managers can run the same check for one account from the permissions screen (`POST /accounts/{id}/check`).
 - **Reconnect** runs the connect flow again for the same account and replaces credentials in place, keeping the account ID, grants and targets.
 
 ## 12. Decisions made

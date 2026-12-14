@@ -22,6 +22,7 @@ use SocialDispatch\Permissions\Action;
 use SocialDispatch\Permissions\TargetAbility;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Settings;
+use SocialDispatch\Targets\ItemState;
 use SocialDispatch\Targets\TargetRepository;
 use SocialDispatch\Workflow\State;
 use SocialDispatch\Workflow\Transition;
@@ -372,7 +373,10 @@ final class ItemsController extends Controller {
 	private function respond( int $item_id, bool $created = false ): WP_REST_Response|WP_Error {
 		$post    = self::item( $item_id );
 		$user_id = get_current_user_id();
-		if ( null === $post || ! $this->visible( $post, $user_id ) ) {
+		if ( null === $post ) {
+			return $this->respond_removed( $item_id, $user_id );
+		}
+		if ( ! $this->visible( $post, $user_id ) ) {
 			return self::denied();
 		}
 
@@ -400,10 +404,50 @@ final class ItemsController extends Controller {
 				// The text of someone else's draft is content: only its editors and those who may view a target's content get it, and the latter read it from the target.
 				'text'               => $social && $can_edit ? $post->post_content : null,
 				'can_edit'           => $can_edit,
+				'status'             => ItemState::PRESENT,
 				'targets'            => $targets,
 				'available_accounts' => $available,
 			),
 			$created ? 201 : 200
+		);
+	}
+
+	/**
+	 * Responds with what is left of an item whose post is in the trash or was deleted.
+	 *
+	 * Its targets are kept (threat 23), and a live post must stay reachable so
+	 * that someone with the Delete right can still remove it from its
+	 * platform. Only the targets are shown, each as far as the user may see
+	 * it; a user who may view none of them gets the uniform denial, exactly as
+	 * for an item that never existed.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $item_id The item.
+	 * @param int $user_id The user.
+	 * @return WP_REST_Response|WP_Error The response.
+	 */
+	private function respond_removed( int $item_id, int $user_id ): WP_REST_Response|WP_Error {
+		$targets = array();
+		$visible = false;
+		foreach ( $item_id > 0 ? $this->targets->for_item( $item_id ) : array() as $target ) {
+			$visible   = $visible || $this->presenter->can_view( $target, $user_id );
+			$targets[] = $this->presenter->present( $target, $user_id );
+		}
+		if ( ! $visible ) {
+			return self::denied();
+		}
+		return new WP_REST_Response(
+			array(
+				'id'                 => $item_id,
+				'is_social_post'     => false,
+				'title'              => TargetPresenter::item_title( $item_id ),
+				'text'               => null,
+				'can_edit'           => false,
+				'status'             => ItemState::of( $item_id ),
+				'targets'            => $targets,
+				'available_accounts' => array(),
+			)
 		);
 	}
 }

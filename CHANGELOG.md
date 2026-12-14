@@ -29,6 +29,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The mock account form now explains what a mock account is and what to type: any name you like, since it imitates no particular network and is not a handle.
 - A Site Health test, "Social Dispatch encryption key", that says where the key comes from and warns when changing the WordPress security keys would make stored credentials unreadable.
 
+- Edit a published post from WordPress where the platform allows it (Facebook Pages and Discord): the text is changed in place. Media of a live post cannot be changed. Where a platform has no editing (Instagram, Threads and Bluesky), "Delete and repost" does it in two steps.
+- Delete a published post from its platform, with a confirmation. A failed delete can be retried, and temporary failures are retried automatically.
+- Notifications, by email and as a notice in the WordPress admin: approvers are told when a post is waiting for approval; authors when theirs is approved, rejected (with the comment), changed by a reviewer, or fails; administrators when an account needs reconnecting or its login is about to expire (14, 7 and 1 days before). A published post leaves a notice only. Nobody is notified of their own action. Developers can turn emails off per event with the `socdis_notification_email` filter.
+- Daily account check: each account's connection is tested once a day, a refused login is reported at once, and an account that works again is restored. Administrators can run the check for one account with "Check now" on the Accounts and permissions screen, which also shows when the login expires.
+- Posting limits: Instagram and Threads accounts show how many posts they have left today, and Threads shows the deletes left beside its Delete button.
+- Bluesky: one MP4 video per post, up to 50 MB, with alt text. The post appears once Bluesky has processed the video.
+- Trashing or deleting a WordPress post no longer leaves its social posts unattended: you are told which ones are still live (they are never removed from a platform automatically) with a link to review them, queued ones are not sent while the post is in the trash, and nothing can be submitted or sent from a trashed post.
+- For developers: actions `socdis_target_content_edited`, `socdis_account_needs_reconnect` and `socdis_account_token_expiring`; the mock platform can edit and delete, and `[fail-edit]`, `[retry-edit]`, `[fail-delete]`, `[retry-delete]` and `[auth-delete]` choose the outcome.
+
 ### Changed
 
 - The encryption key no longer needs a line in wp-config.php. Without `SOCDIS_ENCRYPTION_KEY`, the key is derived from WordPress's own `LOGGED_IN_KEY` and `LOGGED_IN_SALT`. Setting `SOCDIS_ENCRYPTION_KEY` still works, takes priority, and protects stored credentials from a change of those security keys.

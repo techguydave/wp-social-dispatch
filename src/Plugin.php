@@ -6,8 +6,7 @@
  * main plugin file calls Plugin::instance()->boot(), and this class registers
  * every WordPress hook the plugin needs, and builds the core services (storage,
  * permissions, workflow, audit) on first use, the REST controllers, and the
- * admin and block editor screens. Later phases add the job handlers and
- * adapters here.
+ * admin and block editor screens, the job handlers and the adapters.
  *
  * @package SocialDispatch
  * @since   0.1.0
@@ -17,8 +16,8 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch;
 
+use SocialDispatch\Access\AdapterFeatures;
 use SocialDispatch\Access\MetaCapabilities;
-use SocialDispatch\Access\NoPlatformFeatures;
 use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Access\WpUserDirectory;
 use SocialDispatch\Accounts\AccountRepository;
@@ -36,6 +35,8 @@ use SocialDispatch\Adapters\Meta\MetaLogin;
 use SocialDispatch\Adapters\Meta\ThreadsAdapter;
 use SocialDispatch\Adapters\Mock\MockAdapter;
 use SocialDispatch\Adapters\Registry;
+use SocialDispatch\Admin\ItemLifecycle;
+use SocialDispatch\Admin\Notices;
 use SocialDispatch\Admin\OAuthCallback;
 use SocialDispatch\Admin\SocialPostsScreen;
 use SocialDispatch\Audit\AuditLog;
@@ -45,11 +46,16 @@ use SocialDispatch\Crypto\KeyRing;
 use SocialDispatch\Database\Migrator;
 use SocialDispatch\Grants\GrantRepository;
 use SocialDispatch\Grants\GrantService;
+use SocialDispatch\Health\AccountMonitor;
 use SocialDispatch\Http\Client;
+use SocialDispatch\Notifications\NoticeStore;
+use SocialDispatch\Notifications\Notifier;
+use SocialDispatch\Notifications\Recipients;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Queue\ActionSchedulerQueue;
 use SocialDispatch\Queue\SendJob;
+use SocialDispatch\Queue\SyncJob;
 use SocialDispatch\Rest\AccountsController;
 use SocialDispatch\Rest\ConnectController;
 use SocialDispatch\Rest\Controller;
@@ -177,6 +183,12 @@ final class Plugin {
 		add_action( ActionSchedulerQueue::PRUNE_AUDIT, array( $this, 'prune_audit_log' ) );
 		add_action( ActionSchedulerQueue::SEND, array( $this, 'run_send_job' ), 10, 1 );
 		add_action( ActionSchedulerQueue::POLL, array( $this, 'run_poll_job' ), 10, 2 );
+		add_action( ActionSchedulerQueue::EDIT, array( $this, 'run_edit_job' ), 10, 2 );
+		add_action( ActionSchedulerQueue::DELETE, array( $this, 'run_delete_job' ), 10, 3 );
+		add_action( ActionSchedulerQueue::HEALTH, array( $this, 'run_health_job' ) );
+		$this->notifier()->register();
+		( new Notices( $this->notice_store() ) )->register();
+		( new ItemLifecycle( $this->targets(), $this->notice_store(), $this->audit() ) )->register();
 		add_action( 'admin_post_' . ConnectService::CALLBACK_ACTION, array( $this, 'handle_oauth_callback' ) );
 
 		/**
@@ -334,10 +346,10 @@ final class Plugin {
 	 */
 	public function register_rest_routes(): void {
 		$limiter   = new RateLimiter( new SystemClock() );
-		$presenter = new TargetPresenter( $this->authorizer(), $this->accounts(), new EffectiveContent() );
+		$presenter = new TargetPresenter( $this->authorizer(), $this->accounts(), new EffectiveContent(), $this->registry() );
 
 		$controllers = array(
-			new AccountsController( $this->accounts(), $this->resolver(), $this->audit() ),
+			new AccountsController( $this->accounts(), $this->resolver(), $this->audit(), $this->monitor(), $limiter ),
 			new ConnectController( $this->registry(), $this->connect_service(), $this->app_credentials(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
 			new GrantsController( $this->grant_service(), $this->grants(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
 			new ItemsController( $this->workflow(), $this->targets(), $this->accounts(), $this->authorizer(), $presenter ),
@@ -503,6 +515,45 @@ final class Plugin {
 	}
 
 	/**
+	 * Runs an edit job (section 5).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $target_id The target ID.
+	 * @param mixed $actor_id  The user who saved the edit.
+	 * @return void
+	 */
+	public function run_edit_job( $target_id, $actor_id = 0 ): void {
+		$this->sync_job()->edit( $target_id, $actor_id );
+	}
+
+	/**
+	 * Runs a delete job (section 5).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $target_id The target ID.
+	 * @param mixed $actor_id  The user who asked for the delete.
+	 * @param mixed $repost    Whether to publish the target again afterwards.
+	 * @return void
+	 */
+	public function run_delete_job( $target_id, $actor_id = 0, $repost = false ): void {
+		$this->sync_job()->delete( $target_id, $actor_id, $repost );
+	}
+
+	/**
+	 * Runs the daily health job: checks every account, then releases edits and deletes that never finished.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function run_health_job(): void {
+		$this->monitor()->run();
+		$this->sync_job()->release_stuck();
+	}
+
+	/**
 	 * Receives the user back from a platform's OAuth screen.
 	 *
 	 * @since 0.2.0
@@ -574,10 +625,68 @@ final class Plugin {
 				$this->registry(),
 				$this->content_builder(),
 				new ActionSchedulerQueue(),
+				$this->monitor(),
+				new SystemClock()
+			)
+		);
+	}
+
+	/**
+	 * The edit and delete job handler.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return SyncJob The service.
+	 */
+	public function sync_job(): SyncJob {
+		return $this->service(
+			SyncJob::class,
+			fn (): SyncJob => new SyncJob(
+				$this->workflow(),
+				$this->targets(),
+				$this->accounts(),
+				$this->registry(),
+				$this->content_builder(),
+				new ActionSchedulerQueue(),
+				$this->authorizer(),
+				$this->monitor(),
 				$this->audit(),
 				new SystemClock()
 			)
 		);
+	}
+
+	/**
+	 * Account health checks, and the one place an account is marked as needing reconnection.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return AccountMonitor The service.
+	 */
+	public function monitor(): AccountMonitor {
+		return $this->service( AccountMonitor::class, fn (): AccountMonitor => new AccountMonitor( $this->accounts(), $this->registry(), $this->audit(), new SystemClock() ) );
+	}
+
+	/**
+	 * Per-user admin notices.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return NoticeStore The service.
+	 */
+	public function notice_store(): NoticeStore {
+		return $this->service( NoticeStore::class, static fn (): NoticeStore => new NoticeStore() );
+	}
+
+	/**
+	 * Email and admin-notice notifications.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return Notifier The service.
+	 */
+	public function notifier(): Notifier {
+		return $this->service( Notifier::class, fn (): Notifier => new Notifier( $this->notice_store(), new Recipients( $this->grants(), $this->resolver() ), $this->accounts() ) );
 	}
 
 	/**
@@ -683,7 +792,7 @@ final class Plugin {
 	 * @return TargetAuthorizer The service.
 	 */
 	public function authorizer(): TargetAuthorizer {
-		return $this->service( TargetAuthorizer::class, fn (): TargetAuthorizer => new TargetAuthorizer( $this->resolver(), $this->accounts(), new NoPlatformFeatures() ) );
+		return $this->service( TargetAuthorizer::class, fn (): TargetAuthorizer => new TargetAuthorizer( $this->resolver(), $this->accounts(), new AdapterFeatures( $this->registry() ) ) );
 	}
 
 	/**

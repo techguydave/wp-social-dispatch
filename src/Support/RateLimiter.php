@@ -52,10 +52,19 @@ final class RateLimiter {
 	 * @since 0.2.0
 	 * @var array<string, int>
 	 */
+	/**
+	 * Bucket for on-demand account health checks, each of which calls a platform.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const HEALTH = 'health';
+
 	private const LIMITS = array(
 		self::GRANTS  => 60,
 		self::BULK    => 10,
 		self::CONNECT => 10,
+		self::HEALTH  => 10,
 	);
 
 	/**

@@ -62,6 +62,14 @@ final class ActionSchedulerQueue implements JobQueue {
 	public const DELETE = 'socdis_job_delete';
 
 	/**
+	 * Daily account health job hook.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const HEALTH = 'socdis_job_health';
+
+	/**
 	 * Audit retention job hook.
 	 *
 	 * @since 0.2.0
@@ -147,6 +155,35 @@ final class ActionSchedulerQueue implements JobQueue {
 	}
 
 	/**
+	 * Queues another try of an edit job, after a wait.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $target_id The target.
+	 * @param int $actor_id  The editor.
+	 * @param int $timestamp When to run, as a Unix time.
+	 * @return void
+	 */
+	public function schedule_edit( int $target_id, int $actor_id, int $timestamp ): void {
+		as_schedule_single_action( $timestamp, self::EDIT, array( $target_id, $actor_id ), self::GROUP );
+	}
+
+	/**
+	 * Queues another try of a delete job, after a wait.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int  $target_id The target.
+	 * @param int  $actor_id  The deleting user.
+	 * @param bool $repost    Whether to repost after.
+	 * @param int  $timestamp When to run, as a Unix time.
+	 * @return void
+	 */
+	public function schedule_delete( int $target_id, int $actor_id, bool $repost, int $timestamp ): void {
+		as_schedule_single_action( $timestamp, self::DELETE, array( $target_id, $actor_id, $repost ), self::GROUP );
+	}
+
+	/**
 	 * Queues a follow-up check of a target that is being sent.
 	 *
 	 * Attempt 0 is the watchdog that notices a send job that died mid-call;
@@ -176,7 +213,7 @@ final class ActionSchedulerQueue implements JobQueue {
 	}
 
 	/**
-	 * Makes sure the daily audit pruning job is scheduled.
+	 * Makes sure the daily jobs are scheduled: audit pruning and the account health check.
 	 *
 	 * @since 0.2.0
 	 *
@@ -185,6 +222,9 @@ final class ActionSchedulerQueue implements JobQueue {
 	public static function ensure_recurring(): void {
 		if ( false === as_has_scheduled_action( self::PRUNE_AUDIT, array(), self::GROUP ) ) {
 			as_schedule_recurring_action( time() + HOUR_IN_SECONDS, DAY_IN_SECONDS, self::PRUNE_AUDIT, array(), self::GROUP );
+		}
+		if ( false === as_has_scheduled_action( self::HEALTH, array(), self::GROUP ) ) {
+			as_schedule_recurring_action( time() + 10 * MINUTE_IN_SECONDS, DAY_IN_SECONDS, self::HEALTH, array(), self::GROUP );
 		}
 	}
 }

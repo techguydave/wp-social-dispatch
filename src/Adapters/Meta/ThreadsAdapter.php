@@ -426,16 +426,35 @@ final class ThreadsAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * Checks that the stored token still works for the account.
+	 * Checks that the stored token still works for the account, and reads how much of the daily post and delete allowances is used.
+	 *
+	 * Reading the token also renews it when it is due, which is what keeps an
+	 * idle account from expiring. A failed quota read is not a failed check:
+	 * the token already proved itself.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @param Connection $connection The account.
-	 * @return Result Ok, or why not.
+	 * @return Result Ok, with the quota when Threads reported it, or why not.
 	 */
 	public function check_health( Connection $connection ): Result {
-		$answer = $this->graph->data( 'GET', $connection->account->remote_id, array( 'fields' => 'id' ), $this->token( $connection ) );
-		return $answer instanceof Failure ? Result::failed( $answer ) : Result::ok();
+		$token  = $this->token( $connection );
+		$answer = $this->graph->data( 'GET', $connection->account->remote_id, array( 'fields' => 'id' ), $token );
+		if ( $answer instanceof Failure ) {
+			return Result::failed( $answer );
+		}
+		$limit = $this->graph->data( 'GET', $connection->account->remote_id . '/threads_publishing_limit', array( 'fields' => 'quota_usage,config,delete_quota_usage,delete_config' ), $token );
+		$row   = $limit instanceof Failure ? array() : ( Data::rows( $limit, 'data' )[0] ?? array() );
+		$quota = array();
+		if ( Data::int( $row, 'config', 'quota_total' ) > 0 ) {
+			$quota['posts_used']  = Data::int( $row, 'quota_usage' );
+			$quota['posts_total'] = Data::int( $row, 'config', 'quota_total' );
+		}
+		if ( Data::int( $row, 'delete_config', 'quota_total' ) > 0 ) {
+			$quota['deletes_used']  = Data::int( $row, 'delete_quota_usage' );
+			$quota['deletes_total'] = Data::int( $row, 'delete_config', 'quota_total' );
+		}
+		return array() === $quota ? Result::ok() : Result::ok( array( 'quota' => $quota ) );
 	}
 
 	/**

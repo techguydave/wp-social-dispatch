@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Tests\Integration;
 
+use SocialDispatch\Adapters\Data;
 use SocialDispatch\Crypto\Secret;
 use SocialDispatch\Database\Schema;
 use SocialDispatch\Plugin;
@@ -152,6 +153,25 @@ abstract class IntegrationTestCase extends WP_UnitTestCase {
 			}
 		}
 		return $rows;
+	}
+
+	/**
+	 * The emails WordPress "sent" since the mailer was last reset, oldest first.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return list<array{to: string, body: string}> First recipient and body of each.
+	 */
+	protected static function mails(): array {
+		$mailer = tests_retrieve_phpmailer_instance();
+		$mails  = array();
+		foreach ( self::rows( $mailer instanceof \MockPHPMailer ? $mailer->mock_sent : array() ) as $mail ) {
+			$mails[] = array(
+				'to'   => Data::str( $mail, 'to', '0', '0' ),
+				'body' => Data::str( $mail, 'body' ),
+			);
+		}
+		return $mails;
 	}
 
 	/**

@@ -150,7 +150,7 @@ All rows are **[P]**, read from the `bluesky-social/bsky-docs` and `bluesky-soci
 | Rich text | Links, mentions and hashtags are facets with **UTF-8 byte offsets**. The adapter generates link and hashtag facets. |
 | Languages | Up to 3 `langs` per post, taken from the site locale. |
 | Images | Up to 4 per post. Each `image/*` blob up to 2,000,000 bytes. `alt` is required by the schema (may be empty). `aspectRatio` is optional and should be sent. |
-| Video | One `video/mp4` per post, up to 300,000,000 bytes. Up to 20 caption files. Uploaded through `video.bsky.app` and polled with `getJobStatus`. The account's email must be verified, and there are daily video limits. |
+| Video | One `video/mp4` per post, up to 300,000,000 bytes. Up to 20 caption files. Uploaded through `video.bsky.app` and polled with `getJobStatus`. The account's email must be verified, and there are daily video limits. As built (Phase 6): the plugin uploads one MP4 of at most 50,000,000 bytes, because it reads the file into memory to send it; no caption files; the post is created only once the video is processed. |
 | Link card | `app.bsky.embed.external` with `uri`, `title`, `description` and an optional `thumb` blob up to 1,000,000 bytes. The client builds the card; Bluesky does not fetch it. A post has one embed, so a link card cannot be combined with images or video. |
 | Edit | Not supported for posts. The UI offers "delete and repost". |
 | Delete | `com.atproto.repo.deleteRecord`. |
@@ -193,7 +193,7 @@ All rows are **[P]**, read from the `discord/discord-api-docs` repository, unles
 
 ## Items to confirm with live calls
 
-Phase 5 was built and tested against recorded answers shaped like the documentation's examples; no live account or app was available. Everything below is therefore still open, and the first real post on each platform should be treated as a test.
+Phases 5 and 6 were built and tested against recorded answers shaped like the documentation's examples; no live account or app was available. Everything below is therefore still open, and the first real post on each platform should be treated as a test.
 
 1. Facebook: message length limit; multi-photo count limit; video limits; that the token endpoint enforces the PKCE verifier.
 2. Instagram: caption, hashtag and mention limits; the real publish quota; that `DELETE` (not `POST`) is the working method; whether publishing accepts the Page token or needs the user token.
@@ -204,3 +204,6 @@ Phase 5 was built and tested against recorded answers shaped like the documentat
 7. Facebook and Instagram: that the token exchange accepts its parameters in a POST body (the documentation shows GET; POST keeps the app secret out of URLs).
 8. Threads: that `threads_delete` is offered to testers; that the redirect address with a query string is accepted as a Redirect Callback URL.
 9. Bluesky: handles on custom domains hosted by Bluesky sign in through `bsky.social`.
+10. Bluesky video (Phase 6): that `getSession` names the account's server in `didDoc` for an app-password session; that `uploadVideo` accepts the `getServiceAuth` token described in the video tutorial; the shape of its answer for a video it has seen before; the daily video limits.
+11. Instagram and Threads (Phase 6): that `content_publishing_limit` and `threads_publishing_limit` answer with the user token and the fields the health check asks for.
+12. Facebook and Discord (Phase 6): editing a live post's text with the token or webhook the plugin holds. All five platforms: deleting.

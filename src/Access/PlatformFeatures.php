@@ -13,8 +13,8 @@ namespace SocialDispatch\Access;
 /**
  * Answers whether a platform can edit or delete a published post.
  *
- * The adapter registry will implement this from each adapter's Capabilities
- * (section 6). Until adapters exist, NoPlatformFeatures answers "no".
+ * AdapterFeatures answers from each adapter's Capabilities (section 6). The
+ * interface keeps the permission checks free of the adapters themselves.
  *
  * @since 0.2.0
  */

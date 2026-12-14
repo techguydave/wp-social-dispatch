@@ -313,16 +313,37 @@ final class InstagramAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * Checks that the stored token still works for the account.
+	 * Checks that the stored token still works for the account, and reads how much of the daily post allowance is used.
+	 *
+	 * Meta's own pages disagree on the allowance (50 or 100 posts a day), so
+	 * the figure shown comes from the account itself. A failed quota read is
+	 * not a failed check: the token already proved itself.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @param Connection $connection The account.
-	 * @return Result Ok, or why not.
+	 * @return Result Ok, with the quota when Instagram reported it, or why not.
 	 */
 	public function check_health( Connection $connection ): Result {
-		$answer = $this->graph->data( 'GET', $connection->account->remote_id, array( 'fields' => 'id' ), $connection->credential( 'access_token' ) );
-		return $answer instanceof Failure ? Result::failed( $answer ) : Result::ok();
+		$token  = $connection->credential( 'access_token' );
+		$answer = $this->graph->data( 'GET', $connection->account->remote_id, array( 'fields' => 'id' ), $token );
+		if ( $answer instanceof Failure ) {
+			return Result::failed( $answer );
+		}
+		$limit = $this->graph->data( 'GET', $connection->account->remote_id . '/content_publishing_limit', array( 'fields' => 'quota_usage,config' ), $token );
+		$row   = $limit instanceof Failure ? array() : ( Data::rows( $limit, 'data' )[0] ?? array() );
+		$total = Data::int( $row, 'config', 'quota_total' );
+		if ( $total <= 0 ) {
+			return Result::ok();
+		}
+		return Result::ok(
+			array(
+				'quota' => array(
+					'posts_used'  => Data::int( $row, 'quota_usage' ),
+					'posts_total' => $total,
+				),
+			)
+		);
 	}
 
 	/**

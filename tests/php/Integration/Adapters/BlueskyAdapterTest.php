@@ -477,7 +477,184 @@ final class BlueskyAdapterTest extends AdapterTestCase {
 	}
 
 	/**
-	 * Rule: validation applies Bluesky's limits: 300 graphemes, four images of at most 2,000,000 bytes, no video yet; the link only counts when it has to go in the text.
+	 * A getSession answer of an account with a verified address, hosted on a named server.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param bool $confirmed Whether the email address is verified.
+	 * @return array<string, mixed> The body.
+	 */
+	private static function hosted( bool $confirmed = true ): array {
+		return array(
+			'did'            => self::DID,
+			'emailConfirmed' => $confirmed,
+			'didDoc'         => array(
+				'service' => array(
+					array(
+						'id'              => '#atproto_pds',
+						'type'            => 'AtprotoPersonalDataServer',
+						'serviceEndpoint' => 'https://morel.us-east.host.bsky.network',
+					),
+				),
+			),
+		);
+	}
+
+	/**
+	 * Rule: a video goes to Bluesky's video service with a short-lived upload-only token, and the post is created only once the video is processed; the token never reaches the stored state.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_a_video_is_uploaded_then_posted_once_processed(): void {
+		$blob       = array(
+			'$type'    => 'blob',
+			'ref'      => array( '$link' => 'bafkreivideo' ),
+			'mimeType' => 'video/mp4',
+			'size'     => 14,
+		);
+		$grant      = str_repeat( 'G', 40 );
+		$http       = ( new FakeRequester() )
+			->answer( 200, self::hosted() )
+			->answer( 200, array( 'token' => $grant ) )
+			->answer(
+				200,
+				array(
+					'jobId' => 'job-123',
+					'did'   => self::DID,
+					'state' => 'JOB_STATE_CREATED',
+				)
+			);
+		$adapter    = new BlueskyAdapter( $http );
+		$connection = $this->connection( 'bluesky', self::DID, self::credentials() );
+		$video      = $this->media( 'video/mp4', 'A cat running' );
+
+		$result = $adapter->publish( new Content( 'Watch this', 'https://example.org/post/', array( $video ) ), $connection );
+
+		$this->assertTrue( $result->is_pending(), 'No post exists until the video is ready.' );
+		$this->assertCount( 3, $http->requests );
+		$this->assertSame( 'https://bsky.social/xrpc/com.atproto.server.getSession', $http->requests[0]['url'] );
+		$this->assertStringStartsWith( 'https://bsky.social/xrpc/com.atproto.server.getServiceAuth?aud=did%3Aweb%3Amorel.us-east.host.bsky.network&lxm=com.atproto.repo.uploadBlob&exp=', $http->requests[1]['url'] );
+		$this->assertSame( 'POST https://video.bsky.app/xrpc/app.bsky.video.uploadVideo?did=' . rawurlencode( self::DID ) . '&name=' . basename( $video->path ), $http->line( 2 ) );
+		$this->assertSame( 'Bearer ' . $grant, $http->header( 2, 'Authorization' ), 'The upload uses the one-purpose token, not the session.' );
+		$this->assertSame( 'video/mp4', $http->header( 2, 'Content-Type' ) );
+		$this->assertSame( 'FILE-BYTES-mp4', $http->body( 2 ) );
+		$this->assertSame( 'job-123', Data::str( $result->remote_state, 'bsky_video', 'job' ) );
+		$stored = wp_json_encode( $result->remote_state );
+		$this->assertIsString( $stored );
+		$this->assertStringNotContainsString( $grant, $stored, 'Threat 15: the upload token is not kept.' );
+		$this->assertStringNotContainsString( 'ACCESS-OLD', $stored );
+
+		$target = self::remote_target( null, $result->remote_state );
+		$http->answer(
+			200,
+			array(
+				'jobStatus' => array(
+					'jobId'    => 'job-123',
+					'state'    => 'JOB_STATE_ENCODING',
+					'progress' => 40,
+				),
+			)
+		);
+		$waiting = $adapter->poll_status( $target, $connection );
+		$this->assertTrue( $waiting->is_pending() );
+		$this->assertSame( 'GET https://video.bsky.app/xrpc/app.bsky.video.getJobStatus?jobId=job-123', $http->line( 3 ) );
+		$this->assertSame( '', $http->header( 3, 'Authorization' ), 'The status check carries no credentials.' );
+
+		$http->answer(
+			200,
+			array(
+				'jobStatus' => array(
+					'jobId' => 'job-123',
+					'state' => 'JOB_STATE_COMPLETED',
+					'blob'  => $blob,
+				),
+			)
+		)->answer(
+			200,
+			array(
+				'uri' => 'at://' . self::DID . '/app.bsky.feed.post/3kvideo22',
+				'cid' => 'bafy',
+			)
+		);
+		$done = $adapter->poll_status( $target, $connection );
+
+		$this->assertTrue( $done->is_done() );
+		$this->assertSame( 'https://bsky.app/profile/' . self::DID . '/post/3kvideo22', $done->remote_url );
+		$this->assertSame( 'https://bsky.social/xrpc/com.atproto.repo.createRecord', $http->requests[5]['url'] );
+		$this->assertSame( "Watch this\n\nhttps://example.org/post/", $http->dig( 5, 'record', 'text' ), 'With a video the link goes in the text.' );
+		$this->assertSame(
+			array(
+				'$type'       => 'app.bsky.embed.video',
+				'video'       => $blob,
+				'alt'         => 'A cat running',
+				'aspectRatio' => array(
+					'width'  => 1200,
+					'height' => 800,
+				),
+			),
+			$http->dig( 5, 'record', 'embed' )
+		);
+	}
+
+	/**
+	 * Rule: a video that cannot be posted says why and creates no post: an unverified address, an account whose server is not named, a refused upload token, and a video Bluesky could not process.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_a_video_that_cannot_be_posted_is_explained(): void {
+		$connection = $this->connection( 'bluesky', self::DID, self::credentials() );
+		$content    = new Content( 'Watch', '', array( $this->media( 'video/mp4' ) ) );
+
+		$http       = ( new FakeRequester() )->answer( 200, self::hosted( false ) );
+		$unverified = ( new BlueskyAdapter( $http ) )->publish( $content, $connection )->failure;
+		$this->assertNotNull( $unverified );
+		$this->assertSame( Failure::PERMANENT, $unverified->kind );
+		$this->assertStringContainsString( 'verified email', $unverified->message );
+		$this->assertCount( 1, $http->requests, 'Nothing is uploaded for an account that cannot post video.' );
+
+		$http    = ( new FakeRequester() )->answer( 200, array( 'did' => self::DID ) );
+		$nowhere = ( new BlueskyAdapter( $http ) )->publish( $content, $connection )->failure;
+		$this->assertNotNull( $nowhere );
+		$this->assertCount( 1, $http->requests );
+
+		$http    = ( new FakeRequester() )->answer( 200, self::hosted() )->answer( 400, array( 'error' => 'InvalidRequest' ) );
+		$refused = ( new BlueskyAdapter( $http ) )->publish( $content, $connection )->failure;
+		$this->assertNotNull( $refused );
+		$this->assertCount( 2, $http->requests, 'Without an upload token the video is not sent.' );
+
+		$http   = ( new FakeRequester() )->answer(
+			200,
+			array(
+				'jobStatus' => array(
+					'jobId'   => 'job-9',
+					'state'   => 'JOB_STATE_FAILED',
+					'message' => 'Video too long',
+				),
+			)
+		);
+		$state  = array(
+			'bsky_video' => array(
+				'job'    => 'job-9',
+				'record' => array( 'text' => 'Watch' ),
+			),
+		);
+		$failed = ( new BlueskyAdapter( $http ) )->poll_status( self::remote_target( null, $state ), $connection )->failure;
+		$this->assertNotNull( $failed );
+		$this->assertSame( Failure::PERMANENT, $failed->kind );
+		$this->assertStringContainsString( 'Video too long', $failed->message );
+		$this->assertCount( 1, $http->requests, 'No post is created for a video that failed.' );
+
+		$bad = ( new BlueskyAdapter( $http ) )->poll_status( self::remote_target( null, array( 'bsky_video' => array( 'job' => 'job/../x' ) ) ), $connection );
+		$this->assertNotNull( $bad->failure, 'State that is not a job ID is not used.' );
+		$this->assertCount( 1, $http->requests );
+	}
+
+	/**
+	 * Rule: validation applies Bluesky's limits: 300 graphemes, four images of at most 2,000,000 bytes, or one MP4 video of at most 50,000,000 bytes; the link only counts when it has to go in the text.
 	 *
 	 * @since 0.2.0
 	 *
@@ -491,7 +668,9 @@ final class BlueskyAdapterTest extends AdapterTestCase {
 		$this->assertSame( array(), $adapter->validate( new Content( 'Four', '', array_fill( 0, 4, $this->media() ) ) ) );
 		$this->assertCount( 1, $adapter->validate( new Content( 'Five', '', array_fill( 0, 5, $this->media() ) ) ) );
 		$this->assertCount( 1, $adapter->validate( new Content( 'Big', '', array( $this->media( 'image/jpeg', '', 2000001 ) ) ) ), 'An oversize image with no smaller size is refused.' );
-		$this->assertNotSame( array(), $adapter->validate( new Content( 'Video', '', array( $this->media( 'video/mp4' ) ) ) ) );
+		$this->assertSame( array(), $adapter->validate( new Content( 'Video', '', array( $this->media( 'video/mp4' ) ) ) ) );
+		$this->assertNotSame( array(), $adapter->validate( new Content( 'Two videos', '', array( $this->media( 'video/mp4' ), $this->media( 'video/mp4' ) ) ) ) );
+		$this->assertNotSame( array(), $adapter->validate( new Content( 'Big video', '', array( $this->media( 'video/mp4', '', 50000001 ) ) ) ) );
 		$this->assertSame( 'bluesky', $adapter->slug() );
 		$this->assertSame( 'form', $adapter->auth()->type() );
 		$this->assertSame( array( 'handle', 'app_password' ), array_column( $adapter->auth()->fields(), 'name' ) );

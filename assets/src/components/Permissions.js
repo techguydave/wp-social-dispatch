@@ -31,6 +31,7 @@ import { addQueryArgs } from '@wordpress/url';
  */
 import { boot, errorMessage, get, send } from '../api';
 import { grantLabel } from '../labels';
+import { AccountHealth } from './AccountHealth';
 import { ConnectAccount } from './ConnectAccount';
 
 /**
@@ -142,6 +143,13 @@ export function AccountCard( { account, matrix, request, busy, onReconnect } ) {
 				</span>
 			</CardHeader>
 			<CardBody>
+				{ account.status !== 'disconnected' && (
+					<AccountHealth
+						account={ account }
+						request={ request }
+						busy={ busy }
+					/>
+				) }
 				{ active && (
 					<>
 						<div className="socdis-row">

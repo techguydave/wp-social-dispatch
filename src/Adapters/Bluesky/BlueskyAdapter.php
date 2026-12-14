@@ -25,6 +25,8 @@ use SocialDispatch\Adapters\Media;
 use SocialDispatch\Adapters\PublishResult;
 use SocialDispatch\Adapters\Result;
 use SocialDispatch\Adapters\Validator;
+use SocialDispatch\Crypto\Scrubber;
+use SocialDispatch\Crypto\Secret;
 use SocialDispatch\Http\HttpException;
 use SocialDispatch\Http\Requester;
 use SocialDispatch\Http\Response;
@@ -51,12 +53,12 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 	public const SLUG = 'bluesky';
 
 	/**
-	 * The only host API requests are sent to.
+	 * The hosts requests are sent to: Bluesky's entryway for everything, and its video service for video uploads.
 	 *
 	 * @since 0.2.0
 	 * @var list<string>
 	 */
-	public const HOSTS = array( 'bsky.social' );
+	public const HOSTS = array( 'bsky.social', 'video.bsky.app' );
 
 	/**
 	 * XRPC base URL.
@@ -73,6 +75,33 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 	 * @var string
 	 */
 	private const COLLECTION = 'app.bsky.feed.post';
+
+	/**
+	 * XRPC base URL of the video service.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	private const VIDEO_BASE = 'https://video.bsky.app/xrpc/';
+
+	/**
+	 * Largest video the plugin uploads, in bytes.
+	 *
+	 * Bluesky itself takes more, but the file is read into memory to be
+	 * sent, and a job on shared hosting does not have hundreds of megabytes.
+	 *
+	 * @since 0.2.0
+	 * @var int
+	 */
+	private const VIDEO_BYTES = 50000000;
+
+	/**
+	 * Seconds a video upload token is valid for, as Bluesky recommends.
+	 *
+	 * @since 0.2.0
+	 * @var int
+	 */
+	private const UPLOAD_TOKEN_LIFE = 1800;
 
 	/**
 	 * Largest image blob, in bytes.
@@ -137,12 +166,15 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 			text_unit: Capabilities::UNIT_GRAPHEMES,
 			text_bytes: 3000,
 			max_media: 4,
-			// Video needs Bluesky's separate upload service; see the README.
-			max_videos: 0,
+			max_videos: 1,
 			image_types: array( 'image/jpeg', 'image/png', 'image/webp', 'image/gif' ),
+			video_types: array( 'video/mp4' ),
 			image_bytes: self::IMAGE_BYTES,
+			video_bytes: self::VIDEO_BYTES,
 			alt_limit: 2000,
 			can_delete: true,
+			// Only video is processed after the upload; text and image posts are created at once.
+			async: true,
 		);
 	}
 
@@ -209,8 +241,9 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 				__( 'Enter your full handle below (such as example.bsky.social, or your own domain if you use one) and the app password, and connect.', 'social-dispatch' ),
 			),
 			'notes' => array(
-				__( 'Limits: 300 characters (counted as Bluesky counts them); up to 4 images of at most 2 MB each, with alt text. Larger images are swapped automatically for the largest size WordPress has that fits. Links and hashtags in the text become clickable; a post with a link and no images gets a link card.', 'social-dispatch' ),
-				__( 'Not supported yet: video, mentions, and accounts hosted on a server other than Bluesky\'s own (bsky.social). Posts cannot be edited on Bluesky. To revoke access, delete the app password in Bluesky.', 'social-dispatch' ),
+				__( 'Limits: 300 characters (counted as Bluesky counts them); up to 4 images of at most 2 MB each, or one MP4 video of at most 50 MB, with alt text. Larger images are swapped automatically for the largest size WordPress has that fits. Links and hashtags in the text become clickable; a post with a link and no media gets a link card.', 'social-dispatch' ),
+				__( 'Video: Bluesky processes a video before the post appears, which can take a few minutes; the post shows as "sending" meanwhile. Your Bluesky account needs a verified email address, and Bluesky limits how much video an account may post in a day.', 'social-dispatch' ),
+				__( 'Not supported yet: mentions, and accounts hosted on a server other than Bluesky\'s own (bsky.social). Posts cannot be edited on Bluesky. To revoke access, delete the app password in Bluesky.', 'social-dispatch' ),
 			),
 			'link'  => array(
 				'url'   => 'https://bsky.app/settings/app-passwords',
@@ -297,13 +330,13 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * Publishes a post: uploads its images, then creates the record.
+	 * Publishes a post: uploads its images or its video, then creates the record.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @param Content    $content    The content.
 	 * @param Connection $connection The account.
-	 * @return PublishResult Done or failed.
+	 * @return PublishResult Done or failed; pending while Bluesky processes a video.
 	 */
 	public function publish( Content $content, Connection $connection ): PublishResult {
 		$content = self::fitted( $content );
@@ -319,6 +352,11 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 		$facets = Facets::detect( $text );
 		if ( array() !== $facets ) {
 			$record['facets'] = $facets;
+		}
+
+		$videos = $content->videos();
+		if ( array() !== $videos ) {
+			return $this->publish_video( $record, $videos[0], $connection );
 		}
 
 		$images = array();
@@ -352,6 +390,206 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 			);
 		}
 
+		return $this->create( $record, $connection );
+	}
+
+	/**
+	 * Continues a video post: asks whether Bluesky has finished processing the video, and creates the post when it has.
+	 *
+	 * Text and image posts are created in one call and are never pending.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Target     $target     The target; its remote_state holds the processing job and the post waiting for it.
+	 * @param Connection $connection The account.
+	 * @return PublishResult Done, still pending or failed.
+	 */
+	public function poll_status( Target $target, Connection $connection ): PublishResult {
+		$state  = Data::arr( $target->remote_state, 'bsky_video' );
+		$job_id = Data::str( $state, 'job' );
+		$record = Data::arr( $state, 'record' );
+		if ( 1 !== preg_match( '/\A[A-Za-z0-9._:-]{1,200}\z/', $job_id ) || array() === $record ) {
+			return PublishResult::failed( Failure::permanent( __( 'Bluesky has no pending posts to check.', 'social-dispatch' ) ) );
+		}
+
+		// The video service answers this without credentials; the job ID is all it needs.
+		$response = $this->api->send( 'GET', self::VIDEO_BASE . 'app.bsky.video.getJobStatus?jobId=' . rawurlencode( $job_id ) );
+		if ( $response instanceof Failure ) {
+			return PublishResult::failed( $response );
+		}
+		$job  = Data::arr( $response->json(), 'jobStatus' );
+		$blob = Data::arr( $job, 'blob' );
+		if ( array() !== $blob ) {
+			return $this->create( self::with_video( $record, $blob, $state ), $connection );
+		}
+		if ( 'JOB_STATE_FAILED' === Data::str( $job, 'state' ) ) {
+			$reason = Data::str( $job, 'message' );
+			/* translators: %s: Bluesky's own reason. */
+			return PublishResult::failed( Failure::permanent( sprintf( __( 'Bluesky could not process the video: %s', 'social-dispatch' ), '' === $reason ? Data::str( $job, 'error' ) : $reason ) ) );
+		}
+		if ( ! $response->ok() ) {
+			return PublishResult::failed( self::failure( $response ) );
+		}
+		return PublishResult::pending( array( 'bsky_video' => $state ), 60 );
+	}
+
+	/**
+	 * Sends a video to Bluesky's video service, and creates the post at once if the video needs no processing.
+	 *
+	 * The service processes the video, stores the result in the account's
+	 * own repository and then hands back the reference the post embeds. To
+	 * let it do that it gets a short-lived token that allows nothing but an
+	 * upload to that repository. The post is created only once the video is
+	 * ready, so nobody sees a post with a missing video.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array<string, mixed> $record     The post so far: text, time, languages and facets.
+	 * @param Media                $video      The video.
+	 * @param Connection           $connection The account.
+	 * @return PublishResult Done, pending or failed.
+	 */
+	private function publish_video( array $record, Media $video, Connection $connection ): PublishResult {
+		$session = $this->call( $connection, 'GET', 'com.atproto.server.getSession' );
+		if ( $session instanceof Failure ) {
+			return PublishResult::failed( $session );
+		}
+		if ( ! $session->ok() ) {
+			return PublishResult::failed( self::failure( $session ) );
+		}
+		if ( false === ( $session->json()['emailConfirmed'] ?? null ) ) {
+			return PublishResult::failed( Failure::permanent( __( 'Bluesky only accepts video from accounts with a verified email address. Verify the address in Bluesky, then retry.', 'social-dispatch' ) ) );
+		}
+		$server = self::repository_host( $session );
+		if ( null === $server ) {
+			return PublishResult::failed( Failure::permanent( __( 'Bluesky did not say where this account is hosted, so its video cannot be uploaded.', 'social-dispatch' ) ) );
+		}
+
+		$query = http_build_query(
+			array(
+				'aud' => 'did:web:' . $server,
+				'lxm' => 'com.atproto.repo.uploadBlob',
+				'exp' => time() + self::UPLOAD_TOKEN_LIFE,
+			)
+		);
+		$grant = $this->call( $connection, 'GET', 'com.atproto.server.getServiceAuth?' . $query );
+		if ( $grant instanceof Failure ) {
+			return PublishResult::failed( $grant );
+		}
+		$token = Data::str( $grant->json(), 'token' );
+		if ( ! $grant->ok() || '' === $token ) {
+			return PublishResult::failed( self::failure( $grant ) );
+		}
+		// A credential like any other: it must not reach a message, a log or the audit trail (threat 15).
+		Scrubber::shared()->register( new Secret( $token ) );
+
+		// One video is the largest thing the plugin ever holds in memory.
+		wp_raise_memory_limit( 'admin' );
+		$bytes = file_get_contents( $video->path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- a local Media Library file, not a URL.
+		if ( false === $bytes ) {
+			/* translators: %s: file name. */
+			return PublishResult::failed( Failure::permanent( sprintf( __( '%s could not be read from the Media Library.', 'social-dispatch' ), $video->filename() ) ) );
+		}
+		$upload = $this->api->send(
+			'POST',
+			self::VIDEO_BASE . 'app.bsky.video.uploadVideo?' . http_build_query(
+				array(
+					'did'  => $connection->account->remote_id,
+					'name' => $video->filename(),
+				)
+			),
+			array(
+				'headers' => array(
+					'Authorization' => 'Bearer ' . $token,
+					'Content-Type'  => 'video/mp4',
+				),
+				'body'    => $bytes,
+				'upload'  => true,
+			)
+		);
+		unset( $bytes );
+		if ( $upload instanceof Failure ) {
+			return PublishResult::failed( $upload );
+		}
+
+		// The service answers with the job itself, or wraps it; and for a video it has seen before it answers with an error that still names the job or the finished video.
+		$body  = $upload->json();
+		$job   = array() === Data::arr( $body, 'jobStatus' ) ? ( $body ?? array() ) : Data::arr( $body, 'jobStatus' );
+		$state = array(
+			'job'    => Data::str( $job, 'jobId' ),
+			'record' => $record,
+			'alt'    => $video->alt,
+			'width'  => $video->width,
+			'height' => $video->height,
+		);
+		$blob  = Data::arr( $job, 'blob' );
+		if ( array() !== $blob ) {
+			return $this->create( self::with_video( $record, $blob, $state ), $connection );
+		}
+		if ( '' === $state['job'] ) {
+			return PublishResult::failed( self::failure( $upload ) );
+		}
+		return PublishResult::pending( array( 'bsky_video' => $state ), 15 );
+	}
+
+	/**
+	 * Adds a processed video to a post.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array<mixed> $record The post.
+	 * @param array<mixed> $blob   The video's blob reference.
+	 * @param array<mixed> $state  What was kept about the video: `alt`, `width` and `height`.
+	 * @return array<mixed> The post with its video embed.
+	 */
+	private static function with_video( array $record, array $blob, array $state ): array {
+		$embed = array(
+			'$type' => 'app.bsky.embed.video',
+			'video' => $blob,
+			'alt'   => Data::str( $state, 'alt' ),
+		);
+		if ( Data::int( $state, 'width' ) > 0 && Data::int( $state, 'height' ) > 0 ) {
+			$embed['aspectRatio'] = array(
+				'width'  => Data::int( $state, 'width' ),
+				'height' => Data::int( $state, 'height' ),
+			);
+		}
+		$record['embed'] = $embed;
+		return $record;
+	}
+
+	/**
+	 * Reads the host of the server that holds an account's repository, from its session.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Response $session A getSession response.
+	 * @return string|null The host name; null when the session does not name a valid one.
+	 */
+	private static function repository_host( Response $session ): ?string {
+		foreach ( Data::rows( $session->json(), 'didDoc', 'service' ) as $service ) {
+			if ( ! str_ends_with( Data::str( $service, 'id' ), '#atproto_pds' ) ) {
+				continue;
+			}
+			$host = wp_parse_url( Data::str( $service, 'serviceEndpoint' ), PHP_URL_HOST );
+			// Only ever used inside a `did:web:` name, but it comes from a response, so its shape is checked.
+			if ( is_string( $host ) && 1 === preg_match( '/\A(?=.{4,253}\z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z/', strtolower( $host ) ) ) {
+				return strtolower( $host );
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Creates the post record.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array<mixed> $record     The post.
+	 * @param Connection   $connection The account.
+	 * @return PublishResult Done or failed.
+	 */
+	private function create( array $record, Connection $connection ): PublishResult {
 		$response = $this->call(
 			$connection,
 			'POST',
@@ -370,20 +608,6 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 			return PublishResult::failed( self::failure( $response ) );
 		}
 		return PublishResult::done( $uri, 'https://bsky.app/profile/' . $connection->account->remote_id . '/post/' . self::rkey( $uri, $connection ) );
-	}
-
-	/**
-	 * Nothing to poll: image and text posts are created in one call.
-	 *
-	 * @since 0.2.0
-	 *
-	 * @param Target     $target     The target.
-	 * @param Connection $connection The account.
-	 * @return PublishResult A permanent failure.
-	 */
-	public function poll_status( Target $target, Connection $connection ): PublishResult {
-		unset( $target, $connection );
-		return PublishResult::failed( Failure::permanent( __( 'Bluesky has no pending posts to check.', 'social-dispatch' ) ) );
 	}
 
 	/**
@@ -450,8 +674,8 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 	/**
 	 * The text of the post.
 	 *
-	 * With images the link travels in the text. Without them it becomes a
-	 * link card, so the text need not spend characters on it.
+	 * With images or a video the link travels in the text. Without them it
+	 * becomes a link card, so the text need not spend characters on it.
 	 *
 	 * @since 0.2.0
 	 *
@@ -459,7 +683,7 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 	 * @return string The text.
 	 */
 	private static function text( Content $content ): string {
-		return array() === $content->images() && '' !== trim( $content->text ) ? trim( $content->text ) : $content->text_with_link();
+		return array() === $content->media && '' !== trim( $content->text ) ? trim( $content->text ) : $content->text_with_link();
 	}
 
 	/**

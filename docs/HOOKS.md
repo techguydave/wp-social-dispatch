@@ -50,12 +50,72 @@ add_action( 'socdis_target_transitioned', static function ( $after, $before, str
 }, 10, 4 );
 ```
 
+### `socdis_target_content_edited`
+
+Fires after the content of a draft or pending target was changed. The author
+is told about a review edit through this hook. It does not fire for an edit of
+a sent post, which is a transition (`socdis_target_transitioned` with `edit`).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `$after` | `SocialDispatch\Targets\Target` | The target after the edit. |
+| `$before` | `SocialDispatch\Targets\Target` | The target before the edit. |
+| `$actor_id` | `int` | The editing user. |
+| `$review` | `bool` | True when an Approve holder edited a pending target. |
+
+Fired in: `src/Rest/TargetsController.php`. Since: 0.2.0.
+
+```php
+add_action( 'socdis_target_content_edited', static function ( $after, $before, int $actor_id, bool $review ): void {
+	if ( $review ) {
+		// An approver changed someone else's text before approving it.
+	}
+}, 10, 4 );
+```
+
+### `socdis_account_needs_reconnect`
+
+Fires when a platform has refused an account's credentials and the account
+stops working. Fires once per outage: not again while the account still needs
+reconnecting.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `$account` | `SocialDispatch\Accounts\Account` | The account, now with the status `needs_reconnect`. Holds no credentials. |
+| `$reason` | `string` | Why, in words safe to show to users. |
+
+Fired in: `src/Health/AccountMonitor.php`. Since: 0.2.0.
+
+```php
+add_action( 'socdis_account_needs_reconnect', static function ( $account, string $reason ): void {
+	// Post to the team's chat that the account needs attention.
+}, 10, 2 );
+```
+
+### `socdis_account_token_expiring`
+
+Fires when an account's token will expire soon and the platform offers no
+silent renewal. Fires once at each of 14, 7 and 1 days before the expiry.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `$account` | `SocialDispatch\Accounts\Account` | The account. Holds no credentials. |
+| `$days` | `int` | Whole days left, never below 0. |
+
+Fired in: `src/Health/AccountMonitor.php`. Since: 0.2.0.
+
+```php
+add_action( 'socdis_account_token_expiring', static function ( $account, int $days ): void {
+	// Add a reminder to reconnect the account.
+}, 10, 2 );
+```
+
 ## Scheduled actions
 
 Queued with Action Scheduler in the `social-dispatch` group
 (`src/Queue/ActionSchedulerQueue.php`). They are hooks too, so their names and
-arguments follow the same versioning rules. The send and poll jobs have handlers since Phase 5; the edit
-and delete jobs get theirs in Phase 6.
+arguments follow the same versioning rules. All of them have handlers: send and poll since Phase 5; edit,
+delete and health since Phase 6.
 
 | Hook | Arguments | Since |
 |---|---|---|
@@ -63,6 +123,7 @@ and delete jobs get theirs in Phase 6.
 | `socdis_job_poll` | target ID, attempt (0 for the watchdog that follows every send, 1 and up for a post waiting on its media) | 0.2.0 |
 | `socdis_job_edit` | target ID, editing user ID | 0.2.0 |
 | `socdis_job_delete` | target ID, deleting user ID, repost flag | 0.2.0 |
+| `socdis_job_health` | none (daily) | 0.2.0 |
 | `socdis_job_prune_audit` | none (daily) | 0.2.0 |
 
 ## Filters
@@ -89,3 +150,23 @@ add_filter( 'socdis_register_adapters', function ( array $factories ): array {
 An adapter added this way must make its requests through a
 `SocialDispatch\Http\Client` limited to the platform's own hosts
 (`Client::for_hosts()`).
+
+### `socdis_notification_email`
+
+Filters whether a notification is also sent by email
+(`src/Notifications/Notifier.php`). The admin notice is left either way.
+
+| Parameter | Type | Description |
+|---|---|---|
+| `$send` | `bool` | Whether to send. Starts as the "email notifications" setting (on by default), and false for events that only leave a notice. |
+| `$event` | `string` | The event: `pending`, `approved`, `rejected`, `sent`, `failed`, `delete_failed`, `edit_failed`, `review_edit`, `needs_reconnect` or `token_expiring`. |
+| `$user_id` | `int` | The recipient. |
+
+Since 0.2.0.
+
+```php
+// Email failures and account problems only.
+add_filter( 'socdis_notification_email', static function ( bool $send, string $event ): bool {
+	return $send && in_array( $event, array( 'failed', 'needs_reconnect', 'token_expiring' ), true );
+}, 10, 2 );
+```

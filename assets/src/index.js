@@ -58,13 +58,16 @@ export function tabs( manageSettings ) {
 export function App() {
 	const { manageSettings, version } = boot();
 	// The OAuth callback returns to the accounts tab (`socdis_tab=permissions`); the server still decides who may use it.
-	const asked = new URLSearchParams( window.location.search ).get(
-		'socdis_tab'
-	);
+	const query = new URLSearchParams( window.location.search );
+	const asked = query.get( 'socdis_tab' );
 	const [ tab, setTab ] = useState(
 		manageSettings && asked === 'permissions' ? 'permissions' : 'queue'
 	);
-	const [ itemId, setItemId ] = useState( null );
+	// Notices and emails link straight to an item (`socdis_item=123`); the API still decides whether this user may see it.
+	const linked = parseInt( query.get( 'socdis_item' ) ?? '', 10 );
+	const [ itemId, setItemId ] = useState(
+		Number.isInteger( linked ) && linked > 0 ? linked : null
+	);
 
 	return (
 		<div className="socdis-app">

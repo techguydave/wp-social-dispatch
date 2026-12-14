@@ -33,7 +33,7 @@ if ( null !== $socdis_admin ) {
 
 // Queued jobs go first, so none runs against a table that no longer exists.
 if ( function_exists( 'as_unschedule_all_actions' ) ) {
-	foreach ( array( 'socdis_job_send', 'socdis_job_poll', 'socdis_job_edit', 'socdis_job_delete', 'socdis_job_refresh_token', 'socdis_job_health', 'socdis_job_prune_audit' ) as $socdis_hook ) {
+	foreach ( array( 'socdis_job_send', 'socdis_job_poll', 'socdis_job_edit', 'socdis_job_delete', 'socdis_job_health', 'socdis_job_prune_audit' ) as $socdis_hook ) {
 		as_unschedule_all_actions( $socdis_hook, array(), 'social-dispatch' );
 	}
 }
@@ -77,3 +77,5 @@ delete_option( 'socdis_settings' );
 delete_option( 'socdis_app_meta' );
 delete_option( 'socdis_app_threads' );
 delete_option( 'socdis_mock_log' );
+delete_option( 'socdis_mock_deletes' );
+delete_metadata( 'user', 0, 'socdis_notices', '', true );

@@ -3,7 +3,8 @@
  * Social Posts list and edit screens, the Social Queue and the block editor
  * sidebar.
  *
- * Rules protected: an administrator can grant an action from the matrix; a
+ * Rules protected: an administrator can grant an action from the matrix and
+ * check an account's health; a
  * social post is sent where the user holds Send (Example 3); a bulk action
  * reports what it changed (Example 15); and a post can be shared from the
  * block editor.
@@ -54,6 +55,25 @@ test.describe( 'Social Dispatch screens', () => {
 		await expect(
 			page.getByLabel( `Create for Author on ${ ACCOUNT }` )
 		).toBeChecked();
+	} );
+
+	test( 'an administrator checks an account and sees its health and posting limits', async ( {
+		admin,
+		page,
+	} ) => {
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch' );
+		await page
+			.getByRole( 'tab', { name: 'Accounts and permissions' } )
+			.click();
+
+		// One health block per account; the newest account is the one this suite added.
+		const health = page.locator( '.socdis-health' ).last();
+		await expect( health ).toContainText( 'Not checked yet.' );
+		await health.getByRole( 'button', { name: 'Check now' } ).click();
+		await expect( health ).toContainText( 'Working when last checked' );
+		await expect( health ).toContainText(
+			'Posts in the last 24 hours: 0 of 50'
+		);
 	} );
 
 	test( 'the connect form shows each platform its own fields and never the mock platform', async ( {
