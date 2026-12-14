@@ -29,6 +29,11 @@ use SocialDispatch\Adapters\Bluesky\BlueskyAdapter;
 use SocialDispatch\Adapters\ContentBuilder;
 use SocialDispatch\Adapters\ContentValidator;
 use SocialDispatch\Adapters\Discord\DiscordAdapter;
+use SocialDispatch\Adapters\Meta\FacebookAdapter;
+use SocialDispatch\Adapters\Meta\Graph;
+use SocialDispatch\Adapters\Meta\InstagramAdapter;
+use SocialDispatch\Adapters\Meta\MetaLogin;
+use SocialDispatch\Adapters\Meta\ThreadsAdapter;
 use SocialDispatch\Adapters\Mock\MockAdapter;
 use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Admin\OAuthCallback;
@@ -587,13 +592,27 @@ final class Plugin {
 	 */
 	private function core_adapters(): array {
 		$adapters = array(
-			DiscordAdapter::SLUG => static fn (): Adapter => new DiscordAdapter( Client::for_hosts( DiscordAdapter::HOSTS ) ),
-			BlueskyAdapter::SLUG => static fn (): Adapter => new BlueskyAdapter( Client::for_hosts( BlueskyAdapter::HOSTS ), Client::public_fetch() ),
+			DiscordAdapter::SLUG   => static fn (): Adapter => new DiscordAdapter( Client::for_hosts( DiscordAdapter::HOSTS ) ),
+			BlueskyAdapter::SLUG   => static fn (): Adapter => new BlueskyAdapter( Client::for_hosts( BlueskyAdapter::HOSTS ), Client::public_fetch() ),
+			FacebookAdapter::SLUG  => fn (): Adapter => new FacebookAdapter( $this->meta_graph(), new MetaLogin( $this->meta_graph(), $this->app_credentials() ) ),
+			InstagramAdapter::SLUG => fn (): Adapter => new InstagramAdapter( $this->meta_graph(), new MetaLogin( $this->meta_graph(), $this->app_credentials() ) ),
+			ThreadsAdapter::SLUG   => fn (): Adapter => new ThreadsAdapter( new Graph( Client::for_hosts( ThreadsAdapter::HOSTS ), ThreadsAdapter::BASE, false ), new Graph( Client::for_hosts( ThreadsAdapter::HOSTS ), ThreadsAdapter::TOKEN_BASE, false ), $this->app_credentials() ),
 		);
 		if ( MockPlatform::enabled() ) {
 			$adapters[ MockAdapter::SLUG ] = static fn (): Adapter => new MockAdapter();
 		}
 		return $adapters;
+	}
+
+	/**
+	 * The Graph API caller shared by the Facebook Pages and Instagram adapters.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return Graph The caller, limited to graph.facebook.com.
+	 */
+	private function meta_graph(): Graph {
+		return new Graph( Client::for_hosts( MetaLogin::HOSTS ), MetaLogin::BASE );
 	}
 
 	/**

@@ -141,4 +141,42 @@ final class FakeRequester implements Requester {
 		}
 		return $value;
 	}
+
+	/**
+	 * Reads a recorded request's form parameters.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $index Which request, from 0.
+	 * @return array<string, mixed> The parameters; empty when the body was not a form.
+	 */
+	public function form( int $index ): array {
+		$body = $this->requests[ $index ]['body'] ?? null;
+		return is_array( $body ) ? $body : array();
+	}
+
+	/**
+	 * Describes a recorded request as "METHOD url".
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $index Which request, from 0.
+	 * @return string The line; empty when there was no such request.
+	 */
+	public function line( int $index ): string {
+		return isset( $this->requests[ $index ] ) ? $this->requests[ $index ]['method'] . ' ' . $this->requests[ $index ]['url'] : '';
+	}
+
+	/**
+	 * Reads one header of a recorded request.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int    $index Which request, from 0.
+	 * @param string $name  The header's name.
+	 * @return string Its value; empty when absent.
+	 */
+	public function header( int $index, string $name ): string {
+		return $this->requests[ $index ]['headers'][ $name ] ?? '';
+	}
 }
