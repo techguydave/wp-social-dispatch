@@ -6,10 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Fixed
-
-- Facebook Pages: connecting no longer stops at "Invalid Scopes: publish_video". That permission is for live video and is no longer asked for.
-- Facebook Pages: the setup steps on the connect form and in the README now say which App domain and redirect address to enter in the Meta app, with your site's own domain shown, and what to do when Facebook answers "Can't load URL".
+## [0.2.0-beta.2] - 2026-12-14
 
 ### Added
 
@@ -33,7 +30,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - For developers: the `socdis_register_adapters` filter adds or removes platforms, and the mock platform now behaves like a real one (`[fail]`, `[retry]`, `[auth]` and `[async]` in the text choose the outcome).
 - The mock account form now explains what a mock account is and what to type: any name you like, since it imitates no particular network and is not a handle.
 - A Site Health test, "Social Dispatch encryption key", that says where the key comes from and warns when changing the WordPress security keys would make stored credentials unreadable.
-
 - Edit a published post from WordPress where the platform allows it (Facebook Pages and Discord): the text is changed in place. Media of a live post cannot be changed. Where a platform has no editing (Instagram, Threads and Bluesky), "Delete and repost" does it in two steps.
 - Delete a published post from its platform, with a confirmation. A failed delete can be retried, and temporary failures are retried automatically.
 - Notifications, by email and as a notice in the WordPress admin: approvers are told when a post is waiting for approval; authors when theirs is approved, rejected (with the comment), changed by a reviewer, or fails; administrators when an account needs reconnecting or its login is about to expire (14, 7 and 1 days before). A published post leaves a notice only. Nobody is notified of their own action. Developers can turn emails off per event with the `socdis_notification_email` filter.
@@ -42,7 +38,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Bluesky: one MP4 video per post, up to 50 MB, with alt text. The post appears once Bluesky has processed the video.
 - Trashing or deleting a WordPress post no longer leaves its social posts unattended: you are told which ones are still live (they are never removed from a platform automatically) with a link to review them, queued ones are not sent while the post is in the trash, and nothing can be submitted or sent from a trashed post.
 - For developers: actions `socdis_target_content_edited`, `socdis_account_needs_reconnect` and `socdis_account_token_expiring`; the mock platform can edit and delete, and `[fail-edit]`, `[retry-edit]`, `[fail-delete]`, `[retry-delete]` and `[auth-delete]` choose the outcome.
-
 - Dashboard: the Social Dispatch menu opens on a summary of posts by state, what is waiting for approval, what is scheduled next, what failed, accounts that need reconnecting and the latest activity, each shown only to those who may see it.
 - Every screen has its own place in the Social Dispatch menu: Dashboard, Social Queue, Social Posts, Calendar, Settings (accounts and permissions), and Audit log. A count beside Social Queue shows how many posts are waiting for your approval.
 - Social Queue: links for each state with counts, a search box, pages instead of "Load more", and actions on each row (approve, reject, send now, unschedule, retry and more, depending on your rights).
@@ -64,6 +59,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The mock account (development builds only) is now one of the platforms in "Connect an account" instead of a separate form.
 - For developers: `GET /queue` now pages with `page` and returns `total`, `pages` and `counts`; `before` and `next_before` are gone. New routes: `GET /audit` and `POST /grants/batch`.
 - The encryption key no longer needs a line in wp-config.php. Without `SOCDIS_ENCRYPTION_KEY`, the key is derived from WordPress's own `LOGGED_IN_KEY` and `LOGGED_IN_SALT`. Setting `SOCDIS_ENCRYPTION_KEY` still works, takes priority, and protects stored credentials from a change of those security keys.
+
+### Fixed
+
+- Facebook Pages: connecting no longer stops at "Invalid Scopes: publish_video". That permission is for live video and is no longer asked for.
+- Facebook Pages: the setup steps on the connect form and in the README now say which App domain and redirect address to enter in the Meta app, with your site's own domain shown, and what to do when Facebook answers "Can't load URL".
 
 ## [0.2.0-beta.1] - 2026-12-14
 
