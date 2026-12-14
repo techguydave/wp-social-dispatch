@@ -170,7 +170,7 @@ final class InstagramAdapter implements Adapter, AuthStrategy {
 			),
 			'notes' => array(
 				__( 'The permissions come from the configuration in your Meta app, not from Social Dispatch; publishing needs instagram_basic and instagram_content_publish. The access token belongs to the business portfolio, so it keeps working if the person who connected leaves. If the configuration gives it an expiry, the date is stored with the account and you reconnect before then. It also stops working if the app is removed from the portfolio or the Instagram account moves to another one. Meta\'s setup page offers webhooks; Social Dispatch does not use them.', 'social-dispatch' ),
-				__( 'Deleting a post from here may be refused: Meta documents deleting only for its older Facebook Login setup, with the instagram_manage_contents permission. Add that permission to the configuration if Meta offers it; if a delete is still refused, delete the post in Instagram.', 'social-dispatch' ),
+				__( 'Deleting a post from here may be refused: Meta documents deleting only for its older Facebook Login setup, and the configuration has no permission for it. If a delete is refused, delete the post in Instagram.', 'social-dispatch' ),
 				__( 'Limits: every post needs at least one image or video (no text-only posts); captions up to 2,200 characters; JPEG images only, at most 8 MB; a single video is published as a Reel; 2 to 20 items make a carousel. Links in captions are not clickable on Instagram. Publishing takes up to a few minutes because Instagram fetches and processes the media first. Posts cannot be edited.', 'social-dispatch' ),
 			),
 			'link'  => array(
