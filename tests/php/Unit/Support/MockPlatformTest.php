@@ -100,9 +100,12 @@ final class MockPlatformTest extends TestCase {
 	 * @return void
 	 */
 	public function test_the_plugin_header_version_is_not_a_development_build(): void {
-		$header = (string) file_get_contents( dirname( __DIR__, 4 ) . '/social-dispatch.php' );
+		$header = (string) file_get_contents( dirname( __DIR__, 4 ) . '/social-dispatch.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local file, no WordPress in the unit suite.
 
-		$this->assertSame( 1, preg_match( '/^ \* Version:\s+(\S+)\s*$/m', $header, $found ) );
-		$this->assertFalse( MockPlatform::is_dev_build( $found[1] ) );
+		preg_match( '/^ \* Version:\s+(\S+)\s*$/m', $header, $found );
+		$version = $found[1] ?? '';
+
+		$this->assertNotSame( '', $version, 'The plugin header has a Version line.' );
+		$this->assertFalse( MockPlatform::is_dev_build( $version ) );
 	}
 }
