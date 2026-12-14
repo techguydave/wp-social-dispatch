@@ -25,8 +25,13 @@ in the social platforms' own APIs (report those to their owners).
 ## How the plugin protects credentials
 
 - Platform tokens and secrets are encrypted at rest with libsodium
-  (XChaCha20-Poly1305), using a key that exists only in `wp-config.php`
-  (`SOCDIS_ENCRYPTION_KEY`). Without the key, the plugin refuses to store credentials.
+  (XChaCha20-Poly1305), using a key that exists only in `wp-config.php`:
+  `SOCDIS_ENCRYPTION_KEY` when it is set, otherwise a key derived from
+  WordPress's `LOGGED_IN_KEY` and `LOGGED_IN_SALT`. The key is never taken
+  from the database. Without a usable key, the plugin refuses to store
+  credentials. On the derived key, changing those two WordPress values
+  makes stored credentials unreadable; set `SOCDIS_ENCRYPTION_KEY` to
+  avoid that.
 - Tokens never appear in REST responses, HTML, JavaScript globals, audit
   entries, logs or error messages.
 - Outbound HTTP goes only to each platform's API hosts, through one wrapper that
