@@ -169,6 +169,11 @@ final class Client {
 	 * @param string $host The host.
 	 * @return string The address to connect to.
 	 * @throws HttpException When it does not resolve or any address is not public.
+	 *
+	 * The address comes from DNS, which Psalm treats as untrusted, but it is
+	 * only returned once AddressGuard has accepted it as a public IP literal,
+	 * so it is safe to pin the connection to.
+	 * @psalm-taint-escape ssrf
 	 */
 	private function checked_address( string $host ): string {
 		$ips = false !== filter_var( $host, FILTER_VALIDATE_IP ) ? array( $host ) : $this->dns->resolve( $host );

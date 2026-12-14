@@ -30,7 +30,14 @@
 		<file name="tools/psalm/vendor/php-stubs/wordpress-stubs/wordpress-stubs.php" preloadClasses="true"/>
 		<file name="tests/php/phpstan-bootstrap.php"/>
 		<file name="tests/psalm/wordpress-taint.phpstub"/>
+		<file name="tests/psalm/wordpress-constants.phpstub"/>
+		<!-- Action Scheduler is a runtime dependency: its API is read, not analysed. -->
+		<file name="vendor/woocommerce/action-scheduler/functions.php"/>
 	</stubs>
+	<extraFiles>
+		<directory name="vendor/woocommerce/action-scheduler/classes"/>
+		<directory name="vendor/woocommerce/action-scheduler/deprecated"/>
+	</extraFiles>
 	<globals>
 		<var name="wpdb" type="\wpdb"/>
 		<var name="GLOBALS" type="array{wpdb: \wpdb}"/>

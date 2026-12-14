@@ -38,6 +38,7 @@ final class GrantRepository implements GrantSource {
 	 * @param int $account_id The account.
 	 * @return list<array{principal_type: string, principal: string, action: string}> The rows.
 	 */
+	#[\Override]
 	public function grants_for_account( int $account_id ): array {
 		$wpdb = Schema::db();
 		if ( isset( $this->cache[ $account_id ] ) ) {
@@ -65,6 +66,7 @@ final class GrantRepository implements GrantSource {
 	 * @param string[] $roles   The user's roles.
 	 * @return list<int> Account IDs.
 	 */
+	#[\Override]
 	public function accounts_granted_to( int $user_id, array $roles ): array {
 		$wpdb = Schema::db();
 		if ( array() === $roles ) {

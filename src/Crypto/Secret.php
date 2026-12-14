@@ -66,6 +66,7 @@ final class Secret implements \JsonSerializable, \Stringable {
 	 *
 	 * @return string "[redacted]".
 	 */
+	#[\Override]
 	public function __toString(): string {
 		return self::REDACTED;
 	}
@@ -77,6 +78,7 @@ final class Secret implements \JsonSerializable, \Stringable {
 	 *
 	 * @return string "[redacted]".
 	 */
+	#[\Override]
 	public function jsonSerialize(): string {
 		return self::REDACTED;
 	}
@@ -97,22 +99,10 @@ final class Secret implements \JsonSerializable, \Stringable {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @return array<string, mixed> Never returns.
-	 * @throws \LogicException Always.
-	 */
-	public function __serialize(): array {
-		return self::refuse();
-	}
-
-	/**
-	 * Throws the serialisation refusal.
-	 *
-	 * @since 0.2.0
-	 *
 	 * @return never
 	 * @throws \LogicException Always.
 	 */
-	private static function refuse(): never {
+	public function __serialize(): never {
 		throw new \LogicException( 'Secrets cannot be serialised.' );
 	}
 }

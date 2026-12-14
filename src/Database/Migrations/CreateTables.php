@@ -29,6 +29,7 @@ final class CreateTables implements Migration {
 	 *
 	 * @return int 1.
 	 */
+	#[\Override]
 	public function version(): int {
 		return 1;
 	}
@@ -42,6 +43,7 @@ final class CreateTables implements Migration {
 	 *
 	 * @return void
 	 */
+	#[\Override]
 	public function up(): void {
 		$wpdb = Schema::db();
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';

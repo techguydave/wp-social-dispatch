@@ -28,6 +28,7 @@ final class WpUserDirectory implements UserDirectory {
 	 * @param int $user_id The user.
 	 * @return list<string> Role slugs.
 	 */
+	#[\Override]
 	public function roles( int $user_id ): array {
 		$user = get_userdata( $user_id );
 		if ( false === $user ) {
@@ -44,6 +45,7 @@ final class WpUserDirectory implements UserDirectory {
 	 * @param int $user_id The user.
 	 * @return bool Whether the user holds socdis_manage_settings.
 	 */
+	#[\Override]
 	public function manages_settings( int $user_id ): bool {
 		return $user_id > 0 && user_can( $user_id, Plugin::CAP_MANAGE_SETTINGS );
 	}

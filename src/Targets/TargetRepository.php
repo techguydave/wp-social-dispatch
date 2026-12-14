@@ -79,6 +79,7 @@ final class TargetRepository implements TargetStore {
 	 * @param int $target_id The target.
 	 * @return Target|null The target.
 	 */
+	#[\Override]
 	public function find( int $target_id ): ?Target {
 		$wpdb = Schema::db();
 		if ( $target_id <= 0 ) {
@@ -118,6 +119,7 @@ final class TargetRepository implements TargetStore {
 	 * @param string $author_name Author name.
 	 * @return int The new ID, or 0 on a duplicate.
 	 */
+	#[\Override]
 	public function insert_draft( int $item_id, int $account_id, int $author_id, string $author_name ): int {
 		$wpdb  = Schema::db();
 		$now   = Schema::to_datetime( time() );
@@ -135,6 +137,7 @@ final class TargetRepository implements TargetStore {
 	 * @param array<string, mixed> $changes   Column values.
 	 * @return bool Whether exactly this row was updated.
 	 */
+	#[\Override]
 	public function update_if_state( int $target_id, State $expected, array $changes ): bool {
 		$wpdb = Schema::db();
 		$data = array( 'updated_at' => Schema::to_datetime( time() ) );
@@ -171,6 +174,7 @@ final class TargetRepository implements TargetStore {
 	 * @param callable(): bool $work The work.
 	 * @return bool The work's result; false when it threw.
 	 */
+	#[\Override]
 	public function atomically( callable $work ): bool {
 		$wpdb  = Schema::db();
 		$outer = 0 === $this->depth;

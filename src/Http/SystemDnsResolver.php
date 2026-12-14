@@ -25,6 +25,7 @@ final class SystemDnsResolver implements DnsResolver {
 	 * @param string $host A host name.
 	 * @return list<string> Addresses.
 	 */
+	#[\Override]
 	public function resolve( string $host ): array {
 		$ips     = array();
 		$records = @dns_get_record( $host, DNS_A | DNS_AAAA ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a failed lookup warns; an empty result is handled below.

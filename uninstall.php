@@ -38,12 +38,26 @@ if ( function_exists( 'as_unschedule_all_actions' ) ) {
 	}
 }
 
-global $wpdb;
-if ( $wpdb instanceof wpdb ) {
-	foreach ( array( 'socdis_accounts', 'socdis_targets', 'socdis_grants', 'socdis_audit_log' ) as $socdis_table ) {
-		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $wpdb->prefix . $socdis_table ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange -- removing the plugin's own tables is the point of uninstalling with data removal on.
+/**
+ * Drops the plugin's tables.
+ *
+ * A function, because WordPress includes this file from inside a function, so
+ * `global` at file level would depend on how the file was loaded.
+ *
+ * @since 0.2.0
+ *
+ * @return void
+ */
+function socdis_uninstall_drop_tables(): void {
+	global $wpdb;
+	if ( ! $wpdb instanceof wpdb ) {
+		return;
+	}
+	foreach ( array( 'socdis_accounts', 'socdis_targets', 'socdis_grants', 'socdis_audit_log' ) as $table ) {
+		$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $wpdb->prefix . $table ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange -- removing the plugin's own tables is the point of uninstalling with data removal on.
 	}
 }
+socdis_uninstall_drop_tables();
 
 $socdis_posts = get_posts(
 	array(
