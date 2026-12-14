@@ -1,0 +1,13 @@
+# Syft configuration for the plugin SBOM (release.yml, and the package job in ci.yml).
+#
+# Both scan the unpacked ZIP as a directory. For directory scans Syft
+# reads only declared manifests such as composer.lock, which the ZIP does not
+# ship, so it found no packages and v0.1.0's SBOM was empty. What the ZIP does
+# ship is vendor/composer/installed.json, the record of exactly what Composer
+# installed; Syft's cataloger for it is on by default only for container
+# images, so it is added here.
+#
+# @since 0.1.1
+check-for-app-update: false
+select-catalogers:
+  - "+php-composer-installed-cataloger"

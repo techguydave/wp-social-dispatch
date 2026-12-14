@@ -74,9 +74,14 @@ jobs:
         with:
           path: dist/check/social-dispatch
           format: cyclonedx-json
+          config: .github/syft.yaml
           output-file: dist/social-dispatch-${{ steps.version.outputs.version }}.cdx.json
           upload-artifact: false
           upload-release-assets: false
+      - name: Check the SBOM lists every bundled Composer package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: .github/scripts/check-sbom.sh "dist/social-dispatch-${VERSION}.cdx.json" composer.lock
       - name: Checksums and release notes
         env:
           VERSION: ${{ steps.version.outputs.version }}

@@ -30,7 +30,7 @@ together with their SHA-256.
 | Unit tests, coverage and mutation testing | PHPUnit unit suite with PCOV coverage; `bin/check-coverage.php` (at least 90% line coverage for `src/Permissions` and `src/Workflow`); Infection (MSI at least 85%, covered-code MSI at least 90%) | Permission and state-machine rules are tested, and the tests fail when the code is changed |
 | Integration and security | PHPUnit integration and security suites in wp-env, for PHP 8.3, 8.4 and 8.5 against WordPress 7.1, 7.2 and trunk. Trunk is allowed to fail | Behaviour inside real WordPress, including access-control tests |
 | End-to-end | Playwright against wp-env | The admin UI works for administrators and is refused to others |
-| Package | Builds the ZIP stamped `X.Y.Z-dev.<run>.g<sha>`, runs gitleaks on its contents, runs Plugin Check on it, and uploads it | Nothing from the development tree or no secret ships; WordPress.org plugin checks pass |
+| Package | Builds the ZIP stamped `X.Y.Z-dev.<run>.g<sha>`, runs gitleaks on its contents, runs Plugin Check on it, writes its CycloneDX SBOM and checks every bundled Composer package is listed, and uploads both | Nothing from the development tree or no secret ships; WordPress.org plugin checks pass; the SBOM is complete |
 | Dependency audit and licences | `composer audit` (plugin and Psalm tool), `npm audit --audit-level=high`, `bin/check-licenses.php` | No known-vulnerable dependency; shipped dependencies are GPL-compatible |
 | Secret scan | gitleaks on the pull request's commits, then on the full history, with `.gitleaks.toml` (adds rules for `SOCDIS_ENCRYPTION_KEY`, Bluesky app passwords and Discord webhook URLs) | No credential is committed |
 | Workflow security | actionlint (with shellcheck), zizmor in its strictest (`pedantic`) persona | Workflow mistakes and insecure workflow patterns |
@@ -66,7 +66,11 @@ catch WordPress trunk changes and dependency drift.
    than every existing release tag, and that `CHANGELOG.md` has a section for it.
 2. Builds the ZIP from the tagged commit (`bin/build-zip.sh`), then runs gitleaks
    on its contents.
-3. Writes a CycloneDX SBOM and SHA-256 checksums.
+3. Writes a CycloneDX SBOM with Syft (`.github/syft.yaml`), checks it lists
+   every package `composer.lock` pins (`.github/scripts/check-sbom.sh`), and
+   writes SHA-256 checksums. Syft reads the bundled packages from
+   `vendor/composer/installed.json`, because the ZIP does not ship
+   `composer.lock`; the CI `package` job runs the same SBOM step and check.
 4. Attests build provenance for the ZIP.
 5. Creates the GitHub Release with the changelog section as notes. Pre-release
    tags (for example `v1.0.0-rc.1`) create a pre-release.
