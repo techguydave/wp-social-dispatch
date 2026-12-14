@@ -50,17 +50,28 @@ jobs:
           cookie="$(npx wp-env run cli --config=.wp-env.test.json wp eval-file wp-content/plugins/wp-social-dispatch/tests/zap/auth-cookie.php \
             | sed -n 's/^SOCDIS_ZAP_COOKIE=//p' | tr -d '\r')"
           test -n "${cookie}"
+          # The header holds two cookies separated by "; ". GitHub masks only
+          # exact matches, so mask each cookie and each value on its own: a
+          # tool that splits the header would otherwise print the pieces.
+          IFS=';' read -ra parts <<< "${cookie}"
+          for part in "${parts[@]}"; do
+            part="${part# }"
+            echo "::add-mask::${part}"
+            echo "::add-mask::${part#*=}"
+          done
           echo "::add-mask::${cookie}"
-          {
-            echo "zap_options<<SOCDIS_EOF"
-            echo "-z \"-config replacer.full_list(0).description=auth -config replacer.full_list(0).enabled=true -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=Cookie -config replacer.full_list(0).regex=false -config replacer.full_list(0).replacement=${cookie}\""
-            echo "SOCDIS_EOF"
-          } >> "${GITHUB_OUTPUT}"
+          echo "cookie=${cookie}" >> "${GITHUB_OUTPUT}"
       - name: ZAP baseline scan
         uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        # ZAP adds this header to every request to the site. Passing it as
+        # environment variables, not cmd_options, keeps the cookie off the
+        # command line, which the action splits on spaces.
+        env:
+          ZAP_AUTH_HEADER: Cookie
+          ZAP_AUTH_HEADER_VALUE: ${{ steps.session.outputs.cookie }}
+          ZAP_AUTH_HEADER_SITE: localhost
         with:
           target: http://localhost:8889/wp-admin/admin.php?page=social-dispatch
-          cmd_options: ${{ steps.session.outputs.zap_options }}
           allow_issue_writing: false
           fail_action: false
           artifact_name: zap-baseline
