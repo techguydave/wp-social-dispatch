@@ -1,7 +1,9 @@
-# Release: runs only for SemVer tags (vX.Y.Z, or vX.Y.Z-beta.N and vX.Y.Z-rc.N
-# for pre-releases; bin/version.php refuses any other suffix), or when started by
-# hand from `main` ("Run workflow"), which releases the version in the plugin
-# header and creates its tag, so no local checkout is needed. Builds the ZIP from
+# Release: runs when a version bump reaches `main` (a push that changes the
+# version files, with a plugin version that has no tag yet), for pushed SemVer
+# tags (vX.Y.Z, or vX.Y.Z-beta.N and vX.Y.Z-rc.N for pre-releases;
+# bin/version.php refuses any other suffix), or when started by hand from `main`
+# ("Run workflow"). From `main` it releases the version in the plugin header and
+# creates its tag, so no local checkout is needed. Builds the ZIP from
 # the tagged commit, scans it for secrets, writes a CycloneDX SBOM and SHA-256
 # checksums, attests provenance (public repositories), and publishes a GitHub
 # Release whose notes are the tag's CHANGELOG.md section. A pre-release tag gets
@@ -10,6 +12,13 @@ name: Release
 
 on:
   push:
+    # A merged version bump releases itself. Every push to main that touches the
+    # plugin file starts a run; the plan job ends it at once unless the version
+    # in the header is new, so ordinary changes to that file release nothing.
+    branches:
+      - main
+    paths:
+      - social-dispatch.php
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
@@ -25,8 +34,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    name: Decide whether to release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Is there an unreleased version to publish?
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          release=true
+          if [[ "${EVENT}" == "push" && "${REF}" == "refs/heads/main" ]]; then
+            # Only this case may end quietly: a tag push or a manual run that
+            # cannot release is a mistake, and the build job fails it loudly.
+            version="$(sed -n -E 's/^ \* Version:[[:space:]]+([0-9A-Za-z.-]+)[[:space:]]*$/\1/p' social-dispatch.php | head -n 1)"
+            [[ -n "${version}" ]] || { echo "No Version header found in social-dispatch.php" >&2; exit 1; }
+            if git rev-parse -q --verify "refs/tags/v${version}" > /dev/null; then
+              echo "v${version} is already released: nothing to do."
+              release=false
+            else
+              echo "v${version} has no tag yet: releasing it."
+            fi
+          fi
+          echo "release=${release}" >> "${GITHUB_OUTPUT}"
+
   build:
     name: Build and verify
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -54,14 +100,13 @@ jobs:
       - name: Check the tag against the plugin version and earlier releases
         id: version
         env:
-          EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           php bin/version.php check
-          if [[ "${EVENT}" == "workflow_dispatch" ]]; then
-            # A manual run has no tag yet: it releases main's version and the
-            # publish job creates the tag on this commit.
+          if [[ "${REF}" != refs/tags/* ]]; then
+            # A run from main (a merged bump, or a manual run) has no tag yet: it
+            # releases main's version and the publish job creates the tag on this commit.
             [[ "${REF}" == "refs/heads/main" ]] || { echo "Run this workflow from main, not ${REF}" >&2; exit 1; }
             TAG="v$(php bin/version.php current)"
             if git rev-parse -q --verify "refs/tags/${TAG}" > /dev/null; then
@@ -177,14 +222,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           TAG: ${{ needs.build.outputs.tag }}
           VERSION: ${{ needs.build.outputs.version }}
           PRERELEASE: ${{ needs.build.outputs.prerelease }}
         run: |
           flags=()
           if [[ "${PRERELEASE}" == "true" ]]; then flags+=(--prerelease); else flags+=(--latest); fi
-          if [[ "${EVENT}" == "workflow_dispatch" ]]; then
+          if [[ "${REF}" != refs/tags/* ]]; then
             # Creates the tag on the commit that was built.
             flags+=(--target "${GITHUB_SHA}")
           else

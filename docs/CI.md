@@ -64,12 +64,22 @@ artefact. Phase 7 (hardening) turns failures on once the rules are tuned.
 The full CI pipeline also runs nightly, from the schedule in `ci.yml`, to
 catch WordPress trunk changes and dependency drift.
 
-### `release.yml`: tags `vX.Y.Z`, `vX.Y.Z-beta.N` and `vX.Y.Z-rc.N`, or run by hand
+### `release.yml`: a version bump on `main`, a release tag, or run by hand
 
-It starts when a release tag is pushed, or from **Actions > Release > Run
-workflow** on `main`. A manual run releases the version in the plugin header
-on `main` and creates the tag itself, on the commit it built. It refuses to run
-from another branch, or when that version's tag already exists.
+It starts in three ways:
+
+- **A version bump is merged to `main`.** Every push to `main` that changes
+  `social-dispatch.php` starts a run. Its first job compares the version in
+  the plugin header with the existing tags: a version with no tag is
+  released, and anything else ends there without building. This is the normal
+  path, so merging the bump pull request is the decision to release.
+- **Actions > Release > Run workflow** on `main`, to retry a release that
+  failed. It refuses to run from another branch, or when the version's tag
+  already exists.
+- **A pushed release tag** (`vX.Y.Z`, `vX.Y.Z-beta.N`, `vX.Y.Z-rc.N`).
+
+From `main` it releases the version in the plugin header and creates the tag
+itself, on the commit it built.
 
 1. Checks that the tag equals the plugin version, that a pre-release suffix is
    `-beta.N` or `-rc.N`, that the version is greater than every existing
