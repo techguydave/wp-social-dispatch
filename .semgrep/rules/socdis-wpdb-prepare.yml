@@ -1,5 +1,5 @@
 rules:
-  - id: sd-wpdb-unprepared-query
+  - id: socdis-wpdb-unprepared-query
     message: >-
       $wpdb->$METHOD() receives a value that is not a string literal or the direct
       result of $wpdb->prepare(). Every query that includes a variable must go

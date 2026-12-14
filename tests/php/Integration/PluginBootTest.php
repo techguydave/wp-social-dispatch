@@ -49,9 +49,9 @@ final class PluginBootTest extends WP_UnitTestCase {
 	 * @return void
 	 */
 	public function test_boot_is_idempotent(): void {
-		$before = did_action( 'sd_booted' );
+		$before = did_action( 'socdis_booted' );
 		Plugin::instance()->boot();
-		$this->assertSame( $before, did_action( 'sd_booted' ) );
+		$this->assertSame( $before, did_action( 'socdis_booted' ) );
 		$this->assertSame( 10, has_action( 'admin_menu', array( Plugin::instance(), 'register_admin_page' ) ) );
 	}
 }

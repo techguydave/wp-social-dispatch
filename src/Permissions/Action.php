@@ -3,7 +3,7 @@
  * The five per-account permission actions.
  *
  * Part of the permissions model (docs/ARCHITECTURE.md, section 4.1). Grants
- * stored in the sd_grants table name one of these actions for one account.
+ * stored in the socdis_grants table name one of these actions for one account.
  *
  * @package SocialDispatch
  * @since   0.1.0
@@ -58,14 +58,14 @@ enum Action: string {
 	/**
 	 * Returns the meta capability name used with current_user_can().
 	 *
-	 * For example `current_user_can( 'sd_send', $account_id )`.
+	 * For example `current_user_can( 'socdis_send', $account_id )`.
 	 *
 	 * @since 0.1.0
 	 *
 	 * @return string The capability name.
 	 */
 	public function capability(): string {
-		return 'sd_' . $this->value;
+		return 'socdis_' . $this->value;
 	}
 
 	/**

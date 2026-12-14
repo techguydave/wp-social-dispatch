@@ -33,7 +33,7 @@ if ( 'cli' !== PHP_SAPI ) {
  * @since 0.1.0
  * @var list<string>
  */
-const SD_ALLOWED_LICENSES = array(
+const SOCDIS_ALLOWED_LICENSES = array(
 	'0BSD',
 	'Apache-2.0',
 	'BSD-2-Clause',
@@ -52,9 +52,9 @@ const SD_ALLOWED_LICENSES = array(
 	'Unlicense',
 );
 
-$sd_root     = dirname( __DIR__ );
-$sd_problems = array();
-$sd_checked  = 0;
+$socdis_root     = dirname( __DIR__ );
+$socdis_problems = array();
+$socdis_checked  = 0;
 
 /**
  * Whether an SPDX expression is acceptable.
@@ -66,7 +66,7 @@ $sd_checked  = 0;
  * @param string $expression SPDX expression, such as "MIT" or "(MIT OR GPL-3.0)".
  * @return bool True when the expression is allowed.
  */
-function sd_license_allowed( string $expression ): bool {
+function socdis_license_allowed( string $expression ): bool {
 	$expression = trim( $expression, " ()\t" );
 	if ( '' === $expression ) {
 		return false;
@@ -77,7 +77,7 @@ function sd_license_allowed( string $expression ): bool {
 		$parts = false === $parts ? array() : $parts;
 		$all   = array() !== $parts;
 		foreach ( $parts as $part ) {
-			if ( ! in_array( trim( $part, ' ()' ), SD_ALLOWED_LICENSES, true ) ) {
+			if ( ! in_array( trim( $part, ' ()' ), SOCDIS_ALLOWED_LICENSES, true ) ) {
 				$all = false;
 			}
 		}
@@ -89,47 +89,47 @@ function sd_license_allowed( string $expression ): bool {
 }
 
 // Composer: installed.json lists every installed package and names the dev-only ones.
-$sd_installed_raw = file_get_contents( $sd_root . '/vendor/composer/installed.json' );
-$sd_installed     = is_string( $sd_installed_raw ) ? json_decode( $sd_installed_raw, true ) : null;
-if ( ! is_array( $sd_installed ) || ! isset( $sd_installed['packages'] ) || ! is_array( $sd_installed['packages'] ) ) {
+$socdis_installed_raw = file_get_contents( $socdis_root . '/vendor/composer/installed.json' );
+$socdis_installed     = is_string( $socdis_installed_raw ) ? json_decode( $socdis_installed_raw, true ) : null;
+if ( ! is_array( $socdis_installed ) || ! isset( $socdis_installed['packages'] ) || ! is_array( $socdis_installed['packages'] ) ) {
 	fwrite( STDERR, 'licenses: could not read vendor/composer/installed.json. Run `composer install` first.' . PHP_EOL );
 	exit( 1 );
 }
-$sd_dev_names = isset( $sd_installed['dev-package-names'] ) && is_array( $sd_installed['dev-package-names'] ) ? $sd_installed['dev-package-names'] : array();
-foreach ( $sd_installed['packages'] as $sd_pkg ) {
-	if ( ! is_array( $sd_pkg ) || ! isset( $sd_pkg['name'] ) || ! is_string( $sd_pkg['name'] ) || in_array( $sd_pkg['name'], $sd_dev_names, true ) ) {
+$socdis_dev_names = isset( $socdis_installed['dev-package-names'] ) && is_array( $socdis_installed['dev-package-names'] ) ? $socdis_installed['dev-package-names'] : array();
+foreach ( $socdis_installed['packages'] as $socdis_pkg ) {
+	if ( ! is_array( $socdis_pkg ) || ! isset( $socdis_pkg['name'] ) || ! is_string( $socdis_pkg['name'] ) || in_array( $socdis_pkg['name'], $socdis_dev_names, true ) ) {
 		continue;
 	}
-	++$sd_checked;
-	$sd_licenses = isset( $sd_pkg['license'] ) && is_array( $sd_pkg['license'] ) ? array_filter( $sd_pkg['license'], 'is_string' ) : array();
+	++$socdis_checked;
+	$socdis_licenses = isset( $socdis_pkg['license'] ) && is_array( $socdis_pkg['license'] ) ? array_filter( $socdis_pkg['license'], 'is_string' ) : array();
 	// Composer lists alternatives (OR) as separate entries.
-	$sd_joined = implode( ' OR ', $sd_licenses );
-	if ( ! sd_license_allowed( $sd_joined ) ) {
-		$sd_problems[] = sprintf( 'composer %s: %s', $sd_pkg['name'], '' === $sd_joined ? '(none)' : $sd_joined );
+	$socdis_joined = implode( ' OR ', $socdis_licenses );
+	if ( ! socdis_license_allowed( $socdis_joined ) ) {
+		$socdis_problems[] = sprintf( 'composer %s: %s', $socdis_pkg['name'], '' === $socdis_joined ? '(none)' : $socdis_joined );
 	}
 }
 
 // npm: production packages are the lockfile entries without "dev": true.
-$sd_lock_raw = file_get_contents( $sd_root . '/package-lock.json' );
-$sd_lock     = is_string( $sd_lock_raw ) ? json_decode( $sd_lock_raw, true ) : null;
-if ( ! is_array( $sd_lock ) || ! isset( $sd_lock['packages'] ) || ! is_array( $sd_lock['packages'] ) ) {
+$socdis_lock_raw = file_get_contents( $socdis_root . '/package-lock.json' );
+$socdis_lock     = is_string( $socdis_lock_raw ) ? json_decode( $socdis_lock_raw, true ) : null;
+if ( ! is_array( $socdis_lock ) || ! isset( $socdis_lock['packages'] ) || ! is_array( $socdis_lock['packages'] ) ) {
 	fwrite( STDERR, 'licenses: could not read package-lock.json.' . PHP_EOL );
 	exit( 1 );
 }
-foreach ( $sd_lock['packages'] as $sd_path => $sd_pkg ) {
-	if ( '' === $sd_path || ! is_array( $sd_pkg ) || ! empty( $sd_pkg['dev'] ) ) {
+foreach ( $socdis_lock['packages'] as $socdis_path => $socdis_pkg ) {
+	if ( '' === $socdis_path || ! is_array( $socdis_pkg ) || ! empty( $socdis_pkg['dev'] ) ) {
 		continue;
 	}
-	++$sd_checked;
-	$sd_license = isset( $sd_pkg['license'] ) && is_string( $sd_pkg['license'] ) ? $sd_pkg['license'] : '';
-	if ( ! sd_license_allowed( $sd_license ) ) {
-		$sd_problems[] = sprintf( 'npm %s: %s', (string) $sd_path, '' === $sd_license ? '(none)' : $sd_license );
+	++$socdis_checked;
+	$socdis_license = isset( $socdis_pkg['license'] ) && is_string( $socdis_pkg['license'] ) ? $socdis_pkg['license'] : '';
+	if ( ! socdis_license_allowed( $socdis_license ) ) {
+		$socdis_problems[] = sprintf( 'npm %s: %s', (string) $socdis_path, '' === $socdis_license ? '(none)' : $socdis_license );
 	}
 }
 
-if ( array() !== $sd_problems ) {
-	fwrite( STDERR, 'Licences not on the allowlist in bin/check-licenses.php:' . PHP_EOL . '  ' . implode( PHP_EOL . '  ', $sd_problems ) . PHP_EOL );
+if ( array() !== $socdis_problems ) {
+	fwrite( STDERR, 'Licences not on the allowlist in bin/check-licenses.php:' . PHP_EOL . '  ' . implode( PHP_EOL . '  ', $socdis_problems ) . PHP_EOL );
 	exit( 1 );
 }
 
-echo sprintf( 'Licences ok for %d production dependencies.', $sd_checked ) . PHP_EOL;
+echo sprintf( 'Licences ok for %d production dependencies.', $socdis_checked ) . PHP_EOL;

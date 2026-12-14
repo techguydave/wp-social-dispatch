@@ -19,16 +19,16 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
-$sd_settings = get_option( 'sd_settings', array() );
+$socdis_settings = get_option( 'socdis_settings', array() );
 
-if ( ! is_array( $sd_settings ) || empty( $sd_settings['remove_data_on_uninstall'] ) ) {
+if ( ! is_array( $socdis_settings ) || empty( $socdis_settings['remove_data_on_uninstall'] ) ) {
 	return;
 }
 
 // The capability is removed only together with the data it protects.
-$sd_admin = get_role( 'administrator' );
-if ( null !== $sd_admin ) {
-	$sd_admin->remove_cap( 'sd_manage_settings' );
+$socdis_admin = get_role( 'administrator' );
+if ( null !== $socdis_admin ) {
+	$socdis_admin->remove_cap( 'socdis_manage_settings' );
 }
 
-delete_option( 'sd_settings' );
+delete_option( 'socdis_settings' );

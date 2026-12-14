@@ -14,11 +14,11 @@ declare( strict_types = 1 );
 
 // phpcs:ignoreFile -- Intentionally insecure fixture.
 
-echo $_GET['sd_canary_html'];
+echo $_GET['socdis_canary_html'];
 
 global $wpdb;
-$wpdb->query( 'SELECT * FROM wp_posts WHERE ID = ' . $_POST['sd_canary_sql'] );
+$wpdb->query( 'SELECT * FROM wp_posts WHERE ID = ' . $_POST['socdis_canary_sql'] );
 
-header( 'Location: ' . $_GET['sd_canary_redirect'] );
+header( 'Location: ' . $_GET['socdis_canary_redirect'] );
 
-wp_remote_get( $_GET['sd_canary_ssrf'] );
+wp_remote_get( $_GET['socdis_canary_ssrf'] );

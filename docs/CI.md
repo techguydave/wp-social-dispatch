@@ -26,13 +26,13 @@ together with their SHA-256.
 | Lint and version check | `php -l`, `composer validate --strict`, PHPCS (WordPress, WordPress-Docs, PHPCompatibilityWP for PHP 8.3+), `bin/version.php check`, ESLint (with required JSDoc), Stylelint, `npm run build` | Coding and documentation standards; the version is valid SemVer and matches everywhere |
 | PHPStan | PHPStan at `level: max` with WordPress stubs | Type errors and wrong WordPress API use |
 | Psalm taint analysis | Psalm 7 taint analysis of the plugin, then of `tests/taint-canary` | User input reaching SQL, HTML, redirects, headers or outbound HTTP. The canary must still be detected, so a broken Psalm setup cannot pass silently |
-| Semgrep | `bin/semgrep-check.sh` (custom rules, each with fixtures that must and must not match), then the registry rule packs `p/php` and `p/javascript` | Project rules: `$wpdb->prepare()`, REST `permission_callback`, nonce and capability checks in handlers, escaped output, HTTP only through the wrapper, no `unserialize`, `eval` or shell calls, the `sd_` prefix |
+| Semgrep | `bin/semgrep-check.sh` (custom rules, each with fixtures that must and must not match), then the registry rule packs `p/php` and `p/javascript` | Project rules: `$wpdb->prepare()`, REST `permission_callback`, nonce and capability checks in handlers, escaped output, HTTP only through the wrapper, no `unserialize`, `eval` or shell calls, the `socdis_` prefix |
 | Unit tests, coverage and mutation testing | PHPUnit unit suite with PCOV coverage; `bin/check-coverage.php` (at least 90% line coverage for `src/Permissions` and `src/Workflow`); Infection (MSI at least 85%, covered-code MSI at least 90%) | Permission and state-machine rules are tested, and the tests fail when the code is changed |
 | Integration and security | PHPUnit integration and security suites in wp-env, for PHP 8.3, 8.4 and 8.5 against WordPress 7.1, 7.2 and trunk. Trunk is allowed to fail | Behaviour inside real WordPress, including access-control tests |
 | End-to-end | Playwright against wp-env | The admin UI works for administrators and is refused to others |
 | Package | Builds the ZIP stamped `X.Y.Z-dev.<run>.g<sha>`, runs gitleaks on its contents, runs Plugin Check on it, and uploads it | Nothing from the development tree or no secret ships; WordPress.org plugin checks pass |
 | Dependency audit and licences | `composer audit` (plugin and Psalm tool), `npm audit --audit-level=high`, `bin/check-licenses.php` | No known-vulnerable dependency; shipped dependencies are GPL-compatible |
-| Secret scan | gitleaks on the pull request's commits, then on the full history, with `.gitleaks.toml` (adds rules for `SD_ENCRYPTION_KEY`, Bluesky app passwords and Discord webhook URLs) | No credential is committed |
+| Secret scan | gitleaks on the pull request's commits, then on the full history, with `.gitleaks.toml` (adds rules for `SOCDIS_ENCRYPTION_KEY`, Bluesky app passwords and Discord webhook URLs) | No credential is committed |
 | Workflow security | actionlint (with shellcheck), zizmor in its strictest (`pedantic`) persona | Workflow mistakes and insecure workflow patterns |
 
 ### `codeql.yml`: pushes, pull requests, weekly
@@ -99,11 +99,12 @@ log and fail the job instead of being uploaded to code scanning.
 - **PHPCompatibility 9.3.5** is the latest stable release and has no sniffs for
   PHP 8.x features. PHPStan (with `phpVersion: 80300`) and the PHP 8.3 to 8.5
   test matrix catch incompatibilities instead.
-- **The `sd_` prefix** is shorter than the three characters WPCS's
-  `PrefixAllGlobals` sniff requires. That sniff is turned off, and the Semgrep
-  rule `sd-prefix` checks the prefix instead.
+- **The `socdis_` prefix** is checked twice. WPCS's `PrefixAllGlobals` sniff
+  covers global functions, constants, variables and hooks. The Semgrep rule
+  `socdis-prefix` also covers option, transient, meta and scheduled-action keys,
+  which the sniff does not see.
 - **Casts and Semgrep.** Semgrep's PHP parser does not reliably keep casts, so
-  the `sd-unescaped-output` rule asks for `absint()` or `intval()` rather than
+  the `socdis-unescaped-output` rule asks for `absint()` or `intval()` rather than
   `(int)`. PHPCS's `EscapeOutput` sniff is the main escaping check.
 - **Backticks** (shell execution) are blocked by PHPCS
   (`Generic.PHP.BacktickOperator`), because Semgrep does not model them.

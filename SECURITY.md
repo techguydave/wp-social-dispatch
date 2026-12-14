@@ -26,7 +26,7 @@ in the social platforms' own APIs (report those to their owners).
 
 - Platform tokens and secrets are encrypted at rest with libsodium
   (XChaCha20-Poly1305), using a key that exists only in `wp-config.php`
-  (`SD_ENCRYPTION_KEY`). Without the key, the plugin refuses to store credentials.
+  (`SOCDIS_ENCRYPTION_KEY`). Without the key, the plugin refuses to store credentials.
 - Tokens never appear in REST responses, HTML, JavaScript globals, audit
   entries, logs or error messages.
 - Outbound HTTP goes only to each platform's API hosts, through one wrapper that

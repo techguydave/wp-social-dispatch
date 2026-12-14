@@ -42,13 +42,17 @@
 	</rule>
 
 	<!--
-		The project prefix is `sd_` (SocialDispatch for namespaces). WPCS ignores
-		prefixes shorter than four characters, so this sniff cannot check it and
-		would flag every `sd_` name. The prefix is enforced instead by the
-		Semgrep rule .semgrep/rules/sd-prefix.yml.
+		Global functions, constants, variables and hooks start with `socdis` (or sit
+		in the SocialDispatch namespace). Option, meta and scheduled-action keys are
+		checked by the Semgrep rule .semgrep/rules/socdis-prefix.yml.
 	-->
 	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
-		<severity>0</severity>
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="socdis"/>
+				<element value="SocialDispatch"/>
+			</property>
+		</properties>
 	</rule>
 
 	<!--

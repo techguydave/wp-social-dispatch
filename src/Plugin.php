@@ -33,7 +33,7 @@ final class Plugin {
 	 * @since 0.1.0
 	 * @var string
 	 */
-	public const CAP_MANAGE_SETTINGS = 'sd_manage_settings';
+	public const CAP_MANAGE_SETTINGS = 'socdis_manage_settings';
 
 	/**
 	 * Slug of the top-level admin page.
@@ -108,7 +108,7 @@ final class Plugin {
 		 *
 		 * @param Plugin $plugin The plugin instance.
 		 */
-		do_action( 'sd_booted', $this );
+		do_action( 'socdis_booted', $this );
 	}
 
 	/**
@@ -153,7 +153,7 @@ final class Plugin {
 	 * @return void
 	 */
 	public function load_textdomain(): void {
-		load_plugin_textdomain( 'social-dispatch', false, dirname( plugin_basename( SD_PLUGIN_FILE ) ) . '/languages' );
+		load_plugin_textdomain( 'social-dispatch', false, dirname( plugin_basename( SOCDIS_PLUGIN_FILE ) ) . '/languages' );
 	}
 
 	/**
@@ -208,7 +208,7 @@ final class Plugin {
 			return;
 		}
 
-		$asset_file = SD_PLUGIN_DIR . 'build/index.asset.php';
+		$asset_file = SOCDIS_PLUGIN_DIR . 'build/index.asset.php';
 		if ( ! is_readable( $asset_file ) ) {
 			return;
 		}
@@ -217,7 +217,7 @@ final class Plugin {
 		// defensively so a stale or hand-edited build cannot cause a fatal error.
 		$asset   = require $asset_file;
 		$deps    = array();
-		$version = SD_VERSION;
+		$version = SOCDIS_VERSION;
 		if ( is_array( $asset ) ) {
 			$listed = $asset['dependencies'] ?? array();
 			foreach ( is_array( $listed ) ? $listed : array() as $dep ) {
@@ -232,17 +232,17 @@ final class Plugin {
 
 		wp_enqueue_script(
 			self::SCRIPT_HANDLE,
-			plugins_url( 'build/index.js', SD_PLUGIN_FILE ),
+			plugins_url( 'build/index.js', SOCDIS_PLUGIN_FILE ),
 			$deps,
 			$version,
 			array( 'in_footer' => true )
 		);
-		wp_set_script_translations( self::SCRIPT_HANDLE, 'social-dispatch', SD_PLUGIN_DIR . 'languages' );
+		wp_set_script_translations( self::SCRIPT_HANDLE, 'social-dispatch', SOCDIS_PLUGIN_DIR . 'languages' );
 
-		if ( is_readable( SD_PLUGIN_DIR . 'build/style-index.css' ) ) {
+		if ( is_readable( SOCDIS_PLUGIN_DIR . 'build/style-index.css' ) ) {
 			wp_enqueue_style(
 				self::SCRIPT_HANDLE,
-				plugins_url( 'build/style-index.css', SD_PLUGIN_FILE ),
+				plugins_url( 'build/style-index.css', SOCDIS_PLUGIN_FILE ),
 				array( 'wp-components' ),
 				$version
 			);

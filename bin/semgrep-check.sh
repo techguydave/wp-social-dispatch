@@ -23,7 +23,7 @@ semgrep --test --metrics=off --config .semgrep/rules .semgrep/tests
 
 # .semgrepignore skips .semgrep/tests for the repository scan, so this step
 # names the file directly and fails if Semgrep did not scan it.
-namespaced_out="$(semgrep scan --metrics=off --error --json --config .semgrep/rules/sd-prefix.yml .semgrep/tests/namespaced/sd-prefix.php)"
+namespaced_out="$(semgrep scan --metrics=off --error --json --config .semgrep/rules/socdis-prefix.yml .semgrep/tests/namespaced/socdis-prefix.php)"
 jq -e '(.paths.scanned | length) == 1 and (.results | length) == 0' <<<"${namespaced_out}" > /dev/null \
 	|| { echo "semgrep: namespaced prefix fixture was not scanned or produced findings" >&2; exit 1; }
 

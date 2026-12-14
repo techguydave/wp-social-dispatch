@@ -26,14 +26,14 @@ import './style.scss';
  */
 export function App( { version } ) {
 	return (
-		<div className="sd-app">
+		<div className="socdis-app">
 			<p>
 				{ __(
 					'Social Dispatch is installed. Accounts, permissions and the Social Queue arrive in the next releases.',
 					'social-dispatch'
 				) }
 			</p>
-			{ version && <p className="sd-app__version">{ version }</p> }
+			{ version && <p className="socdis-app__version">{ version }</p> }
 		</div>
 	);
 }

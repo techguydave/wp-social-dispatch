@@ -61,7 +61,7 @@ final class AdminPageAccessTest extends WP_UnitTestCase {
 	 *
 	 * WordPress records every add_menu_page() call and hides entries whose
 	 * stored capability the user lacks, so the rule to protect is that the
-	 * stored capability is sd_manage_settings and not something broader.
+	 * stored capability is socdis_manage_settings and not something broader.
 	 *
 	 * @since 0.1.0
 	 *

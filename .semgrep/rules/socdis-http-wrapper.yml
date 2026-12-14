@@ -1,5 +1,5 @@
 rules:
-  - id: sd-http-outside-wrapper
+  - id: socdis-http-outside-wrapper
     message: >-
       Outbound HTTP must go through the plugin's HTTP wrapper in src/Http/, which
       enforces the host allowlist, blocks private IPs, limits redirects and sets

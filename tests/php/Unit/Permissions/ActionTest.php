@@ -36,16 +36,16 @@ final class ActionTest extends TestCase {
 	}
 
 	/**
-	 * Capabilities read like current_user_can( 'sd_send', $account_id ).
+	 * Capabilities read like current_user_can( 'socdis_send', $account_id ).
 	 *
 	 * @since 0.1.0
 	 *
 	 * @return void
 	 */
 	public function test_capability_names_are_prefixed(): void {
-		$this->assertSame( 'sd_create', Action::Create->capability() );
-		$this->assertSame( 'sd_send', Action::Send->capability() );
-		$this->assertSame( 'sd_delete', Action::Delete->capability() );
+		$this->assertSame( 'socdis_create', Action::Create->capability() );
+		$this->assertSame( 'socdis_send', Action::Send->capability() );
+		$this->assertSame( 'socdis_delete', Action::Delete->capability() );
 	}
 
 	/**

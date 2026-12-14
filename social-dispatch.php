@@ -38,7 +38,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * @since 0.1.0
  * @var string
  */
-const SD_VERSION = '0.1.0';
+const SOCDIS_VERSION = '0.1.0';
 
 /**
  * Absolute path to this file, used for activation hooks and asset URLs.
@@ -46,18 +46,18 @@ const SD_VERSION = '0.1.0';
  * @since 0.1.0
  * @var string
  */
-const SD_PLUGIN_FILE = __FILE__;
+const SOCDIS_PLUGIN_FILE = __FILE__;
 
 /*
  * Absolute path to the plugin directory, with a trailing slash. Defined with
  * define() because plugin_dir_path() cannot appear in a const expression.
  */
-define( 'SD_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
+define( 'SOCDIS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 
 // Without the Composer autoloader nothing works. This only happens when someone
 // installs from a source checkout without running `composer install`, so tell
 // administrators how to fix it instead of failing with a fatal error.
-if ( ! is_readable( SD_PLUGIN_DIR . 'vendor/autoload.php' ) ) {
+if ( ! is_readable( SOCDIS_PLUGIN_DIR . 'vendor/autoload.php' ) ) {
 	add_action(
 		'admin_notices',
 		static function (): void {
@@ -73,13 +73,13 @@ if ( ! is_readable( SD_PLUGIN_DIR . 'vendor/autoload.php' ) ) {
 	return;
 }
 
-require_once SD_PLUGIN_DIR . 'vendor/autoload.php';
+require_once SOCDIS_PLUGIN_DIR . 'vendor/autoload.php';
 
 // Action Scheduler must be loaded while plugins load (not later), because it
 // negotiates with any other copies bundled by other plugins and the newest wins.
-require_once SD_PLUGIN_DIR . 'vendor/woocommerce/action-scheduler/action-scheduler.php';
+require_once SOCDIS_PLUGIN_DIR . 'vendor/woocommerce/action-scheduler/action-scheduler.php';
 
-register_activation_hook( SD_PLUGIN_FILE, array( SocialDispatch\Plugin::class, 'activate' ) );
-register_deactivation_hook( SD_PLUGIN_FILE, array( SocialDispatch\Plugin::class, 'deactivate' ) );
+register_activation_hook( SOCDIS_PLUGIN_FILE, array( SocialDispatch\Plugin::class, 'activate' ) );
+register_deactivation_hook( SOCDIS_PLUGIN_FILE, array( SocialDispatch\Plugin::class, 'deactivate' ) );
 
 SocialDispatch\Plugin::instance()->boot();

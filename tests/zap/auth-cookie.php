@@ -11,21 +11,21 @@
 
 // No strict_types declaration: wp eval-file runs this through eval(), where it is not allowed.
 
-$sd_user = get_user_by( 'login', 'admin' );
-if ( ! $sd_user instanceof WP_User ) {
+$socdis_user = get_user_by( 'login', 'admin' );
+if ( ! $socdis_user instanceof WP_User ) {
 	exit( 1 );
 }
 
 // The cookie-name constants are defined at runtime from the site URL hash.
-$sd_auth_name      = defined( 'AUTH_COOKIE' ) ? constant( 'AUTH_COOKIE' ) : null;
-$sd_logged_in_name = defined( 'LOGGED_IN_COOKIE' ) ? constant( 'LOGGED_IN_COOKIE' ) : null;
-if ( ! is_string( $sd_auth_name ) || ! is_string( $sd_logged_in_name ) ) {
+$socdis_auth_name      = defined( 'AUTH_COOKIE' ) ? constant( 'AUTH_COOKIE' ) : null;
+$socdis_logged_in_name = defined( 'LOGGED_IN_COOKIE' ) ? constant( 'LOGGED_IN_COOKIE' ) : null;
+if ( ! is_string( $socdis_auth_name ) || ! is_string( $socdis_logged_in_name ) ) {
 	exit( 1 );
 }
 
-$sd_expires = time() + 2 * HOUR_IN_SECONDS;
-$sd_token   = WP_Session_Tokens::get_instance( $sd_user->ID )->create( $sd_expires );
+$socdis_expires = time() + 2 * HOUR_IN_SECONDS;
+$socdis_token   = WP_Session_Tokens::get_instance( $socdis_user->ID )->create( $socdis_expires );
 
 // WordPress URL-encodes these values when it sets the cookies; match that here.
 // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI output for the scanner, not HTML.
-echo 'SD_ZAP_COOKIE=' . $sd_auth_name . '=' . rawurlencode( wp_generate_auth_cookie( $sd_user->ID, $sd_expires, 'auth', $sd_token ) ) . '; ' . $sd_logged_in_name . '=' . rawurlencode( wp_generate_auth_cookie( $sd_user->ID, $sd_expires, 'logged_in', $sd_token ) ) . PHP_EOL;
+echo 'SOCDIS_ZAP_COOKIE=' . $socdis_auth_name . '=' . rawurlencode( wp_generate_auth_cookie( $socdis_user->ID, $socdis_expires, 'auth', $socdis_token ) ) . '; ' . $socdis_logged_in_name . '=' . rawurlencode( wp_generate_auth_cookie( $socdis_user->ID, $socdis_expires, 'logged_in', $socdis_token ) ) . PHP_EOL;

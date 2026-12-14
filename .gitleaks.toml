@@ -6,11 +6,11 @@ useDefault = true
 
 # A real encryption key must live only in wp-config.php on the server.
 [[rules]]
-id = "sd-encryption-key"
+id = "socdis-encryption-key"
 description = "Social Dispatch encryption key defined with a literal value"
-regex = '''(?i)define\(\s*['"]SD_ENCRYPTION_KEY(?:_PREVIOUS)?['"]\s*,\s*['"]([A-Za-z0-9+/=_-]{32,})['"]'''
+regex = '''(?i)define\(\s*['"]SOCDIS_ENCRYPTION_KEY(?:_PREVIOUS)?['"]\s*,\s*['"]([A-Za-z0-9+/=_-]{32,})['"]'''
 secretGroup = 1
-keywords = ["sd_encryption_key"]
+keywords = ["socdis_encryption_key"]
 
 # Bluesky app passwords have a fixed xxxx-xxxx-xxxx-xxxx shape.
 [[rules]]

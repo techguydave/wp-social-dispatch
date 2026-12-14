@@ -41,20 +41,20 @@ jobs:
           npm run build
       - name: Start WordPress with the scan helper
         run: |
-          jq -n '{mappings: {"wp-content/mu-plugins/sd-zap-keep-session.php": "./tests/zap/keep-session.php"}}' \
+          jq -n '{mappings: {"wp-content/mu-plugins/socdis-zap-keep-session.php": "./tests/zap/keep-session.php"}}' \
             > .wp-env.test.override.json
           npm run env:test:start
       - name: Create an administrator session for the scanner
         id: session
         run: |
           cookie="$(npx wp-env run cli --config=.wp-env.test.json wp eval-file wp-content/plugins/wp-social-dispatch/tests/zap/auth-cookie.php \
-            | sed -n 's/^SD_ZAP_COOKIE=//p' | tr -d '\r')"
+            | sed -n 's/^SOCDIS_ZAP_COOKIE=//p' | tr -d '\r')"
           test -n "${cookie}"
           echo "::add-mask::${cookie}"
           {
-            echo "zap_options<<SD_EOF"
+            echo "zap_options<<SOCDIS_EOF"
             echo "-z \"-config replacer.full_list(0).description=auth -config replacer.full_list(0).enabled=true -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=Cookie -config replacer.full_list(0).regex=false -config replacer.full_list(0).replacement=${cookie}\""
-            echo "SD_EOF"
+            echo "SOCDIS_EOF"
           } >> "${GITHUB_OUTPUT}"
       - name: ZAP baseline scan
         uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0

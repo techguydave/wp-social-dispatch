@@ -11,12 +11,12 @@
 
 declare( strict_types = 1 );
 
-if ( ! defined( 'SD_VERSION' ) ) {
-	define( 'SD_VERSION', '0.0.0' );
+if ( ! defined( 'SOCDIS_VERSION' ) ) {
+	define( 'SOCDIS_VERSION', '0.0.0' );
 }
-if ( ! defined( 'SD_PLUGIN_FILE' ) ) {
-	define( 'SD_PLUGIN_FILE', dirname( __DIR__, 2 ) . '/social-dispatch.php' );
+if ( ! defined( 'SOCDIS_PLUGIN_FILE' ) ) {
+	define( 'SOCDIS_PLUGIN_FILE', dirname( __DIR__, 2 ) . '/social-dispatch.php' );
 }
-if ( ! defined( 'SD_PLUGIN_DIR' ) ) {
-	define( 'SD_PLUGIN_DIR', dirname( __DIR__, 2 ) . '/' );
+if ( ! defined( 'SOCDIS_PLUGIN_DIR' ) ) {
+	define( 'SOCDIS_PLUGIN_DIR', dirname( __DIR__, 2 ) . '/' );
 }

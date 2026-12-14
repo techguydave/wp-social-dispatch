@@ -1,5 +1,5 @@
 rules:
-  - id: sd-no-unserialize
+  - id: socdis-no-unserialize
     message: >-
       Do not unserialize data. Stored and received data use JSON
       (json_decode) so that crafted input cannot instantiate objects
@@ -15,7 +15,7 @@ rules:
 
   # Backtick shell execution is blocked by PHPCS (Generic.PHP.BacktickOperator);
   # Semgrep does not model backticks as calls.
-  - id: sd-no-eval-or-shell
+  - id: socdis-no-eval-or-shell
     message: >-
       Code evaluation and shell execution are not allowed in the plugin
       (ARCHITECTURE.md, security rules).

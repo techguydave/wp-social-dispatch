@@ -1,7 +1,7 @@
 /**
  * End-to-end checks for the Social Dispatch admin page.
  *
- * Rule protected: only users with sd_manage_settings can reach the admin page,
+ * Rule protected: only users with socdis_manage_settings can reach the admin page,
  * and for them it renders the React app.
  *
  * @since 0.1.0
@@ -10,9 +10,9 @@
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
 
 const SUBSCRIBER = {
-	username: 'sd-e2e-subscriber',
-	email: 'sd-e2e-subscriber@example.com',
-	password: 'sd-e2e-subscriber-password',
+	username: 'socdis-e2e-subscriber',
+	email: 'socdis-e2e-subscriber@example.com',
+	password: 'socdis-e2e-subscriber-password',
 	roles: [ 'subscriber' ],
 };
 
@@ -40,7 +40,7 @@ test.describe( 'Social Dispatch admin page', () => {
 			page.getByRole( 'heading', { level: 1, name: 'Social Dispatch' } )
 		).toBeVisible();
 		await expect(
-			page.locator( '#social-dispatch-root .sd-app' )
+			page.locator( '#social-dispatch-root .socdis-app' )
 		).toBeVisible();
 	} );
 

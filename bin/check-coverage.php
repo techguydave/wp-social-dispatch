@@ -3,7 +3,7 @@
  * Fails the build when line coverage of a protected directory drops below its floor.
  *
  * Reads a Clover report from PHPUnit and sums covered and total statements per
- * directory listed in SD_COVERAGE_FLOORS. A listed directory with no files in
+ * directory listed in SOCDIS_COVERAGE_FLOORS. A listed directory with no files in
  * the report also fails, so coverage cannot pass by dropping files from it.
  *
  * Usage:
@@ -31,72 +31,72 @@ if ( 'cli' !== PHP_SAPI ) {
  * @since 0.1.0
  * @var array<string, float>
  */
-const SD_COVERAGE_FLOORS = array(
+const SOCDIS_COVERAGE_FLOORS = array(
 	'src/Permissions' => 90.0,
 	'src/Workflow'    => 90.0,
 );
 
-$sd_root   = dirname( __DIR__ );
-$sd_report = $argv[1] ?? '';
+$socdis_root   = dirname( __DIR__ );
+$socdis_report = $argv[1] ?? '';
 
-if ( '' === $sd_report || ! is_readable( $sd_report ) ) {
+if ( '' === $socdis_report || ! is_readable( $socdis_report ) ) {
 	fwrite( STDERR, 'coverage: Clover report not found. Run `composer test:coverage` first.' . PHP_EOL );
 	exit( 1 );
 }
 
-$sd_previous = libxml_use_internal_errors( true );
-$sd_xml      = simplexml_load_file( $sd_report );
-libxml_use_internal_errors( $sd_previous );
-if ( false === $sd_xml ) {
+$socdis_previous = libxml_use_internal_errors( true );
+$socdis_xml      = simplexml_load_file( $socdis_report );
+libxml_use_internal_errors( $socdis_previous );
+if ( false === $socdis_xml ) {
 	fwrite( STDERR, 'coverage: the Clover report is not valid XML.' . PHP_EOL );
 	exit( 1 );
 }
 
-$sd_totals = array();
-foreach ( array_keys( SD_COVERAGE_FLOORS ) as $sd_dir ) {
-	$sd_totals[ $sd_dir ] = array(
+$socdis_totals = array();
+foreach ( array_keys( SOCDIS_COVERAGE_FLOORS ) as $socdis_dir ) {
+	$socdis_totals[ $socdis_dir ] = array(
 		'files'   => 0,
 		'total'   => 0,
 		'covered' => 0,
 	);
 }
 
-$sd_files = $sd_xml->xpath( '//file' );
-foreach ( is_array( $sd_files ) ? $sd_files : array() as $sd_file ) {
-	$sd_path = str_replace( '\\', '/', (string) $sd_file['name'] );
-	$sd_rel  = str_starts_with( $sd_path, $sd_root . '/' ) ? substr( $sd_path, strlen( $sd_root ) + 1 ) : $sd_path;
-	foreach ( array_keys( SD_COVERAGE_FLOORS ) as $sd_dir ) {
-		if ( ! str_starts_with( $sd_rel, $sd_dir . '/' ) ) {
+$socdis_files = $socdis_xml->xpath( '//file' );
+foreach ( is_array( $socdis_files ) ? $socdis_files : array() as $socdis_file ) {
+	$socdis_path = str_replace( '\\', '/', (string) $socdis_file['name'] );
+	$socdis_rel  = str_starts_with( $socdis_path, $socdis_root . '/' ) ? substr( $socdis_path, strlen( $socdis_root ) + 1 ) : $socdis_path;
+	foreach ( array_keys( SOCDIS_COVERAGE_FLOORS ) as $socdis_dir ) {
+		if ( ! str_starts_with( $socdis_rel, $socdis_dir . '/' ) ) {
 			continue;
 		}
-		$sd_metrics = $sd_file->metrics;
-		if ( null === $sd_metrics ) {
+		$socdis_metrics = $socdis_file->metrics;
+		if ( null === $socdis_metrics ) {
 			continue;
 		}
-		++$sd_totals[ $sd_dir ]['files'];
-		$sd_totals[ $sd_dir ]['total']   += (int) $sd_metrics['statements'];
-		$sd_totals[ $sd_dir ]['covered'] += (int) $sd_metrics['coveredstatements'];
+		++$socdis_totals[ $socdis_dir ]['files'];
+		$socdis_totals[ $socdis_dir ]['total']   += (int) $socdis_metrics['statements'];
+		$socdis_totals[ $socdis_dir ]['covered'] += (int) $socdis_metrics['coveredstatements'];
 	}
 }
 
-$sd_failed = false;
-foreach ( SD_COVERAGE_FLOORS as $sd_dir => $sd_floor ) {
-	$sd_t = $sd_totals[ $sd_dir ];
-	if ( 0 === $sd_t['files'] ) {
-		fwrite( STDERR, sprintf( 'FAIL %s: no files in the report', $sd_dir ) . PHP_EOL );
-		$sd_failed = true;
+$socdis_failed = false;
+foreach ( SOCDIS_COVERAGE_FLOORS as $socdis_dir => $socdis_floor ) {
+	$socdis_t = $socdis_totals[ $socdis_dir ];
+	if ( 0 === $socdis_t['files'] ) {
+		fwrite( STDERR, sprintf( 'FAIL %s: no files in the report', $socdis_dir ) . PHP_EOL );
+		$socdis_failed = true;
 		continue;
 	}
 	// A directory with no executable statements (only enums or interfaces) counts as fully covered.
-	$sd_pct = 0 === $sd_t['total'] ? 100.0 : 100.0 * $sd_t['covered'] / $sd_t['total'];
-	$sd_ok  = $sd_pct >= $sd_floor;
-	$sd_out = sprintf( '%s %s: %.2f%% of %d lines (floor %.0f%%)', $sd_ok ? 'ok  ' : 'FAIL', $sd_dir, $sd_pct, $sd_t['total'], $sd_floor );
-	if ( $sd_ok ) {
-		echo $sd_out . PHP_EOL;
+	$socdis_pct = 0 === $socdis_t['total'] ? 100.0 : 100.0 * $socdis_t['covered'] / $socdis_t['total'];
+	$socdis_ok  = $socdis_pct >= $socdis_floor;
+	$socdis_out = sprintf( '%s %s: %.2f%% of %d lines (floor %.0f%%)', $socdis_ok ? 'ok  ' : 'FAIL', $socdis_dir, $socdis_pct, $socdis_t['total'], $socdis_floor );
+	if ( $socdis_ok ) {
+		echo $socdis_out . PHP_EOL;
 	} else {
-		fwrite( STDERR, $sd_out . PHP_EOL );
-		$sd_failed = true;
+		fwrite( STDERR, $socdis_out . PHP_EOL );
+		$socdis_failed = true;
 	}
 }
 
-exit( $sd_failed ? 1 : 0 );
+exit( $socdis_failed ? 1 : 0 );

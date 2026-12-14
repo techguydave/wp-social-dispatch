@@ -1,6 +1,6 @@
 # Social Dispatch: working notes for Claude
 
-WordPress plugin (slug `social-dispatch`, prefix `sd_` / `SD_`, namespace
+WordPress plugin (slug `social-dispatch`, prefix `socdis_` / `SOCDIS_`, namespace
 `SocialDispatch\`) that shares content to Facebook Pages, Instagram, Threads,
 Bluesky and Discord through official APIs only. Requires WordPress 7.1+ and
 PHP 8.3+.
@@ -33,10 +33,11 @@ Read before changing behaviour:
 
 - PSR-4 classes in `src/` (`SocialDispatch\…`). WPCS's file-name rules are
   turned off for `src/` and `tests/` because PSR-4 needs `ClassName.php`.
-- Everything global starts with `sd_` (functions, options, transients, meta
-  keys, hooks, scheduled actions) or `SD_` (constants). WPCS's
-  `PrefixAllGlobals` sniff rejects prefixes shorter than three characters, so
-  it is off and `.semgrep/rules/sd-prefix.yml` enforces the prefix.
+- Everything global starts with `socdis_` (functions, options, transients, meta
+  keys, hooks, scheduled actions) or `SOCDIS_` (constants). WPCS's
+  `PrefixAllGlobals` sniff checks functions, constants, variables and hooks;
+  `.semgrep/rules/socdis-prefix.yml` also checks option, meta and
+  scheduled-action keys.
 - `$wpdb->prepare()` must wrap every query with a variable, inline in the call
   (`$wpdb->get_var( $wpdb->prepare( … ) )`). The Semgrep rule rejects a
   prepared query stored in a variable first, so every query can be checked
@@ -77,7 +78,7 @@ Read before changing behaviour:
 ## Versioning (SemVer 2.0.0)
 
 The `Version:` header in `social-dispatch.php` is the source of truth;
-`bin/version.php` keeps `SD_VERSION`, `readme.txt`, `package.json` and
+`bin/version.php` keeps `SOCDIS_VERSION`, `readme.txt`, `package.json` and
 `CHANGELOG.md` in step, and CI fails if they disagree.
 
 - **MAJOR**: a breaking change to hooks (name, arguments, meaning), REST routes

@@ -58,23 +58,23 @@ only redirect to exact-match HTTPS URLs and fetch media over the internet.
    URIs must match exactly):
 
    ```sh
-   cloudflared tunnel create sd-dev
-   cloudflared tunnel route dns sd-dev sd-dev.example.com
+   cloudflared tunnel create socdis-dev
+   cloudflared tunnel route dns socdis-dev socdis-dev.example.com
    ```
 
 3. Run it against the development environment:
 
    ```sh
-   cloudflared tunnel run --url http://localhost:8888 sd-dev
+   cloudflared tunnel run --url http://localhost:8888 socdis-dev
    ```
 
 4. Point WordPress at the tunnel hostname in `.wp-env.override.json`:
 
    ```json
-   { "config": { "WP_HOME": "https://sd-dev.example.com", "WP_SITEURL": "https://sd-dev.example.com" } }
+   { "config": { "WP_HOME": "https://socdis-dev.example.com", "WP_SITEURL": "https://socdis-dev.example.com" } }
    ```
 
-5. Register `https://sd-dev.example.com/wp-admin/admin.php?page=social-dispatch&sd_oauth=callback`
+5. Register `https://socdis-dev.example.com/wp-admin/admin.php?page=social-dispatch&socdis_oauth=callback`
    (the exact path is set in Phase 5) as the redirect URI in each platform's
    developer console.
 
@@ -88,7 +88,7 @@ and blocks commits that contain them.
 
 The plugin follows [Semantic Versioning 2.0.0](https://semver.org). The
 `Version:` header in `social-dispatch.php` is the source of truth;
-`bin/version.php` keeps the `SD_VERSION` constant, `readme.txt`,
+`bin/version.php` keeps the `SOCDIS_VERSION` constant, `readme.txt`,
 `package.json` and `CHANGELOG.md` in step with it.
 
 1. Add entries under `## [Unreleased]` in `CHANGELOG.md` as you work.

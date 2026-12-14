@@ -1,6 +1,6 @@
 # Second layer behind PHPCS's WordPress.Security.EscapeOutput sniff.
 rules:
-  - id: sd-unescaped-output
+  - id: socdis-unescaped-output
     message: >-
       Output is echoed or printed without escaping. Wrap it in the escaping
       function for its context (esc_html, esc_attr, esc_url, wp_kses_post, ...);

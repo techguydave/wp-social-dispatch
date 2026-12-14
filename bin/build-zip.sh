@@ -56,7 +56,7 @@ rm "${stage}/composer.lock"
 if [[ "${version}" == *-dev.* ]]; then
 	# Stamp the staged copy only; the repository keeps its release version.
 	sed -i -E "s/^( \* Version:[[:space:]]+).*/\1${version}/" "${stage}/social-dispatch.php"
-	sed -i -E "s/^const SD_VERSION = '[^']+';/const SD_VERSION = '${version}';/" "${stage}/social-dispatch.php"
+	sed -i -E "s/^const SOCDIS_VERSION = '[^']+';/const SOCDIS_VERSION = '${version}';/" "${stage}/social-dispatch.php"
 	sed -i -E "s/^(Stable tag:[[:space:]]+).*/\1${version}/" "${stage}/readme.txt"
 fi
 
