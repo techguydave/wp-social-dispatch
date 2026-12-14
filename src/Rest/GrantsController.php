@@ -35,6 +35,14 @@ use WP_REST_Server;
 final class GrantsController extends Controller {
 
 	/**
+	 * The most grant changes one save of the permissions screen may hold (threat 18).
+	 *
+	 * @since 0.2.0
+	 * @var int
+	 */
+	public const BATCH_MAX = 500;
+
+	/**
 	 * Builds the controller.
 	 *
 	 * @since 0.2.0
@@ -105,6 +113,47 @@ final class GrantsController extends Controller {
 					'callback'            => array( $this, 'remove' ),
 					'permission_callback' => array( $this, 'can_change' ),
 					'args'                => $change_args,
+				),
+			)
+		);
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/grants/batch',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'batch' ),
+				'permission_callback' => array( $this, 'can_change' ),
+				'args'                => array(
+					'grants'   => array(
+						'type'     => 'array',
+						'maxItems' => self::BATCH_MAX,
+						'default'  => array(),
+						'items'    => array(
+							'type'       => 'object',
+							'properties' => $change_args + array(
+								'granted' => array(
+									'type'     => 'boolean',
+									'required' => true,
+								),
+							),
+						),
+					),
+					'accounts' => array(
+						'type'     => 'array',
+						'maxItems' => self::BATCH_MAX,
+						'default'  => array(),
+						'items'    => array(
+							'type'       => 'object',
+							'properties' => array(
+								'id'    => array(
+									'type'     => 'integer',
+									'required' => true,
+								),
+								'label' => array( 'type' => 'string' ),
+								'require_different_approver' => array( 'type' => 'boolean' ),
+							),
+						),
+					),
 				),
 			)
 		);
@@ -220,6 +269,81 @@ final class GrantsController extends Controller {
 	 */
 	public function remove( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		return $this->change( $request, false );
+	}
+
+	/**
+	 * Saves the permissions screen in one request: grant changes, labels and the different-approver setting.
+	 *
+	 * Each change is applied and audited exactly as its own route would
+	 * (`grant.add`, `grant.remove`, `account.update`); one that names an
+	 * unknown account, role or user is skipped and counted in `failed`, and
+	 * the others still apply. The whole save counts once against the rate limit.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error The matrix data after the save, with `failed`; 429 over the limit.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function batch( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$actor_id = get_current_user_id();
+		if ( ! $this->limiter->allow( RateLimiter::GRANTS, $actor_id ) ) {
+			$this->audit->log( 'rate_limited', 'denied', $actor_id, null, null, null, array( 'bucket' => RateLimiter::GRANTS ) );
+			return self::too_many();
+		}
+
+		$failed   = 0;
+		$accounts = $request->get_param( 'accounts' );
+		foreach ( is_array( $accounts ) ? $accounts : array() as $change ) {
+			$failed += is_array( $change ) && $this->save_account( $actor_id, $change ) ? 0 : 1;
+		}
+
+		$actions = array_map( static fn ( Action $action ): string => $action->value, Action::cases() );
+		$grants  = $request->get_param( 'grants' );
+		foreach ( array_slice( is_array( $grants ) ? $grants : array(), 0, self::BATCH_MAX ) as $change ) {
+			$account_id = is_array( $change ) && is_numeric( $change['account_id'] ?? null ) ? absint( $change['account_id'] ) : 0;
+			$type       = is_array( $change ) && is_string( $change['principal_type'] ?? null ) ? $change['principal_type'] : '';
+			$principal  = is_array( $change ) && is_string( $change['principal'] ?? null ) ? sanitize_text_field( $change['principal'] ) : '';
+			$action     = is_array( $change ) && is_string( $change['action'] ?? null ) ? $change['action'] : '';
+			$granted    = is_array( $change ) ? ( $change['granted'] ?? null ) : null;
+			if ( ! is_bool( $granted ) || ! in_array( $type, array( 'role', 'user' ), true ) || ! in_array( $action, $actions, true ) ) {
+				++$failed;
+				continue;
+			}
+			$done    = $granted
+				? $this->service->grant( $actor_id, $account_id, $type, $principal, $action )
+				: $this->service->revoke( $actor_id, $account_id, $type, $principal, $action );
+			$failed += $done ? 0 : 1;
+		}
+
+		$response = $this->index();
+		$data     = $response->get_data();
+		$response->set_data( ( is_array( $data ) ? $data : array() ) + array( 'failed' => $failed ) );
+		return $response;
+	}
+
+	/**
+	 * Stores one account's label and different-approver setting from a save of the permissions screen.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int                 $actor_id The settings manager.
+	 * @param array<mixed, mixed> $change   `id`, and `label` or `require_different_approver` or both.
+	 * @return bool Whether the account was updated.
+	 */
+	private function save_account( int $actor_id, array $change ): bool {
+		$id       = is_numeric( $change['id'] ?? null ) ? absint( $change['id'] ) : 0;
+		$label    = is_string( $change['label'] ?? null ) ? sanitize_text_field( $change['label'] ) : null;
+		$settings = array();
+		if ( is_bool( $change['require_different_approver'] ?? null ) ) {
+			$settings['require_different_approver'] = $change['require_different_approver'];
+		}
+		if ( '' === $label || ( null === $label && array() === $settings ) || ! $this->accounts->update( $id, $label, $settings ) ) {
+			return false;
+		}
+		$this->audit->log( 'account.update', 'ok', $actor_id, $id, null, null, $settings + ( null === $label ? array() : array( 'label' => $label ) ) );
+		return true;
 	}
 
 	/**

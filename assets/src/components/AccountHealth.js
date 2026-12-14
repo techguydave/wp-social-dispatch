@@ -65,10 +65,10 @@ export function quotaLines( quota ) {
 /**
  * Shows an account's health and lets a settings manager check it now.
  *
- * @param {Object}                                           props         Component props.
- * @param {Object}                                           props.account The account, as the API returned it to a settings manager.
- * @param {(change: () => Promise<Object>) => Promise<void>} props.request Runs a request and reloads.
- * @param {boolean}                                          props.busy    Whether a request is running.
+ * @param {Object}                                                            props         Component props.
+ * @param {Object}                                                            props.account The account, as the API returned it to a settings manager.
+ * @param {(change: () => Promise<Object>, success: string) => Promise<void>} props.request Runs a request, reloads, and shows the sentence when it worked.
+ * @param {boolean}                                                           props.busy    Whether a request is running.
  * @return {Element} The health block.
  */
 export function AccountHealth( { account, request, busy } ) {
@@ -96,8 +96,9 @@ export function AccountHealth( { account, request, busy } ) {
 					variant="tertiary"
 					disabled={ busy }
 					onClick={ () =>
-						request( () =>
-							send( `/accounts/${ account.id }/check` )
+						request(
+							() => send( `/accounts/${ account.id }/check` ),
+							__( 'Checked.', 'social-dispatch' )
 						)
 					}
 				>

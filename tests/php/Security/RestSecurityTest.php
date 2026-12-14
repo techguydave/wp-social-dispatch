@@ -226,10 +226,11 @@ final class RestSecurityTest extends IntegrationTestCase {
 				'partial'       => true,
 				'account_label' => 'Test',
 				'platform'      => 'mock',
+				'platform_name' => 'mock',
 				'state'         => 'pending_approval',
 			),
 			$item['targets'][1] ?? null,
-			'No ID, text, media, schedule, author, error text, remote URL or actions.'
+			'No ID, text, media, previews, schedule, author, error text, remote URL or actions.'
 		);
 
 		$queue = self::body( $this->rest( $approver, 'GET', '/queue' ) );

@@ -17,11 +17,9 @@ declare( strict_types = 1 );
 namespace SocialDispatch\Admin;
 
 use SocialDispatch\Access\MetaCapabilities;
-use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Plugin;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Rest\TargetPresenter;
-use SocialDispatch\Targets\TargetRepository;
 use SocialDispatch\Workflow\State;
 use WP_Post;
 use WP_Query;
@@ -55,12 +53,10 @@ final class SocialPostsScreen {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param TargetRepository  $targets  Targets.
-	 * @param AccountRepository $accounts Accounts.
+	 * @param SharedTo $shared Prints the "Shared to" cell.
 	 */
 	public function __construct(
-		private readonly TargetRepository $targets,
-		private readonly AccountRepository $accounts,
+		private readonly SharedTo $shared,
 	) {
 	}
 
@@ -210,26 +206,7 @@ final class SocialPostsScreen {
 		if ( self::COLUMN_ACCOUNTS !== $column || ! is_numeric( $post_id ) ) {
 			return;
 		}
-		$lines = array();
-		foreach ( $this->targets->for_item( absint( $post_id ) ) as $target ) {
-			$account = $this->accounts->find( $target->account_id );
-			$lines[] = sprintf(
-				/* translators: 1: account label, 2: state of the post on that account, such as "Scheduled". */
-				__( '%1$s: %2$s', 'social-dispatch' ),
-				null === $account ? __( '(removed account)', 'social-dispatch' ) : $account->label,
-				self::state_label( $target->state )
-			);
-		}
-		if ( array() === $lines ) {
-			echo '<span aria-hidden="true">&#8212;</span><span class="screen-reader-text">' . esc_html__( 'Not shared to any account yet', 'social-dispatch' ) . '</span>';
-			return;
-		}
-		foreach ( $lines as $index => $line ) {
-			if ( $index > 0 ) {
-				echo '<br />';
-			}
-			echo esc_html( $line );
-		}
+		$this->shared->render( absint( $post_id ) );
 	}
 
 	/**

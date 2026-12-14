@@ -143,7 +143,8 @@ final class Notices {
 	 * @return bool True for the Dashboard, lists of posts, and the plugin's own screens.
 	 */
 	public static function shows_on( string $base, string $post_type ): bool {
-		return in_array( $base, array( 'dashboard', 'edit', 'toplevel_page_' . Plugin::MENU_SLUG ), true )
+		return in_array( $base, array( 'dashboard', 'edit' ), true )
+			|| Plugin::is_plugin_screen( $base )
 			|| ( 'post' === $base && SocialPost::TYPE === $post_type );
 	}
 }

@@ -35,9 +35,11 @@ use SocialDispatch\Adapters\Meta\MetaLogin;
 use SocialDispatch\Adapters\Meta\ThreadsAdapter;
 use SocialDispatch\Adapters\Mock\MockAdapter;
 use SocialDispatch\Adapters\Registry;
+use SocialDispatch\Admin\HelpTabs;
 use SocialDispatch\Admin\ItemLifecycle;
 use SocialDispatch\Admin\Notices;
 use SocialDispatch\Admin\OAuthCallback;
+use SocialDispatch\Admin\SharedTo;
 use SocialDispatch\Admin\SocialPostsScreen;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\Cipher;
@@ -51,12 +53,14 @@ use SocialDispatch\Http\Client;
 use SocialDispatch\Notifications\NoticeStore;
 use SocialDispatch\Notifications\Notifier;
 use SocialDispatch\Notifications\Recipients;
+use SocialDispatch\Permissions\Action;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Queue\ActionSchedulerQueue;
 use SocialDispatch\Queue\SendJob;
 use SocialDispatch\Queue\SyncJob;
 use SocialDispatch\Rest\AccountsController;
+use SocialDispatch\Rest\AuditController;
 use SocialDispatch\Rest\ConnectController;
 use SocialDispatch\Rest\Controller;
 use SocialDispatch\Rest\GrantsController;
@@ -97,6 +101,30 @@ final class Plugin {
 	 * @var string
 	 */
 	public const MENU_SLUG = 'social-dispatch';
+
+	/**
+	 * Slug of the "Accounts and permissions" screen.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const ACCOUNTS_SLUG = 'social-dispatch-accounts';
+
+	/**
+	 * Slug of the schedule calendar screen.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const CALENDAR_SLUG = 'social-dispatch-calendar';
+
+	/**
+	 * Slug of the audit log screen.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const AUDIT_SLUG = 'social-dispatch-audit';
 
 	/**
 	 * Script handle for the admin bundle.
@@ -168,6 +196,7 @@ final class Plugin {
 		add_action( 'init', array( $this, 'load_textdomain' ) );
 		// Before WordPress adds the Social Posts sub-item (priority 10), so the plugin's own page comes first in its menu.
 		add_action( 'admin_menu', array( $this, 'register_admin_page' ), 9 );
+		add_action( 'admin_menu', array( $this, 'register_more_pages' ), 11 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_assets' ) );
 		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_editor_assets' ) );
 		add_action( 'rest_api_init', array( $this, 'register_rest_routes' ) );
@@ -175,7 +204,8 @@ final class Plugin {
 		// Schema updates run before anything reads the tables, including cron and jobs.
 		add_action( 'plugins_loaded', array( Migrator::class, 'maybe_migrate' ), 5 );
 		SocialPost::register();
-		( new SocialPostsScreen( $this->targets(), $this->accounts() ) )->register();
+		( new SocialPostsScreen( $this->shared_to() ) )->register();
+		add_action( 'admin_init', array( $this->shared_to(), 'register' ) );
 		$this->meta_capabilities()->register();
 		add_action( 'deleted_user', array( $this, 'forget_deleted_user' ) );
 		add_filter( 'site_status_tests', array( $this, 'add_site_health_tests' ) );
@@ -251,16 +281,20 @@ final class Plugin {
 	}
 
 	/**
-	 * Adds the top-level admin page and its own entry in the sub-menu.
+	 * Adds the top-level admin page and the plugin's own screens below it.
 	 *
 	 * Settings managers and anyone holding at least one per-account grant see
-	 * it; users with no grants see no plugin menus at all (section 4.4).
+	 * the queue and the calendar; users with no grants see no plugin menus at
+	 * all (section 4.4). The accounts and audit log screens are for settings
+	 * managers only.
 	 *
 	 * @since 0.1.0
+	 * @since 0.2.0 The calendar, accounts and audit log screens, and the count of posts waiting for approval.
 	 *
 	 * @return void
 	 */
 	public function register_admin_page(): void {
+		// The top-level title stays plain: WordPress derives the screens' hook names from it, so a count in it would change them.
 		add_menu_page(
 			__( 'Social Dispatch', 'social-dispatch' ),
 			__( 'Social Dispatch', 'social-dispatch' ),
@@ -270,33 +304,176 @@ final class Plugin {
 			'dashicons-share',
 			26
 		);
+		$pending = current_user_can( MetaCapabilities::USE_PLUGIN ) ? $this->pending_approvals( get_current_user_id() ) : 0;
+		$queue   = __( 'Social Queue', 'social-dispatch' );
+		if ( $pending > 0 ) {
+			$queue = sprintf(
+				'%1$s <span class="awaiting-mod count-%2$d"><span class="pending-count" aria-hidden="true">%3$s</span><span class="screen-reader-text">%4$s</span></span>',
+				$queue,
+				$pending,
+				number_format_i18n( $pending ),
+				/* translators: %s: number of posts. */
+				sprintf( _n( '%s post waiting for your approval', '%s posts waiting for your approval', $pending, 'social-dispatch' ), number_format_i18n( $pending ) )
+			);
+		}
+
 		// Named for what the page opens on; without it WordPress would repeat "Social Dispatch" above "Social Posts".
-		add_submenu_page(
-			self::MENU_SLUG,
-			__( 'Social Dispatch', 'social-dispatch' ),
-			__( 'Social Queue', 'social-dispatch' ),
-			MetaCapabilities::USE_PLUGIN,
-			self::MENU_SLUG
-		);
+		$hook = add_submenu_page( self::MENU_SLUG, __( 'Social Queue', 'social-dispatch' ), $queue, MetaCapabilities::USE_PLUGIN, self::MENU_SLUG );
+		self::add_help( $hook, 'queue' );
 	}
 
 	/**
-	 * Renders the admin page shell that the React app mounts into.
+	 * Adds the calendar, accounts and audit log screens below "Social Posts".
+	 *
+	 * Runs after WordPress has added the Social Posts sub-item (priority 10),
+	 * so the menu reads in the order the work happens: queue, posts,
+	 * calendar, then the two screens for settings managers.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function register_more_pages(): void {
+		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Schedule calendar', 'social-dispatch' ), __( 'Calendar', 'social-dispatch' ), MetaCapabilities::USE_PLUGIN, self::CALENDAR_SLUG, array( $this, 'render_calendar_page' ) ), 'calendar' );
+		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Accounts and permissions', 'social-dispatch' ), __( 'Accounts and permissions', 'social-dispatch' ), self::CAP_MANAGE_SETTINGS, self::ACCOUNTS_SLUG, array( $this, 'render_accounts_page' ) ), 'accounts' );
+		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Audit log', 'social-dispatch' ), __( 'Audit log', 'social-dispatch' ), self::CAP_MANAGE_SETTINGS, self::AUDIT_SLUG, array( $this, 'render_audit_page' ) ), 'audit' );
+	}
+
+	/**
+	 * Gives a screen its Help tabs when it loads.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string|false $hook   The screen's hook suffix, as add_submenu_page() returned it.
+	 * @param string       $screen Which screen it is.
+	 * @return void
+	 */
+	private static function add_help( string|false $hook, string $screen ): void {
+		if ( is_string( $hook ) && '' !== $hook ) {
+			add_action( 'load-' . $hook, static fn () => HelpTabs::add( $screen ) );
+		}
+	}
+
+	/**
+	 * Counts the posts waiting for approval on the accounts where the user holds Approve.
+	 *
+	 * Shown beside "Social Queue" in the menu. It counts by account, not by
+	 * post, so it can include a post the different-approver rule keeps this
+	 * user from approving; the queue itself shows what they may do.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $user_id The user.
+	 * @return int The number of targets.
+	 */
+	public function pending_approvals( int $user_id ): int {
+		$ids = array();
+		foreach ( $this->accounts()->all() as $account ) {
+			if ( $this->authorizer()->holds( $user_id, $account->id, Action::Approve ) ) {
+				$ids[] = $account->id;
+			}
+		}
+		return $this->targets()->count_pending( $ids );
+	}
+
+	/**
+	 * The address of one of the plugin's screens.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $slug One of the slug constants.
+	 * @return string The admin URL.
+	 */
+	public static function screen_url( string $slug = self::MENU_SLUG ): string {
+		return admin_url( 'admin.php?page=' . $slug );
+	}
+
+	/**
+	 * Whether an admin page's hook suffix is one of the plugin's own screens.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $hook_suffix The hook suffix, which is also the screen's base.
+	 * @return bool True for the queue, calendar, accounts and audit log screens.
+	 */
+	public static function is_plugin_screen( string $hook_suffix ): bool {
+		return str_contains( $hook_suffix, '_page_' . self::MENU_SLUG );
+	}
+
+	/**
+	 * Renders the Social Queue's shell.
 	 *
 	 * @since 0.1.0
 	 *
 	 * @return void
 	 */
 	public function render_admin_page(): void {
+		$this->render_shell( 'queue', __( 'Social Queue', 'social-dispatch' ), MetaCapabilities::USE_PLUGIN );
+	}
+
+	/**
+	 * Renders the schedule calendar's shell.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function render_calendar_page(): void {
+		$this->render_shell( 'calendar', __( 'Schedule calendar', 'social-dispatch' ), MetaCapabilities::USE_PLUGIN );
+	}
+
+	/**
+	 * Renders the shell of the accounts and permissions screen.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function render_accounts_page(): void {
+		$this->render_shell( 'accounts', __( 'Accounts and permissions', 'social-dispatch' ), self::CAP_MANAGE_SETTINGS );
+	}
+
+	/**
+	 * Renders the audit log's shell.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function render_audit_page(): void {
+		$this->render_shell( 'audit', __( 'Audit log', 'social-dispatch' ), self::CAP_MANAGE_SETTINGS );
+	}
+
+	/**
+	 * Renders the shell of a screen, which the React app mounts into.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $screen     Which screen the app shows: "queue", "calendar", "accounts" or "audit".
+	 * @param string $title      The heading.
+	 * @param string $capability The capability the screen needs.
+	 * @return void
+	 */
+	private function render_shell( string $screen, string $title, string $capability ): void {
 		// The menu already requires the capability, but screens re-check on the
 		// server so that a direct request never relies on the menu being hidden.
-		if ( ! current_user_can( MetaCapabilities::USE_PLUGIN ) ) {
+		if ( ! current_user_can( $capability ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to access this page.', 'social-dispatch' ), 403 );
 		}
-		echo '<div class="wrap"><h1>' . esc_html__( 'Social Dispatch', 'social-dispatch' ) . '</h1>';
+		echo '<div class="wrap"><h1 class="wp-heading-inline">' . esc_html( $title ) . '</h1>';
+		if ( 'queue' === $screen && current_user_can( MetaCapabilities::COMPOSE ) ) {
+			printf(
+				' <a href="%s" class="page-title-action">%s</a>',
+				esc_url( admin_url( 'post-new.php?post_type=' . SocialPost::TYPE ) ),
+				esc_html__( 'Add Social Post', 'social-dispatch' )
+			);
+		}
+		echo '<hr class="wp-header-end" />';
 		$this->render_key_notice();
-		$this->render_connect_notice();
-		echo '<div id="social-dispatch-root"></div></div>';
+		if ( 'accounts' === $screen ) {
+			$this->render_connect_notice();
+		}
+		printf( '<div id="social-dispatch-root" data-screen="%s"></div></div>', esc_attr( $screen ) );
 	}
 
 	/**
@@ -310,7 +487,7 @@ final class Plugin {
 	 */
 	public function enqueue_admin_assets( string $hook_suffix ): void {
 		$editing = in_array( $hook_suffix, array( 'post.php', 'post-new.php' ), true ) && SocialPostsScreen::is_screen();
-		if ( 'toplevel_page_' . self::MENU_SLUG !== $hook_suffix && ! $editing ) {
+		if ( ! self::is_plugin_screen( $hook_suffix ) && ! $editing ) {
 			return;
 		}
 		// Each account's media comes from the Media Library (threat 16), which the block editor already loads for itself.
@@ -350,6 +527,7 @@ final class Plugin {
 
 		$controllers = array(
 			new AccountsController( $this->accounts(), $this->resolver(), $this->audit(), $this->monitor(), $limiter ),
+			new AuditController( $this->audit(), $this->accounts() ),
 			new ConnectController( $this->registry(), $this->connect_service(), $this->app_credentials(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
 			new GrantsController( $this->grant_service(), $this->grants(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
 			new ItemsController( $this->workflow(), $this->targets(), $this->accounts(), $this->authorizer(), $presenter ),
@@ -408,8 +586,17 @@ final class Plugin {
 			array(
 				'restNamespace'  => Controller::REST_NAMESPACE,
 				'manageSettings' => current_user_can( self::CAP_MANAGE_SETTINGS ),
+				'canCompose'     => current_user_can( MetaCapabilities::COMPOSE ),
 				'mockEnabled'    => MockPlatform::enabled(),
-				'adminUrl'       => admin_url( 'admin.php?page=' . self::MENU_SLUG ),
+				'adminUrl'       => self::screen_url(),
+				'urls'           => array(
+					'queue'    => self::screen_url(),
+					'calendar' => self::screen_url( self::CALENDAR_SLUG ),
+					'accounts' => self::screen_url( self::ACCOUNTS_SLUG ),
+					'audit'    => self::screen_url( self::AUDIT_SLUG ),
+					'newPost'  => admin_url( 'post-new.php?post_type=' . SocialPost::TYPE ),
+				),
+				'platforms'      => $this->platform_facts(),
 				'version'        => SOCDIS_VERSION,
 			),
 			JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
@@ -428,6 +615,34 @@ final class Plugin {
 			);
 			wp_style_add_data( $handle, 'rtl', 'replace' );
 		}
+	}
+
+	/**
+	 * What the screens need to know about each platform: its name and its limits on a post.
+	 *
+	 * These are public facts about the platforms (docs/PLATFORM-CAPABILITIES.md),
+	 * so every user of the plugin may have them. They drive the character
+	 * counters and hints; the server still validates every post.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array<string, array<string, mixed>> Platform slug to facts.
+	 */
+	private function platform_facts(): array {
+		$facts = array();
+		foreach ( $this->registry()->all() as $slug => $adapter ) {
+			$caps           = $adapter->capabilities();
+			$facts[ $slug ] = array(
+				'name'           => $adapter->name(),
+				'text_limit'     => $caps->text_limit,
+				'text_unit'      => $caps->text_unit,
+				'text_bytes'     => $caps->text_bytes,
+				'max_media'      => $caps->max_media,
+				'requires_media' => $caps->requires_media,
+				'can_edit'       => $caps->can_edit,
+			);
+		}
+		return $facts;
 	}
 
 	/**
@@ -870,6 +1085,17 @@ final class Plugin {
 	 */
 	public function cipher(): Cipher {
 		return $this->service( Cipher::class, fn (): Cipher => new Cipher( $this->key_ring() ) );
+	}
+
+	/**
+	 * The "Shared to" column of the lists of posts.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return SharedTo The service.
+	 */
+	public function shared_to(): SharedTo {
+		return $this->service( SharedTo::class, fn (): SharedTo => new SharedTo( $this->targets(), $this->accounts(), $this->registry() ) );
 	}
 
 	/**

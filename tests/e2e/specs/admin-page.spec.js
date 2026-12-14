@@ -38,7 +38,7 @@ test.describe( 'Social Dispatch admin page', () => {
 			page.getByRole( 'link', { name: 'Social Dispatch', exact: true } )
 		).toBeVisible();
 		await expect(
-			page.getByRole( 'heading', { level: 1, name: 'Social Dispatch' } )
+			page.getByRole( 'heading', { level: 1, name: 'Social Queue' } )
 		).toBeVisible();
 		await expect(
 			page
@@ -87,6 +87,18 @@ test.describe( 'Social Dispatch admin page', () => {
 			'/wp-admin/edit.php?post_type=socdis_social_post'
 		);
 		expect( list?.status() ).toBe( 403 );
+
+		// The screens added beside the queue are closed to them in the same way.
+		for ( const slug of [
+			'social-dispatch-calendar',
+			'social-dispatch-accounts',
+			'social-dispatch-audit',
+		] ) {
+			const screen = await page.goto(
+				`/wp-admin/admin.php?page=${ slug }`
+			);
+			expect( screen?.status() ).toBe( 403 );
+		}
 
 		await context.close();
 	} );

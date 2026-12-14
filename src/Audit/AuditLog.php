@@ -114,6 +114,51 @@ final class AuditLog implements AuditSink {
 	}
 
 	/**
+	 * Lists entries for the audit log screen, newest first.
+	 *
+	 * Read-only: nothing here changes or removes an entry (threat 19). The
+	 * address hash is left out; it is for linking entries during an
+	 * investigation in the database, not for display.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $event    Only events that start with this, or '' for all.
+	 * @param string $result   Only this result, or '' for all.
+	 * @param int    $account  Only this account, or 0 for all.
+	 * @param int    $page     The page, from 1.
+	 * @param int    $per_page Entries a page.
+	 * @return array{total: int, entries: list<array<string, mixed>>} The number of matching entries and one page of them.
+	 */
+	public function search( string $event, string $result, int $account, int $page, int $per_page ): array {
+		$wpdb     = Schema::db();
+		$like     = '' === $event ? '' : $wpdb->esc_like( $event ) . '%';
+		$result   = in_array( $result, self::RESULTS, true ) ? $result : '';
+		$per_page = max( 1, $per_page );
+		$total    = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE ( %s = '' OR event LIKE %s ) AND ( %s = '' OR result = %s ) AND ( %d = 0 OR account_id = %d )", Schema::audit_log(), $like, $like, $result, $result, $account, $account ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the screen must show the latest entries.
+		$rows     = $wpdb->get_results( $wpdb->prepare( "SELECT id, created_at, user_id, user_login, event, account_id, target_id, item_id, result, context FROM %i WHERE ( %s = '' OR event LIKE %s ) AND ( %s = '' OR result = %s ) AND ( %d = 0 OR account_id = %d ) ORDER BY id DESC LIMIT %d OFFSET %d", Schema::audit_log(), $like, $like, $result, $result, $account, $account, $per_page, ( max( 1, $page ) - 1 ) * $per_page ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the screen must show the latest entries.
+		$entries  = array();
+		foreach ( Schema::rows( $rows ) as $row ) {
+			$context   = is_string( $row['context'] ?? null ) ? json_decode( $row['context'], true ) : null;
+			$entries[] = array(
+				'id'         => Schema::int( $row['id'] ?? 0 ),
+				'created_at' => Schema::to_timestamp( $row['created_at'] ?? null ),
+				'user_id'    => Schema::int( $row['user_id'] ?? 0 ),
+				'user_login' => is_string( $row['user_login'] ?? null ) ? $row['user_login'] : '',
+				'event'      => is_string( $row['event'] ?? null ) ? $row['event'] : '',
+				'account_id' => is_numeric( $row['account_id'] ?? null ) ? Schema::int( $row['account_id'] ) : null,
+				'target_id'  => is_numeric( $row['target_id'] ?? null ) ? Schema::int( $row['target_id'] ) : null,
+				'item_id'    => is_numeric( $row['item_id'] ?? null ) ? Schema::int( $row['item_id'] ) : null,
+				'result'     => is_string( $row['result'] ?? null ) ? $row['result'] : '',
+				'context'    => is_array( $context ) ? $context : array(),
+			);
+		}
+		return array(
+			'total'   => Schema::int( $total ),
+			'entries' => $entries,
+		);
+	}
+
+	/**
 	 * A keyed hash of the client address: lets entries from one address be
 	 * linked without storing the address itself.
 	 *

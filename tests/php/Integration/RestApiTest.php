@@ -28,7 +28,7 @@ use SocialDispatch\Rest\TargetsController;
  * @covers \SocialDispatch\Rest\TargetsController
  * @covers \SocialDispatch\Rest\TargetPresenter
  * @covers \SocialDispatch\Targets\OverrideInput
- * @covers \SocialDispatch\Targets\TargetRepository::page
+ * @covers \SocialDispatch\Targets\TargetRepository::search
  * @covers \SocialDispatch\Accounts\AccountRepository::update
  */
 final class RestApiTest extends IntegrationTestCase {
@@ -312,7 +312,17 @@ final class RestApiTest extends IntegrationTestCase {
 
 		$page = self::body( $this->rest( $author, 'GET', '/queue', array( 'per_page' => 2 ) ) );
 		$this->assertSame( array( $c['target'], $b['target'] ), array_column( is_array( $page['targets'] ?? null ) ? $page['targets'] : array(), 'id' ) );
-		$this->assertSame( $b['target'], $page['next_before'] ?? null );
+		$this->assertSame( 3, $page['total'] ?? null );
+		$this->assertSame( 2, $page['pages'] ?? null );
+		$this->assertFalse( $page['capped'] ?? null );
+		$this->assertEquals(
+			array(
+				'draft'            => 2,
+				'pending_approval' => 1,
+			),
+			(array) ( $page['counts'] ?? null ),
+			'The counts are per state, over everything the user may view.'
+		);
 
 		$rest = self::body(
 			$this->rest(
@@ -321,12 +331,11 @@ final class RestApiTest extends IntegrationTestCase {
 				'/queue',
 				array(
 					'per_page' => 2,
-					'before'   => $page['next_before'],
+					'page'     => 2,
 				)
 			)
 		);
 		$this->assertSame( array( $a['target'] ), array_column( is_array( $rest['targets'] ?? null ) ? $rest['targets'] : array(), 'id' ) );
-		$this->assertNull( $rest['next_before'] ?? null );
 
 		$pending = self::body( $this->rest( $author, 'GET', '/queue', array( 'state' => 'pending_approval' ) ) );
 		$this->assertSame( array( $b['target'] ), array_column( is_array( $pending['targets'] ?? null ) ? $pending['targets'] : array(), 'id' ) );

@@ -38,8 +38,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Trashing or deleting a WordPress post no longer leaves its social posts unattended: you are told which ones are still live (they are never removed from a platform automatically) with a link to review them, queued ones are not sent while the post is in the trash, and nothing can be submitted or sent from a trashed post.
 - For developers: actions `socdis_target_content_edited`, `socdis_account_needs_reconnect` and `socdis_account_token_expiring`; the mock platform can edit and delete, and `[fail-edit]`, `[retry-edit]`, `[fail-delete]`, `[retry-delete]` and `[auth-delete]` choose the outcome.
 
+- Every screen has its own place in the Social Dispatch menu: Social Queue, Social Posts, Calendar, Accounts and permissions, and Audit log. A count beside Social Queue shows how many posts are waiting for your approval.
+- Social Queue: links for each state with counts, a search box, pages instead of "Load more", and actions on each row (approve, reject, send now, unschedule, retry and more, depending on your rights).
+- Calendar: the scheduled posts you may see, month by month, in the site's time zone.
+- Audit log screen for administrators: who did what and when, filtered by kind of event, result and account.
+- Composer: a character counter for each platform's limit, thumbnails of the chosen media, the platform's icon and name on every account, a clear mark where an account's text differs from the post's with a button to reset it, a date and time picker that names the site's time zone, a preview of what each account will receive, and one Save changes button.
+- Platform icons wherever an account is shown. They ship with the plugin; nothing is loaded from another site.
+- Help: a Help tab on every screen, an explanation of each right on the permissions matrix, hints on empty screens that say what to do next, and a getting-started checklist on the queue.
+- Block editor: a summary of where the post is shared in the document settings, a reminder before publishing, and a "Shared to" column on the Posts and Pages lists.
+- Find a person to give rights to by typing part of their name.
+
 ### Changed
 
+- Accounts and permissions no longer saves each tick as you make it. Changes to rights, account names and the different-approver setting are kept on the screen until you choose Save changes, and you are asked before leaving with unsaved changes. Connecting, reconnecting, checking and disconnecting an account still happen at once.
+- Rejecting, deleting, disconnecting and similar steps now ask in a dialog instead of "press again to confirm", and every action reports its result the same way.
+- The mock account (development builds only) is now one of the platforms in "Connect an account" instead of a separate form.
+- For developers: `GET /queue` now pages with `page` and returns `total`, `pages` and `counts`; `before` and `next_before` are gone. New routes: `GET /audit` and `POST /grants/batch`.
 - The encryption key no longer needs a line in wp-config.php. Without `SOCDIS_ENCRYPTION_KEY`, the key is derived from WordPress's own `LOGGED_IN_KEY` and `LOGGED_IN_SALT`. Setting `SOCDIS_ENCRYPTION_KEY` still works, takes priority, and protects stored credentials from a change of those security keys.
 
 ## [0.2.0-beta.1] - 2026-12-14

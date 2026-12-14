@@ -29,6 +29,7 @@ import { __, sprintf } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { errorMessage, get, send } from '../api';
+import { PlatformIcon } from './PlatformIcon';
 
 /**
  * Shows a platform's setup steps: the same ones as its README section, with a
@@ -170,12 +171,8 @@ export function ConnectAccount( { reconnect, onDone } ) {
 	 */
 	const load = async () => {
 		try {
-			// The mock platform has its own one-field form below the accounts.
-			setPlatforms(
-				( await get( '/platforms' ) ).filter(
-					( platform ) => platform.slug !== 'mock'
-				)
-			);
+			// The mock platform is listed only where the server turned it on (docs/ARCHITECTURE.md, section 6).
+			setPlatforms( await get( '/platforms' ) );
 		} catch ( e ) {
 			setError(
 				errorMessage(
@@ -322,6 +319,24 @@ export function ConnectAccount( { reconnect, onDone } ) {
 							setEditApp( false );
 						} }
 					/>
+				) }
+				{ platform && (
+					<p className="socdis-connect-platform">
+						<PlatformIcon
+							platform={ platform.slug }
+							size={ 24 }
+							decorative
+						/>
+						<strong>{ platform.name }</strong>
+					</p>
+				) }
+				{ platform && platform.slug === 'mock' && (
+					<p className="socdis-muted">
+						{ __(
+							'A mock account is a stand-in for trying out permissions, approvals and the queue. It is not connected to Facebook, Instagram, Threads, Bluesky, Discord or any other network, and nothing shared to it leaves this site. Type any name you will recognise it by, such as "Test page". The name is only a label: it is not a handle, so it needs no @ and does not have to match a real account. You can add as many as you like.',
+							'social-dispatch'
+						) }
+					</p>
 				) }
 				{ platform && <SetupGuide platform={ platform } /> }
 				{ platform && platform.app && ( needsApp || editApp ) && (

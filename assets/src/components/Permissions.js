@@ -5,6 +5,12 @@
  * checks that again on every request (docs/ARCHITECTURE.md, sections 4.2 and
  * 9). Grants go to roles and to single users; a user's rights are the union of
  * both.
+ *
+ * Nothing typed or ticked here is stored until "Save changes": labels, the
+ * different-approver setting and grants are held on the screen, sent in one
+ * request, and the browser asks before unsaved changes are left behind.
+ * Connecting, reconnecting, checking and disconnecting an account are actions,
+ * not edits, and happen at once.
  */
 
 /**
@@ -17,22 +23,82 @@ import {
 	CardBody,
 	CardHeader,
 	CheckboxControl,
-	Notice,
+	ComboboxControl,
 	Spinner,
 	TextControl,
 	ToggleControl,
 } from '@wordpress/components';
-import { useEffect, useState } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
+import { useCallback, useEffect, useState } from '@wordpress/element';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import { addQueryArgs } from '@wordpress/url';
 
 /**
  * Internal dependencies
  */
-import { boot, errorMessage, get, send } from '../api';
+import { errorMessage, get, platformFacts, send } from '../api';
 import { grantLabel } from '../labels';
 import { AccountHealth } from './AccountHealth';
+import { Confirm } from './Confirm';
 import { ConnectAccount } from './ConnectAccount';
+import { useFeedback } from './Feedback';
+import { PlatformIcon } from './PlatformIcon';
+
+/**
+ * Builds the key one grant is held under among the unsaved changes.
+ *
+ * @param {number} accountId The account.
+ * @param {Object} row       The matrix row, with `type` and `principal`.
+ * @param {string} action    The action.
+ * @return {string} The key.
+ */
+export function grantKey( accountId, row, action ) {
+	return [ accountId, row.type, row.principal, action ].join( '|' );
+}
+
+/**
+ * Explains each right in a sentence (docs/ARCHITECTURE.md, section 4).
+ *
+ * @return {Array<{action: string, text: string}>} The rights, in matrix order.
+ */
+export function rightsExplained() {
+	return [
+		{
+			action: 'create',
+			text: __(
+				'Write a post for the account and submit it for approval. Also needs the right to edit the WordPress post.',
+				'social-dispatch'
+			),
+		},
+		{
+			action: 'send',
+			text: __(
+				'Send or schedule a post without anyone else approving it.',
+				'social-dispatch'
+			),
+		},
+		{
+			action: 'approve',
+			text: __(
+				'Approve or reject posts that others submitted, and edit them while they wait.',
+				'social-dispatch'
+			),
+		},
+		{
+			action: 'manage',
+			text: __(
+				'Reschedule, unschedule and retry posts, and edit a live post where the platform allows it.',
+				'social-dispatch'
+			),
+		},
+		{
+			action: 'delete',
+			text: __(
+				'Remove a live post from the platform.',
+				'social-dispatch'
+			),
+		},
+	];
+}
 
 /**
  * Lists the rows of one account's matrix: every role, then every user who
@@ -73,32 +139,122 @@ export function principalRows( matrix, accountId, extra ) {
 }
 
 /**
+ * Finds users by name, login or email and adds the chosen one to a matrix.
+ *
+ * @param {Object}                 props         Component props.
+ * @param {Object}                 props.account The account whose matrix gets the user.
+ * @param {(user: Object) => void} props.onAdd   Called with `{ principal, name }`.
+ * @return {Element} The search field.
+ */
+export function UserSearch( { account, onAdd } ) {
+	const [ found, setFound ] = useState( [] );
+
+	/**
+	 * Looks users up through WordPress's own users route.
+	 *
+	 * @param {string} term What was typed.
+	 * @return {Promise<void>} Settles when the search has finished.
+	 */
+	const search = async ( term ) => {
+		if ( term.trim().length < 2 ) {
+			setFound( [] );
+			return;
+		}
+		try {
+			setFound(
+				await apiFetch( {
+					path: addQueryArgs( '/wp/v2/users', {
+						search: term,
+						per_page: 10,
+						context: 'edit',
+					} ),
+				} )
+			);
+		} catch {
+			setFound( [] );
+		}
+	};
+
+	return (
+		<div className="socdis-user-search">
+			<ComboboxControl
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+				label={ sprintf(
+					/* translators: %s: account label. */
+					__( 'Add a person to %s', 'social-dispatch' ),
+					account.label
+				) }
+				help={ __(
+					'Type a name, login or email address, then choose the person. They get a row of their own in the table above.',
+					'social-dispatch'
+				) }
+				value={ null }
+				options={ found.map( ( user ) => ( {
+					value: String( user.id ),
+					label: user.email
+						? `${ user.name } (${ user.email })`
+						: user.name,
+				} ) ) }
+				onFilterValueChange={ search }
+				onChange={ ( value ) => {
+					const user = found.find(
+						( one ) => String( one.id ) === value
+					);
+					if ( user ) {
+						onAdd( {
+							principal: String( user.id ),
+							name: user.name,
+						} );
+						setFound( [] );
+					}
+				} }
+			/>
+		</div>
+	);
+}
+
+/**
  * Shows one account: its settings and its grants.
  *
  * @param {Object}                                           props             Component props.
  * @param {Object}                                           props.account     The account.
  * @param {Object}                                           props.matrix      The API's matrix data.
- * @param {(change: () => Promise<Object>) => Promise<void>} props.request     Runs a request and reloads; takes a function returning a promise.
+ * @param {Object}                                           props.draft       The unsaved changes: `labels`, `approver` and `grants`.
+ * @param {(change: Object) => void}                         props.onDraft     Called with the part of the unsaved changes that is replaced.
+ * @param {(change: () => Promise<Object>) => Promise<void>} props.request     Runs an immediate action and reloads.
  * @param {boolean}                                          props.busy        Whether a request is running.
  * @param {(account: Object) => void}                        props.onReconnect Opens the reconnect form for the account.
+ * @param {boolean}                                          props.startOpen   Whether the card starts unfolded.
  * @return {Element} The card.
  */
-export function AccountCard( { account, matrix, request, busy, onReconnect } ) {
-	const [ label, setLabel ] = useState( account.label );
-	const [ find, setFind ] = useState( '' );
-	const [ found, setFound ] = useState( [] );
+export function AccountCard( {
+	account,
+	matrix,
+	draft,
+	onDraft,
+	request,
+	busy,
+	onReconnect,
+	startOpen,
+} ) {
+	const [ open, setOpen ] = useState( startOpen );
 	const [ extra, setExtra ] = useState( [] );
-	const [ armed, setArmed ] = useState( false );
+	const [ asking, setAsking ] = useState( false );
 	const active = account.status === 'active';
+	const label = draft.labels[ account.id ] ?? account.label;
+	const approver =
+		draft.approver[ account.id ] ?? account.require_different_approver;
+	const bodyId = `socdis-account-${ account.id }`;
 
 	/**
-	 * Tells whether a role or user holds an action on this account.
+	 * Tells whether a role or user holds an action on this account in what is stored.
 	 *
 	 * @param {Object} row    The matrix row.
 	 * @param {string} action The action.
 	 * @return {boolean} True when the grant is stored.
 	 */
-	const holds = ( row, action ) =>
+	const stored = ( row, action ) =>
 		matrix.grants.some(
 			( grant ) =>
 				grant.account_id === account.id &&
@@ -108,41 +264,99 @@ export function AccountCard( { account, matrix, request, busy, onReconnect } ) {
 		);
 
 	/**
-	 * Looks users up by name, login or email, through WordPress's own users route.
+	 * Ticks or clears a grant among the unsaved changes.
 	 *
-	 * @return {Promise<void>} Settles when the search has finished.
+	 * @param {Object}  row    The matrix row.
+	 * @param {string}  action The action.
+	 * @param {boolean} on     Whether the grant should exist.
+	 * @return {void}
 	 */
-	const search = async () => {
-		try {
-			const users = await apiFetch( {
-				path: addQueryArgs( '/wp/v2/users', {
-					search: find,
-					per_page: 5,
-					context: 'edit',
-				} ),
-			} );
-			setFound( users );
-		} catch {
-			setFound( [] );
+	const toggle = ( row, action, on ) => {
+		const key = grantKey( account.id, row, action );
+		const grants = { ...draft.grants };
+		// Back to what is stored is not a change.
+		if ( on === stored( row, action ) ) {
+			delete grants[ key ];
+		} else {
+			grants[ key ] = {
+				account_id: account.id,
+				principal_type: row.type,
+				principal: row.principal,
+				action,
+				granted: on,
+			};
 		}
+		onDraft( { grants } );
 	};
+
+	/**
+	 * Holds or drops one account setting among the unsaved changes.
+	 *
+	 * @param {string}         field "labels" or "approver".
+	 * @param {string|boolean} value The value the user chose.
+	 * @param {string|boolean} saved The value that is stored.
+	 * @return {void}
+	 */
+	const setting = ( field, value, saved ) => {
+		const values = { ...draft[ field ] };
+		if ( value === saved ) {
+			delete values[ account.id ];
+		} else {
+			values[ account.id ] = value;
+		}
+		onDraft( { [ field ]: values } );
+	};
+
+	const unsaved =
+		account.id in draft.labels ||
+		account.id in draft.approver ||
+		Object.values( draft.grants ).some(
+			( change ) => change.account_id === account.id
+		);
+	let status = '';
+	if ( account.status === 'disconnected' ) {
+		status = __( 'Disconnected', 'social-dispatch' );
+	} else if ( account.status === 'needs_reconnect' ) {
+		status = __( 'Needs reconnecting', 'social-dispatch' );
+	}
 
 	return (
 		<Card className="socdis-account">
 			<CardHeader>
-				<strong>{ account.label }</strong>
+				<h2 className="socdis-account__title">
+					<button
+						type="button"
+						className="socdis-account__toggle"
+						aria-expanded={ open }
+						aria-controls={ bodyId }
+						onClick={ () => setOpen( ! open ) }
+					>
+						<span
+							className={ `dashicons dashicons-arrow-${
+								open ? 'down' : 'right'
+							}-alt2` }
+							aria-hidden="true"
+						/>
+						<PlatformIcon
+							platform={ account.platform }
+							decorative
+						/>
+						<span>{ account.label }</span>
+					</button>
+				</h2>
 				<span className="socdis-muted">
-					{ account.platform }
-					{ account.status === 'disconnected' &&
-						` · ${ __( 'Disconnected', 'social-dispatch' ) }` }
-					{ account.status === 'needs_reconnect' &&
-						` · ${ __(
-							'Needs reconnecting',
-							'social-dispatch'
-						) }` }
+					{ platformFacts( account.platform ).name }
+					{ status && (
+						<>
+							{ ' · ' }
+							<strong>{ status }</strong>
+						</>
+					) }
+					{ unsaved &&
+						` · ${ __( 'Unsaved changes', 'social-dispatch' ) }` }
 				</span>
 			</CardHeader>
-			<CardBody>
+			<CardBody id={ bodyId } hidden={ ! open }>
 				{ account.status !== 'disconnected' && (
 					<AccountHealth
 						account={ account }
@@ -157,26 +371,19 @@ export function AccountCard( { account, matrix, request, busy, onReconnect } ) {
 								__next40pxDefaultSize
 								__nextHasNoMarginBottom
 								label={ __( 'Label', 'social-dispatch' ) }
-								value={ label }
-								onChange={ setLabel }
-							/>
-							<Button
-								variant="secondary"
-								disabled={
-									busy ||
-									label === account.label ||
+								help={
 									label.trim() === ''
+										? __(
+												'A label is needed.',
+												'social-dispatch'
+											)
+										: undefined
 								}
-								onClick={ () =>
-									request( () =>
-										send( `/accounts/${ account.id }`, {
-											label,
-										} )
-									)
+								value={ label }
+								onChange={ ( value ) =>
+									setting( 'labels', value, account.label )
 								}
-							>
-								{ __( 'Rename', 'social-dispatch' ) }
-							</Button>
+							/>
 						</div>
 						<ToggleControl
 							__nextHasNoMarginBottom
@@ -188,162 +395,139 @@ export function AccountCard( { account, matrix, request, busy, onReconnect } ) {
 								'When on, nobody can approve a post they wrote or edited as its author.',
 								'social-dispatch'
 							) }
-							checked={ account.require_different_approver }
-							disabled={ busy }
+							checked={ approver }
 							onChange={ ( on ) =>
-								request( () =>
-									send( `/accounts/${ account.id }`, {
-										require_different_approver: on,
-									} )
+								setting(
+									'approver',
+									on,
+									account.require_different_approver
 								)
 							}
 						/>
-						<table className="wp-list-table widefat striped socdis-table socdis-matrix">
-							<thead>
-								<tr>
-									<th scope="col">
-										{ __(
-											'Role or user',
+						<div className="socdis-scroll">
+							<table className="wp-list-table widefat striped socdis-table socdis-matrix">
+								<caption className="screen-reader-text">
+									{ sprintf(
+										/* translators: %s: account label. */
+										__(
+											'Who may do what on %s',
 											'social-dispatch'
-										) }
-									</th>
-									{ matrix.actions.map( ( action ) => (
-										<th scope="col" key={ action }>
-											{ grantLabel( action ) }
-										</th>
-									) ) }
-								</tr>
-							</thead>
-							<tbody>
-								{ principalRows(
-									matrix,
-									account.id,
-									extra
-								).map( ( row ) => (
-									<tr
-										key={ `${ row.type }:${ row.principal }` }
-									>
-										<th scope="row">
-											{ row.name }
-											{ row.type === 'user' && (
-												<span className="socdis-muted">
-													{ ` (${ __(
-														'user',
-														'social-dispatch'
-													) })` }
-												</span>
+										),
+										account.label
+									) }
+								</caption>
+								<thead>
+									<tr>
+										<th scope="col">
+											{ __(
+												'Role or person',
+												'social-dispatch'
 											) }
 										</th>
 										{ matrix.actions.map( ( action ) => (
-											<td key={ action }>
-												<CheckboxControl
-													__nextHasNoMarginBottom
-													aria-label={ sprintf(
-														/* translators: 1: action such as "Approve", 2: role or user name, 3: account label. */
-														__(
-															'%1$s for %2$s on %3$s',
-															'social-dispatch'
-														),
-														grantLabel( action ),
-														row.name,
-														account.label
-													) }
-													checked={ holds(
-														row,
-														action
-													) }
-													disabled={ busy }
-													onChange={ ( on ) =>
-														request( () =>
-															send(
-																'/grants',
-																{
-																	account_id:
-																		account.id,
-																	principal_type:
-																		row.type,
-																	principal:
-																		row.principal,
-																	action,
-																},
-																on
-																	? 'POST'
-																	: 'DELETE'
-															)
-														)
-													}
-												/>
-											</td>
+											<th scope="col" key={ action }>
+												{ grantLabel( action ) }
+											</th>
 										) ) }
 									</tr>
-								) ) }
-							</tbody>
-						</table>
-						<div className="socdis-row">
-							<TextControl
-								__next40pxDefaultSize
-								__nextHasNoMarginBottom
-								label={ __(
-									'Add a user by name or email',
-									'social-dispatch'
-								) }
-								value={ find }
-								onChange={ setFind }
-							/>
-							<Button
-								variant="secondary"
-								disabled={ find.trim() === '' }
-								onClick={ search }
-							>
-								{ __( 'Find', 'social-dispatch' ) }
-							</Button>
-							{ found.map( ( user ) => (
-								<Button
-									key={ user.id }
-									variant="tertiary"
-									onClick={ () => {
-										setExtra( [
-											...extra,
-											{
-												principal: String( user.id ),
-												name: user.name,
-											},
-										] );
-										setFound( [] );
-										setFind( '' );
-									} }
-								>
-									{ sprintf(
-										/* translators: %s: user name. */
-										__( 'Add %s', 'social-dispatch' ),
-										user.name
-									) }
-								</Button>
-							) ) }
+								</thead>
+								<tbody>
+									{ principalRows(
+										matrix,
+										account.id,
+										extra
+									).map( ( row ) => (
+										<tr
+											key={ `${ row.type }:${ row.principal }` }
+										>
+											<th scope="row">
+												{ row.name }
+												{ row.type === 'user' && (
+													<span className="socdis-muted">
+														{ ` (${ __(
+															'person',
+															'social-dispatch'
+														) })` }
+													</span>
+												) }
+											</th>
+											{ matrix.actions.map(
+												( action ) => {
+													const key = grantKey(
+														account.id,
+														row,
+														action
+													);
+													return (
+														<td
+															key={ action }
+															className={
+																key in
+																draft.grants
+																	? 'socdis-matrix__changed'
+																	: undefined
+															}
+														>
+															<CheckboxControl
+																__nextHasNoMarginBottom
+																aria-label={ sprintf(
+																	/* translators: 1: action such as "Approve", 2: role or user name, 3: account label. */
+																	__(
+																		'%1$s for %2$s on %3$s',
+																		'social-dispatch'
+																	),
+																	grantLabel(
+																		action
+																	),
+																	row.name,
+																	account.label
+																) }
+																checked={
+																	key in
+																	draft.grants
+																		? draft
+																				.grants[
+																				key
+																			]
+																				.granted
+																		: stored(
+																				row,
+																				action
+																			)
+																}
+																onChange={ (
+																	on
+																) =>
+																	toggle(
+																		row,
+																		action,
+																		on
+																	)
+																}
+															/>
+														</td>
+													);
+												}
+											) }
+										</tr>
+									) ) }
+								</tbody>
+							</table>
 						</div>
+						<UserSearch
+							account={ account }
+							onAdd={ ( user ) =>
+								setExtra( ( current ) => [ ...current, user ] )
+							}
+						/>
 						<p>
 							<Button
 								variant="secondary"
 								isDestructive
 								disabled={ busy }
-								onClick={ () => {
-									if ( ! armed ) {
-										setArmed( true );
-										return;
-									}
-									request( () =>
-										send(
-											`/accounts/${ account.id }/disconnect`
-										)
-									);
-								} }
+								onClick={ () => setAsking( true ) }
 							>
-								{ armed
-									? __(
-											'Confirm: disconnect and wipe its credentials',
-											'social-dispatch'
-										)
-									: __( 'Disconnect', 'social-dispatch' ) }
+								{ __( 'Disconnect', 'social-dispatch' ) }
 							</Button>
 						</p>
 					</>
@@ -374,6 +558,37 @@ export function AccountCard( { account, matrix, request, busy, onReconnect } ) {
 					</>
 				) }
 			</CardBody>
+			{ asking && (
+				<Confirm
+					title={ sprintf(
+						/* translators: %s: account label. */
+						__( 'Disconnect %s?', 'social-dispatch' ),
+						account.label
+					) }
+					confirmLabel={ __( 'Disconnect', 'social-dispatch' ) }
+					isDestructive
+					onConfirm={ () => {
+						setAsking( false );
+						request(
+							() =>
+								send( `/accounts/${ account.id }/disconnect` ),
+							sprintf(
+								/* translators: %s: account label. */
+								__( 'Disconnected %s.', 'social-dispatch' ),
+								account.label
+							)
+						);
+					} }
+					onCancel={ () => setAsking( false ) }
+				>
+					<p>
+						{ __(
+							'Its stored credentials are wiped and nothing more is sent to it. Its posts stay visible, and its grants are kept for when it is reconnected. Posts that are already live stay on the platform.',
+							'social-dispatch'
+						) }
+					</p>
+				</Confirm>
+			) }
 		</Card>
 	);
 }
@@ -384,22 +599,19 @@ export function AccountCard( { account, matrix, request, busy, onReconnect } ) {
  * @return {Element} The screen.
  */
 export function Permissions() {
+	const empty = { labels: {}, approver: {}, grants: {} };
 	const [ matrix, setMatrix ] = useState( null );
+	const [ draft, setDraft ] = useState( empty );
 	const [ busy, setBusy ] = useState( false );
-	const [ error, setError ] = useState( '' );
-	const [ mockLabel, setMockLabel ] = useState( '' );
 	const [ reconnect, setReconnect ] = useState( null );
+	const { element: notice, notify, clear } = useFeedback();
 
-	/**
-	 * Loads the matrix.
-	 *
-	 * @return {Promise<void>} Settles when it has loaded.
-	 */
-	const load = async () => {
+	const load = useCallback( async () => {
 		try {
 			setMatrix( await get( '/grants' ) );
 		} catch ( e ) {
-			setError(
+			notify(
+				'error',
 				errorMessage(
 					e,
 					__(
@@ -409,25 +621,59 @@ export function Permissions() {
 				)
 			);
 		}
-	};
+	}, [ notify ] );
 
 	useEffect( () => {
 		load();
-	}, [] );
+	}, [ load ] );
+
+	const changes =
+		Object.keys( draft.labels ).length +
+		Object.keys( draft.approver ).length +
+		Object.keys( draft.grants ).length;
+	const invalid = Object.values( draft.labels ).some(
+		( label ) => label.trim() === ''
+	);
+
+	useEffect( () => {
+		if ( changes === 0 ) {
+			return undefined;
+		}
+		/**
+		 * Asks the browser to confirm before unsaved changes are left behind.
+		 *
+		 * @param {Event} event The unload event.
+		 * @return {void}
+		 */
+		const warn = ( event ) => {
+			event.preventDefault();
+			event.returnValue = '';
+		};
+		window.addEventListener( 'beforeunload', warn );
+		return () => window.removeEventListener( 'beforeunload', warn );
+	}, [ changes ] );
 
 	/**
-	 * Runs a change, then reloads the matrix so the screen shows what is stored.
+	 * Runs an immediate action, then reloads the matrix so the screen shows what is stored.
 	 *
-	 * @param {() => Promise<Object>} change Returns the request's promise.
+	 * Unsaved changes stay as they are: an action on one account does not
+	 * touch what was ticked or typed.
+	 *
+	 * @param {() => Promise<Object>} change  Returns the request's promise.
+	 * @param {string}                success The sentence to show when it worked; empty for none.
 	 * @return {Promise<void>} Settles when the reload has finished.
 	 */
-	const request = async ( change ) => {
+	const request = async ( change, success = '' ) => {
 		setBusy( true );
-		setError( '' );
+		clear();
 		try {
 			await change();
+			if ( success ) {
+				notify( 'success', success );
+			}
 		} catch ( e ) {
-			setError(
+			notify(
+				'error',
 				errorMessage(
 					e,
 					__( 'That did not work. Try again.', 'social-dispatch' )
@@ -438,33 +684,173 @@ export function Permissions() {
 		setBusy( false );
 	};
 
+	/**
+	 * Stores every unsaved change in one request.
+	 *
+	 * @return {Promise<void>} Settles when the save has finished.
+	 */
+	const save = async () => {
+		setBusy( true );
+		clear();
+		const ids = [
+			...new Set( [
+				...Object.keys( draft.labels ),
+				...Object.keys( draft.approver ),
+			] ),
+		];
+		try {
+			const result = await send( '/grants/batch', {
+				grants: Object.values( draft.grants ),
+				accounts: ids.map( ( id ) => ( {
+					id: Number( id ),
+					...( id in draft.labels
+						? { label: draft.labels[ id ].trim() }
+						: {} ),
+					...( id in draft.approver
+						? { require_different_approver: draft.approver[ id ] }
+						: {} ),
+				} ) ),
+			} );
+			setMatrix( result );
+			setDraft( empty );
+			if ( result.failed ) {
+				notify(
+					'warning',
+					sprintf(
+						/* translators: %d: number of changes. */
+						_n(
+							'Saved, except %d change that no longer applies. The screen shows what is stored.',
+							'Saved, except %d changes that no longer apply. The screen shows what is stored.',
+							result.failed,
+							'social-dispatch'
+						),
+						result.failed
+					)
+				);
+			} else {
+				notify( 'success', __( 'Changes saved.', 'social-dispatch' ) );
+			}
+		} catch ( e ) {
+			notify(
+				'error',
+				errorMessage(
+					e,
+					__(
+						'The changes could not be saved. Try again.',
+						'social-dispatch'
+					)
+				)
+			);
+		}
+		setBusy( false );
+	};
+
 	return (
 		<div className="socdis-permissions">
-			{ error && (
-				<Notice status="error" onRemove={ () => setError( '' ) }>
-					{ error }
-				</Notice>
-			) }
-			{ matrix === null && ! error && <Spinner /> }
+			{ notice }
+			{ matrix === null && <Spinner /> }
 			{ matrix !== null && matrix.accounts.length === 0 && (
-				<p className="socdis-muted">
-					{ __(
-						'No accounts are connected yet. Connect one below.',
-						'social-dispatch'
-					) }
-				</p>
+				<div className="socdis-empty">
+					<p>
+						<strong>
+							{ __(
+								'No accounts are connected yet.',
+								'social-dispatch'
+							) }
+						</strong>
+					</p>
+					<p>
+						{ __(
+							'Connect one below. Then decide here who may write, approve and send posts for it.',
+							'social-dispatch'
+						) }
+					</p>
+				</div>
+			) }
+			{ matrix !== null && matrix.accounts.length > 0 && (
+				<details className="socdis-legend">
+					<summary>
+						{ __( 'What the rights mean', 'social-dispatch' ) }
+					</summary>
+					<dl>
+						{ rightsExplained().map( ( right ) => (
+							<div key={ right.action }>
+								<dt>{ grantLabel( right.action ) }</dt>
+								<dd>{ right.text }</dd>
+							</div>
+						) ) }
+					</dl>
+					<p className="socdis-muted">
+						{ __(
+							'A person’s rights on an account are those of their role plus those given to them by name. Nothing changes until you save.',
+							'social-dispatch'
+						) }
+					</p>
+				</details>
 			) }
 			{ matrix !== null &&
 				matrix.accounts.map( ( account ) => (
 					<AccountCard
-						key={ `${ account.id }:${ account.label }:${ account.status }` }
+						key={ `${ account.id }:${ account.status }` }
 						account={ account }
 						matrix={ matrix }
+						draft={ draft }
+						onDraft={ ( change ) =>
+							setDraft( ( current ) => ( {
+								...current,
+								...change,
+							} ) )
+						}
 						request={ request }
 						busy={ busy }
 						onReconnect={ setReconnect }
+						startOpen={
+							matrix.accounts.length <= 2 ||
+							account.status === 'needs_reconnect'
+						}
 					/>
 				) ) }
+			{ matrix !== null && matrix.accounts.length > 0 && (
+				<div className="socdis-savebar socdis-savebar--sticky">
+					<Button
+						variant="primary"
+						disabled={ busy || changes === 0 || invalid }
+						onClick={ save }
+					>
+						{ __( 'Save changes', 'social-dispatch' ) }
+					</Button>
+					<Button
+						variant="tertiary"
+						disabled={ busy || changes === 0 }
+						onClick={ () => {
+							setDraft( empty );
+							notify(
+								'info',
+								__(
+									'Unsaved changes discarded.',
+									'social-dispatch'
+								)
+							);
+						} }
+					>
+						{ __( 'Discard changes', 'social-dispatch' ) }
+					</Button>
+					<span className="socdis-muted" aria-live="polite">
+						{ changes > 0
+							? sprintf(
+									/* translators: %d: number of changes. */
+									_n(
+										'%d unsaved change.',
+										'%d unsaved changes.',
+										changes,
+										'social-dispatch'
+									),
+									changes
+								)
+							: __( 'No unsaved changes.', 'social-dispatch' ) }
+					</span>
+				</div>
+			) }
 			{ matrix !== null && (
 				<ConnectAccount
 					reconnect={ reconnect }
@@ -473,43 +859,6 @@ export function Permissions() {
 						load();
 					} }
 				/>
-			) }
-			{ boot().mockEnabled && (
-				<p className="socdis-muted">
-					{ __(
-						'A mock account is a stand-in for trying out permissions, approvals and the queue. It is not connected to Facebook, Instagram, Threads, Bluesky, Discord or any other network, and nothing shared to it leaves this site. Type any name you will recognise it by, such as "Test page". The name is only a label: it is not a handle, so it needs no @ and does not have to match a real account. You can add as many as you like.',
-						'social-dispatch'
-					) }
-				</p>
-			) }
-			{ boot().mockEnabled && (
-				<div className="socdis-row">
-					<TextControl
-						__next40pxDefaultSize
-						__nextHasNoMarginBottom
-						label={ __(
-							'New mock account (for testing)',
-							'social-dispatch'
-						) }
-						placeholder={ __( 'Test page', 'social-dispatch' ) }
-						value={ mockLabel }
-						onChange={ setMockLabel }
-					/>
-					<Button
-						variant="secondary"
-						disabled={ busy || mockLabel.trim() === '' }
-						onClick={ () =>
-							request( async () => {
-								await send( '/accounts/mock', {
-									label: mockLabel,
-								} );
-								setMockLabel( '' );
-							} )
-						}
-					>
-						{ __( 'Add mock account', 'social-dispatch' ) }
-					</Button>
-				</div>
 			) }
 		</div>
 	);

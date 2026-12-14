@@ -108,38 +108,65 @@ final class TargetRepository implements TargetStore {
 	}
 
 	/**
-	 * Lists targets for the Social Queue, newest first.
+	 * Lists targets for the Social Queue and the calendar, newest first, with optional search and a time range.
 	 *
-	 * Paged by ID ("before"), not by offset, because the caller drops rows the
-	 * user may not see and then asks for more.
+	 * Paged by ID ("before"), not by offset, because the caller drops the rows
+	 * the user may not see and then asks for more. The search looks at the
+	 * item's title and text, which the caller only ever shows for rows it kept.
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param int[]      $account_ids Accounts to include; an empty list returns nothing.
-	 * @param State|null $state       Only this state, or null for all.
-	 * @param int        $item_id     Only this item, or 0 for all.
-	 * @param int        $before      Only targets with a lower ID, or 0 to start from the newest.
-	 * @param int        $limit       Maximum rows.
+	 * @param int[]    $account_ids Accounts to include; an empty list returns nothing.
+	 * @param int      $item_id     Only this item, or 0 for all.
+	 * @param string   $search      Words to find in the item's title or text; '' for none.
+	 * @param int|null $from        Only targets scheduled at or after this Unix time, or null.
+	 * @param int|null $to          Only targets scheduled before this Unix time, or null.
+	 * @param int      $before      Only targets with a lower ID, or 0 to start from the newest.
+	 * @param int      $limit       Maximum rows.
 	 * @return list<Target> The targets.
 	 */
-	public function page( array $account_ids, ?State $state, int $item_id, int $before, int $limit ): array {
+	public function search( array $account_ids, int $item_id, string $search, ?int $from, ?int $to, int $before, int $limit ): array {
 		$wpdb = Schema::db();
 		if ( array() === $account_ids ) {
 			return array();
 		}
-		$state_name = null === $state ? '' : $state->value;
-		$rows       = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the queue must show the latest state.
+		$like    = '' === $search ? '' : '%' . $wpdb->esc_like( $search ) . '%';
+		$start   = null === $from ? '' : (string) Schema::to_datetime( $from );
+		$end     = null === $to ? '' : (string) Schema::to_datetime( $to );
+		$rows    = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the queue must show the latest state.
 			$wpdb->prepare(
-				'SELECT * FROM %i WHERE account_id IN (' . implode( ', ', array_fill( 0, count( $account_ids ), '%d' ) ) . ") AND ( %s = '' OR state = %s ) AND ( %d = 0 OR item_id = %d ) AND ( %d = 0 OR id < %d ) ORDER BY id DESC LIMIT %d",
-				array_merge( array( Schema::targets() ), $account_ids, array( $state_name, $state_name, $item_id, $item_id, $before, $before, max( 1, $limit ) ) )
+				'SELECT t.* FROM %i t LEFT JOIN %i p ON p.ID = t.item_id WHERE t.account_id IN (' . implode( ', ', array_fill( 0, count( $account_ids ), '%d' ) ) . ") AND ( %d = 0 OR t.item_id = %d ) AND ( %s = '' OR p.post_title LIKE %s OR p.post_content LIKE %s ) AND ( %s = '' OR t.scheduled_at >= %s ) AND ( %s = '' OR t.scheduled_at < %s ) AND ( %d = 0 OR t.id < %d ) ORDER BY t.id DESC LIMIT %d",
+				array_merge( array( Schema::targets(), $wpdb->posts ), $account_ids, array( $item_id, $item_id, $like, $like, $like, $start, $start, $end, $end, $before, $before, max( 1, $limit ) ) )
 			),
 			ARRAY_A
 		);
-		$targets    = array();
+		$targets = array();
 		foreach ( Schema::rows( $rows ) as $row ) {
 			$targets[] = self::hydrate( $row );
 		}
 		return $targets;
+	}
+
+	/**
+	 * Counts the targets waiting for approval on the given accounts.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int[] $account_ids Accounts to count; an empty list counts nothing.
+	 * @return int The number of targets.
+	 */
+	public function count_pending( array $account_ids ): int {
+		$wpdb = Schema::db();
+		if ( array() === $account_ids ) {
+			return 0;
+		}
+		$count = $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the menu must show the latest count.
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE state = %s AND account_id IN (' . implode( ', ', array_fill( 0, count( $account_ids ), '%d' ) ) . ')',
+				array_merge( array( Schema::targets(), State::PendingApproval->value ), $account_ids )
+			)
+		);
+		return Schema::int( $count );
 	}
 
 	/**

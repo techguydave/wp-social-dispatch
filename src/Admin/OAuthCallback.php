@@ -127,7 +127,7 @@ final class OAuthCallback {
 			),
 			MINUTE_IN_SECONDS * 5
 		);
-		wp_safe_redirect( admin_url( 'admin.php?page=' . Plugin::MENU_SLUG . '&socdis_tab=permissions' ) );
+		wp_safe_redirect( Plugin::screen_url( Plugin::ACCOUNTS_SLUG ) );
 		exit;
 	}
 

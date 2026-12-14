@@ -113,7 +113,7 @@ An OWASP ZAP baseline (passive) scan of the plugin's admin page while logged in
 as an administrator. `tests/zap/auth-cookie.php` creates a session, and
 `tests/zap/keep-session.php` stops the spider from logging itself out. The scan
 reports without failing for now, and the report is kept as the `zap-baseline`
-artefact. Phase 7 (hardening) turns failures on once the rules are tuned.
+artefact. Phase 8 (hardening) turns failures on once the rules are tuned.
 
 The full CI pipeline also runs nightly, from the schedule in `ci.yml`, to
 catch WordPress trunk changes and dependency drift.

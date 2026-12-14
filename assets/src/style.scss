@@ -1,6 +1,5 @@
 // Admin screen styles. Scoped under .socdis-app so nothing leaks into wp-admin.
 .socdis-app {
-	max-width: 64rem;
 
 	&__version {
 		color: #646970;
@@ -8,7 +7,7 @@
 	}
 
 	.socdis-screen {
-		padding-top: 16px;
+		padding-top: 8px;
 	}
 
 	.socdis-row {
@@ -17,11 +16,73 @@
 		flex-wrap: wrap;
 		gap: 12px;
 		margin: 12px 0;
+
+		&--tight {
+			align-items: center;
+			gap: 8px;
+			margin: 8px 0;
+		}
+	}
+
+	.socdis-notice {
+		margin: 0 0 12px;
+	}
+
+	.socdis-icon {
+		flex: none;
+		vertical-align: text-bottom;
+	}
+
+	.socdis-account-name {
+		align-items: center;
+		display: inline-flex;
+		gap: 6px;
+	}
+
+	.socdis-empty {
+		padding: 8px 0;
+
+		ul {
+			list-style: disc;
+			margin-left: 1.5em;
+		}
+	}
+
+	.socdis-view {
+		color: #2271b1;
+
+		&.current {
+			color: #000;
+			font-weight: 600;
+		}
+
+		.count {
+			color: #50575e;
+			font-weight: 400;
+		}
+	}
+
+	// WordPress's list tables print row actions on hover; keyboard users get them on focus as well.
+	.socdis-queue-table .row-actions:focus-within {
+		position: static;
+	}
+
+	.socdis-item-view,
+	.socdis-permissions,
+	.socdis-calendar {
+		max-width: 64rem;
 	}
 
 	.socdis-connect {
 		margin-top: 16px;
 		max-width: 720px;
+	}
+
+	.socdis-connect-platform {
+		align-items: center;
+		display: flex;
+		gap: 8px;
+		margin: 16px 0 0;
 	}
 
 	.socdis-connect-setup {
@@ -41,8 +102,13 @@
 		color: #646970;
 	}
 
-	.socdis-content {
-		white-space: pre-wrap;
+	.socdis-content,
+	.socdis-preview {
+
+		&__text {
+			white-space: pre-wrap;
+			overflow-wrap: anywhere;
+		}
 	}
 
 	.socdis-health {
@@ -59,8 +125,123 @@
 	}
 
 	.socdis-target,
-	.socdis-account {
+	.socdis-account,
+	.socdis-checklist {
 		margin-bottom: 16px;
+	}
+
+	.socdis-target {
+
+		&__account {
+			align-items: center;
+			display: inline-flex;
+			flex-wrap: wrap;
+			gap: 8px;
+		}
+	}
+
+	.socdis-under {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		justify-content: space-between;
+		margin: 4px 0 12px;
+	}
+
+	.socdis-counter {
+		color: #646970;
+		font-variant-numeric: tabular-nums;
+		margin-left: auto;
+
+		// The words "too long" carry the meaning; the colour only adds emphasis.
+		&--over {
+			color: #b32d2e;
+			font-weight: 600;
+		}
+	}
+
+	p.socdis-counter {
+		margin-left: 0;
+	}
+
+	.socdis-media {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		list-style: none;
+		margin: 12px 0;
+		padding: 0;
+
+		li {
+			align-items: center;
+			background: #f0f0f1;
+			border: 1px solid #dcdcde;
+			display: flex;
+			height: 72px;
+			justify-content: center;
+			margin: 0;
+			overflow: hidden;
+			width: 72px;
+		}
+
+		img {
+			height: 100%;
+			object-fit: cover;
+			width: 100%;
+		}
+
+		span {
+			font-size: 11px;
+			padding: 4px;
+			text-align: center;
+			overflow-wrap: anywhere;
+		}
+	}
+
+	.socdis-preview {
+		background: #fff;
+		border: 1px solid #c3c4c7;
+		border-radius: 8px;
+		margin: 8px 0 16px;
+		max-width: 32rem;
+		padding: 12px 16px;
+
+		&__account {
+			align-items: center;
+			display: flex;
+			flex-wrap: wrap;
+			gap: 8px;
+			margin: 0 0 8px;
+		}
+
+		&__link {
+			color: #2271b1;
+			word-break: break-all;
+		}
+
+		&__note {
+			border-top: 1px solid #dcdcde;
+			font-size: 12px;
+			margin: 12px 0 0;
+			padding-top: 8px;
+		}
+	}
+
+	.socdis-savebar {
+		align-items: center;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
+		margin: 16px 0;
+
+		&--sticky {
+			background: #f0f0f1;
+			border-top: 1px solid #c3c4c7;
+			bottom: 0;
+			padding: 12px 0;
+			position: sticky;
+			z-index: 5;
+		}
 	}
 
 	.socdis-publish {
@@ -69,17 +250,223 @@
 		padding-top: 16px;
 	}
 
-	.socdis-table {
-		margin: 12px 0;
+	.socdis-schedule {
 
-		.check-column {
-			padding: 8px 10px;
-			width: 2.2em;
+		&__picker {
+			padding: 8px;
 		}
 	}
 
-	.socdis-matrix td {
-		text-align: center;
+	.socdis-table {
+		margin: 12px 0;
+	}
+
+	// A wide matrix scrolls inside its card on a narrow screen instead of widening the page.
+	.socdis-scroll {
+		overflow-x: auto;
+	}
+
+	.socdis-matrix {
+
+		td,
+		thead th:not(:first-child) {
+			text-align: center;
+		}
+
+		td .components-base-control {
+			display: inline-block;
+		}
+
+		&__changed {
+			background: #fcf9e8;
+		}
+	}
+
+	.socdis-account {
+
+		&__title {
+			font-size: 14px;
+			margin: 0;
+		}
+	}
+
+	.socdis-account {
+
+		&__toggle {
+			align-items: center;
+			background: none;
+			border: 0;
+			cursor: pointer;
+			display: inline-flex;
+			font: inherit;
+			font-weight: 600;
+			gap: 8px;
+			padding: 4px;
+			text-align: left;
+
+			&:focus-visible {
+				outline: 2px solid #2271b1;
+				outline-offset: 2px;
+			}
+		}
+	}
+
+	.socdis-user-search {
+		margin: 12px 0;
+		max-width: 28rem;
+	}
+
+	.socdis-legend {
+		background: #fff;
+		border: 1px solid #c3c4c7;
+		margin-bottom: 16px;
+		padding: 8px 12px;
+
+		summary {
+			cursor: pointer;
+			font-weight: 600;
+		}
+
+		dt {
+			font-weight: 600;
+			margin-top: 8px;
+		}
+
+		dd {
+			margin-left: 0;
+		}
+	}
+
+	.socdis-checklist {
+		max-width: 40rem;
+
+		h2 {
+			font-size: 14px;
+			margin: 0;
+		}
+
+		ol {
+			list-style: none;
+			margin: 0 0 8px;
+		}
+
+		li {
+			align-items: center;
+			display: flex;
+			gap: 6px;
+		}
+
+		&__done {
+			color: #646970;
+
+			.dashicons {
+				color: #007017;
+			}
+		}
+	}
+
+	.socdis-audit-table {
+
+		.socdis-audit-details {
+			width: 34%;
+			overflow-wrap: anywhere;
+		}
+
+		// Only on a phone, where the event's own column is folded away, is it repeated under the time.
+		.socdis-audit-brief {
+			display: none;
+
+			@media (max-width: 782px) {
+				display: block;
+			}
+		}
+	}
+
+	.socdis-calendar {
+
+		&__nav {
+			align-items: center;
+
+			h2 {
+				margin: 0;
+				min-width: 10em;
+				text-align: center;
+			}
+		}
+	}
+
+	.socdis-calendar {
+
+		&__grid {
+			background: #fff;
+			border-collapse: collapse;
+			table-layout: fixed;
+			width: 100%;
+
+			th,
+			td {
+				border: 1px solid #dcdcde;
+				padding: 6px;
+				vertical-align: top;
+			}
+
+			th {
+				font-weight: 600;
+				overflow: hidden;
+				text-overflow: ellipsis;
+			}
+
+			td {
+				height: 6.5em;
+			}
+
+			ul {
+				margin: 4px 0 0;
+			}
+
+			li {
+				margin: 0 0 4px;
+			}
+		}
+	}
+
+	.socdis-day-empty {
+		background: #f6f7f7;
+	}
+
+	.socdis-calendar {
+
+		.socdis-day-today .socdis-day {
+			background: #2271b1;
+			border-radius: 999px;
+			color: #fff;
+			display: inline-block;
+			min-width: 1.6em;
+			padding: 0 4px;
+			text-align: center;
+		}
+	}
+
+	.socdis-calendar {
+
+		&__post {
+			align-items: flex-start;
+			background: #f0f0f1;
+			border-radius: 2px;
+			color: #1d2327;
+			display: flex;
+			font-size: 12px;
+			gap: 4px;
+			padding: 2px 4px;
+			text-decoration: none;
+			overflow-wrap: anywhere;
+
+			&:hover,
+			&:focus {
+				color: #135e96;
+				text-decoration: underline;
+			}
+		}
 	}
 
 	// The state is always written out; colour only adds emphasis.
@@ -89,6 +476,9 @@
 		display: inline-block;
 		font-size: 12px;
 		padding: 2px 8px;
+	}
+
+	.socdis-state {
 
 		&--pending_approval {
 			background: #fcf9e8;
@@ -101,6 +491,94 @@
 		&--failed,
 		&--delete_failed {
 			background: #fcf0f1;
+		}
+	}
+
+	.socdis-result {
+
+		&--ok {
+			background: #edfaef;
+		}
+
+		&--denied,
+		&--error {
+			background: #fcf0f1;
+		}
+	}
+
+	.socdis-summary {
+
+		&__list {
+			margin: 0 0 12px;
+
+			li {
+				align-items: center;
+				display: flex;
+				flex-wrap: wrap;
+				gap: 6px;
+				justify-content: space-between;
+			}
+		}
+	}
+
+	.socdis-confirm {
+
+		&__buttons {
+			justify-content: flex-end;
+			margin-bottom: 0;
+		}
+	}
+
+	// On a phone the calendar becomes a list of the days that have posts.
+	@media (max-width: 782px) {
+
+		.socdis-calendar {
+
+			&__grid {
+
+				thead,
+				.socdis-day-empty,
+				.socdis-day-free {
+					display: none;
+				}
+
+				tr,
+				td {
+					display: block;
+				}
+
+				td {
+					height: auto;
+				}
+
+				.socdis-day .screen-reader-text {
+					clip-path: none;
+					font-weight: 600;
+					height: auto;
+					margin: 0;
+					position: static !important;
+					width: auto;
+				}
+
+				.socdis-day [aria-hidden] {
+					display: none;
+				}
+			}
+		}
+
+		.socdis-savebar .components-button,
+		.socdis-row > .components-button {
+			min-height: 40px;
+		}
+
+		// WordPress hides every filter above a list on a phone except bulk actions; these lists are of little use without theirs.
+		.tablenav.top .actions {
+			display: block;
+			margin-bottom: 8px;
+		}
+
+		.tablenav.top {
+			height: auto;
 		}
 	}
 }
