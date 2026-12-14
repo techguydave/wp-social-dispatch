@@ -130,13 +130,15 @@ final class TargetRepository implements TargetStore {
 		if ( array() === $account_ids ) {
 			return array();
 		}
-		$like    = '' === $search ? '' : '%' . $wpdb->esc_like( $search ) . '%';
-		$start   = null === $from ? '' : (string) Schema::to_datetime( $from );
-		$end     = null === $to ? '' : (string) Schema::to_datetime( $to );
+		$like = '' === $search ? '' : '%' . $wpdb->esc_like( $search ) . '%';
+		// A side of the range that is not asked for still needs a real date in the query: MySQL refuses to compare a DATETIME column with ''.
+		$start   = (string) Schema::to_datetime( $from ?? 0 );
+		$end     = (string) Schema::to_datetime( $to ?? 0 );
+		$bounded = array( null === $from ? 0 : 1, null === $to ? 0 : 1 );
 		$rows    = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the queue must show the latest state.
 			$wpdb->prepare(
-				'SELECT t.* FROM %i t LEFT JOIN %i p ON p.ID = t.item_id WHERE t.account_id IN (' . implode( ', ', array_fill( 0, count( $account_ids ), '%d' ) ) . ") AND ( %d = 0 OR t.item_id = %d ) AND ( %s = '' OR p.post_title LIKE %s OR p.post_content LIKE %s ) AND ( %s = '' OR t.scheduled_at >= %s ) AND ( %s = '' OR t.scheduled_at < %s ) AND ( %d = 0 OR t.id < %d ) ORDER BY t.id DESC LIMIT %d",
-				array_merge( array( Schema::targets(), $wpdb->posts ), $account_ids, array( $item_id, $item_id, $like, $like, $like, $start, $start, $end, $end, $before, $before, max( 1, $limit ) ) )
+				'SELECT t.* FROM %i t LEFT JOIN %i p ON p.ID = t.item_id WHERE t.account_id IN (' . implode( ', ', array_fill( 0, count( $account_ids ), '%d' ) ) . ") AND ( %d = 0 OR t.item_id = %d ) AND ( %s = '' OR p.post_title LIKE %s OR p.post_content LIKE %s ) AND ( %d = 0 OR t.scheduled_at >= %s ) AND ( %d = 0 OR t.scheduled_at < %s ) AND ( %d = 0 OR t.id < %d ) ORDER BY t.id DESC LIMIT %d",
+				array_merge( array( Schema::targets(), $wpdb->posts ), $account_ids, array( $item_id, $item_id, $like, $like, $like, $bounded[0], $start, $bounded[1], $end, $before, $before, max( 1, $limit ) ) )
 			),
 			ARRAY_A
 		);
