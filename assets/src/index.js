@@ -1,38 +1,93 @@
 /**
  * Admin app entry point.
  *
- * Mounts the Social Dispatch admin screen into the shell rendered by
- * SocialDispatch\Plugin::render_admin_page(). Phase 4 replaces the placeholder
- * with the composer, Social Queue and settings screens.
+ * Mounts the Social Dispatch screens into the shell rendered by
+ * SocialDispatch\Plugin::render_admin_page(): the Social Queue, the composer
+ * and, for settings managers, the permissions matrix.
  */
 
 /**
  * WordPress dependencies
  */
-import { createRoot } from '@wordpress/element';
+import { TabPanel } from '@wordpress/components';
+import { createRoot, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
+import { boot } from './api';
+import { Composer } from './components/Composer';
+import { Permissions } from './components/Permissions';
+import { Queue } from './components/Queue';
 import './style.scss';
 
 /**
- * Placeholder screen shown until the real screens exist.
+ * Lists the tabs the current user gets.
  *
- * @param {Object} props         Component props.
- * @param {string} props.version Plugin version, shown for support requests.
- * @return {Element} The rendered screen.
+ * Hiding the permissions tab is a convenience, not a control: its routes
+ * refuse everyone without `socdis_manage_settings`.
+ *
+ * @param {boolean} manageSettings Whether the user manages settings.
+ * @return {Array<{name: string, title: string}>} The tabs.
  */
-export function App( { version } ) {
+export function tabs( manageSettings ) {
+	const list = [
+		{ name: 'queue', title: __( 'Social Queue', 'social-dispatch' ) },
+		{ name: 'compose', title: __( 'Compose', 'social-dispatch' ) },
+	];
+	if ( manageSettings ) {
+		list.push( {
+			name: 'permissions',
+			title: __( 'Accounts and permissions', 'social-dispatch' ),
+		} );
+	}
+	return list;
+}
+
+/**
+ * The admin app: a tab per screen.
+ *
+ * @return {Element} The rendered app.
+ */
+export function App() {
+	const { manageSettings, version } = boot();
+	const [ tab, setTab ] = useState( 'queue' );
+	const [ itemId, setItemId ] = useState( null );
+
+	/**
+	 * Opens an item from the queue in the composer.
+	 *
+	 * @param {number} id The item ID.
+	 * @return {void}
+	 */
+	const open = ( id ) => {
+		setItemId( id );
+		setTab( 'compose' );
+	};
+
 	return (
 		<div className="socdis-app">
-			<p>
-				{ __(
-					'Social Dispatch is installed. Accounts, permissions and the Social Queue arrive in the next releases.',
-					'social-dispatch'
+			<TabPanel
+				tabs={ tabs( manageSettings ) }
+				selectedTabName={ tab }
+				onSelect={ setTab }
+			>
+				{ ( current ) => (
+					<div className="socdis-screen">
+						{ current.name === 'queue' && (
+							<Queue onOpen={ open } />
+						) }
+						{ current.name === 'compose' && (
+							<Composer
+								itemId={ itemId }
+								onItemId={ setItemId }
+							/>
+						) }
+						{ current.name === 'permissions' && <Permissions /> }
+					</div>
 				) }
-			</p>
+			</TabPanel>
 			{ version && <p className="socdis-app__version">{ version }</p> }
 		</div>
 	);
@@ -49,7 +104,7 @@ export function mount( doc ) {
 	if ( ! root ) {
 		return false;
 	}
-	createRoot( root ).render( <App version={ root.dataset.version } /> );
+	createRoot( root ).render( <App /> );
 	return true;
 }
 

@@ -1,0 +1,74 @@
+<?php
+/**
+ * Cleans a target's content override as it arrives from a request.
+ *
+ * See docs/ARCHITECTURE.md, section 2 ("Base content versus override") and
+ * threats 11 and 16: text is stored as plain text, links must be http(s), and
+ * media comes only from the Media Library by attachment ID.
+ *
+ * @package SocialDispatch
+ * @since   0.2.0
+ */
+
+declare( strict_types = 1 );
+
+namespace SocialDispatch\Targets;
+
+/**
+ * Turns untrusted input into an override that is safe to store.
+ *
+ * @since 0.2.0
+ */
+final class OverrideInput {
+
+	/**
+	 * The most attachments one target may carry; no supported platform takes more.
+	 *
+	 * @since 0.2.0
+	 * @var int
+	 */
+	public const MAX_MEDIA = 10;
+
+	/**
+	 * Cleans an override. A field left out, or null, inherits the item's base content.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array<mixed> $input The submitted override.
+	 * @return array<string, mixed> The override to store: any of `text`, `link`, `media` and `alt`.
+	 */
+	public static function sanitize( array $input ): array {
+		$clean = array();
+
+		if ( is_string( $input['text'] ?? null ) ) {
+			$clean['text'] = sanitize_textarea_field( $input['text'] );
+		}
+
+		if ( is_string( $input['link'] ?? null ) ) {
+			// An empty link is a real choice: post without the item's link.
+			$clean['link'] = '' === trim( $input['link'] ) ? '' : esc_url_raw( $input['link'], array( 'http', 'https' ) );
+		}
+
+		if ( is_array( $input['media'] ?? null ) ) {
+			$clean['media'] = array();
+			foreach ( $input['media'] as $id ) {
+				$id = is_numeric( $id ) ? absint( $id ) : 0;
+				if ( $id > 0 && 'attachment' === get_post_type( $id ) && ! in_array( $id, $clean['media'], true ) && count( $clean['media'] ) < self::MAX_MEDIA ) {
+					$clean['media'][] = $id;
+				}
+			}
+		}
+
+		if ( is_array( $input['alt'] ?? null ) ) {
+			$clean['alt'] = array();
+			foreach ( $input['alt'] as $id => $text ) {
+				$id = is_numeric( $id ) ? absint( $id ) : 0;
+				if ( $id > 0 && is_string( $text ) && 'attachment' === get_post_type( $id ) && count( $clean['alt'] ) < self::MAX_MEDIA ) {
+					$clean['alt'][ (string) $id ] = sanitize_text_field( $text );
+				}
+			}
+		}
+
+		return $clean;
+	}
+}

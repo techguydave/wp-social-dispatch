@@ -12,5 +12,8 @@
 		"WP_DEBUG_DISPLAY": false,
 		"SCRIPT_DEBUG": false
 	},
-	"port": 8889
+	"port": 8889,
+	"mappings": {
+		"wp-content/mu-plugins/socdis-e2e.php": "./tests/e2e/mu-plugins/socdis-e2e.php"
+	}
 }

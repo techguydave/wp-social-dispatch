@@ -1,9 +1,84 @@
 // Admin screen styles. Scoped under .socdis-app so nothing leaks into wp-admin.
 .socdis-app {
-	max-width: 48rem;
+	max-width: 64rem;
 
 	&__version {
 		color: #646970;
 		font-size: 12px;
 	}
+
+	.socdis-screen {
+		padding-top: 16px;
+	}
+
+	.socdis-row {
+		align-items: flex-end;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
+		margin: 12px 0;
+	}
+
+	.socdis-muted {
+		color: #646970;
+	}
+
+	.socdis-content {
+		white-space: pre-wrap;
+	}
+
+	.socdis-facts {
+		color: #646970;
+		margin: 8px 0;
+	}
+
+	.socdis-target,
+	.socdis-account {
+		margin-bottom: 16px;
+	}
+
+	.socdis-publish {
+		border-top: 1px solid #dcdcde;
+		margin-top: 16px;
+		padding-top: 16px;
+	}
+
+	.socdis-table {
+		margin: 12px 0;
+
+		.check-column {
+			padding: 8px 10px;
+			width: 2.2em;
+		}
+	}
+
+	.socdis-matrix td {
+		text-align: center;
+	}
+
+	// The state is always written out; colour only adds emphasis.
+	.socdis-state {
+		background: #f0f0f1;
+		border-radius: 2px;
+		display: inline-block;
+		font-size: 12px;
+		padding: 2px 8px;
+
+		&--pending_approval {
+			background: #fcf9e8;
+		}
+
+		&--sent {
+			background: #edfaef;
+		}
+
+		&--failed,
+		&--delete_failed {
+			background: #fcf0f1;
+		}
+	}
+}
+
+.socdis-sidebar {
+	padding: 16px;
 }
