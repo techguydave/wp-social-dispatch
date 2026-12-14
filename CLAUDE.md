@@ -3,7 +3,7 @@
 WordPress plugin (slug `social-dispatch`, prefix `socdis_` / `SOCDIS_`, namespace
 `SocialDispatch\`) that shares content to Facebook Pages, Instagram, Threads,
 Bluesky and Discord through official APIs only. Requires WordPress 7.1+ and
-PHP 8.3+.
+PHP 8.2+.
 
 Read before changing behaviour:
 
@@ -15,14 +15,14 @@ Read before changing behaviour:
 
 | Task | Command |
 |---|---|
-| Install | `composer install && composer install --working-dir=tools/psalm && npm ci` |
+| Install | `composer install && composer install --working-dir=tools/psalm && composer install --working-dir=tools/infection && npm ci` |
 | All PHP checks | `composer ci` |
 | PHPCS / fix | `composer lint:php` / `composer lint:php:fix` |
 | PHPStan | `composer analyse:phpstan` |
 | Psalm taint + canary | `composer analyse:taint && composer analyse:taint:canary` (PHP 8.3.16+; see docs/CI.md for Docker) |
 | Unit tests | `composer test:unit` |
 | Coverage gate | `composer test:coverage && composer coverage:check` |
-| Mutation tests | `composer infection` |
+| Mutation tests | `composer infection` (PHP 8.3+) |
 | Semgrep rules | `bin/semgrep-check.sh` |
 | JS/CSS lint, build | `npm run lint`, `npm run build` |
 | WordPress test env | `npm run env:test:start`, then `npm run test:php`, `npm run test:e2e` |
@@ -93,7 +93,7 @@ Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
 
 ## Decisions so far
 
-- WordPress 7.1+, PHP 8.3+, Graph API v27.0; Action Scheduler 4.2 is the only
+- WordPress 7.1+, PHP 8.2+ (lowered from 8.3 on 2026-12-14 so it runs on hosts still on 8.2; Psalm alone needs 8.3.16+, and only as a dev tool), Graph API v27.0; Action Scheduler 4.2 is the only
   runtime dependency.
 - Approvers may edit a target and then approve it; the "different approver"
   setting only blocks approving a target you authored or edited under Create
@@ -101,7 +101,9 @@ Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
 - Create-based access also requires `edit_post` on the WordPress item. No
   in-place edits after authorisation. Send holders may reschedule, unschedule
   and retry.
-- Psalm is isolated in `tools/psalm` because Psalm 7 needs PHP 8.3.16+.
+- Psalm is isolated in `tools/psalm` because Psalm 7 needs PHP 8.3.16+, and
+  Infection in `tools/infection` because it needs PHP 8.3+. Both are dev tools;
+  the plugin's own `composer.json` must keep resolving on PHP 8.2.
 - Tool caches go in `.cache/`, reports in `reports/`; `build/` holds only the
   built JavaScript and CSS that ship.
 - Instagram: test a system-user token in Phase 5 before accepting 60-day reconnects.
