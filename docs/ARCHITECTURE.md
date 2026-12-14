@@ -362,7 +362,7 @@ interface AuthStrategy {
 - `connect/authorize` from the brief lives on `AuthStrategy`. This is what lets Bluesky add an OAuth strategy later beside the app-password one without touching the adapter's publishing code.
 - Adapters register through the `socdis_register_adapters` filter, which receives and returns a map of slug to a factory callable or a class name. Core never names a platform outside `Plugin::core_adapters()`.
 - Adapters receive an `Http\Requester` (the guarded `Http\Client`) bound to their own host allowlist: `discord.com`, `bsky.social` and `video.bsky.app`, `graph.facebook.com`, `graph.threads.com`. They cannot call `wp_remote_*` directly; a Semgrep rule enforces this. Bluesky also gets the public-fetch client, to read a linked page's title for its link card.
-- Facebook Pages and Instagram share `Meta\MetaLogin` (one Meta app, one login) and `Meta\Graph` (requests and error classification); Instagram and Threads share `Meta\ContainerFlow` (create containers, wait, publish). App IDs and secrets are stored encrypted by `AppCredentials` in the options `socdis_app_meta` and `socdis_app_threads`.
+- Facebook Pages logs in through `Meta\MetaLogin` (Facebook Login, permissions sent as `scope`) and Instagram through `Meta\UnifiedLogin` (the Instagram API with unified login: the permissions live in a configuration in the Meta app, named by its ID). Both use `Meta\Graph` (requests and error classification); Instagram and Threads share `Meta\ContainerFlow` (create containers, wait, publish). App IDs and secrets are stored encrypted by `AppCredentials` in the options `socdis_app_meta`, `socdis_app_instagram` and `socdis_app_threads`; Instagram's also holds its configuration ID, which is not a secret and is shown again on the form. A strategy says it needs such a setting with `AuthStrategy::app_config()`.
 - `Capabilities` is a value object (limits, `can_edit`, `can_delete`, `async`, `counts_graphemes`, `needs_public_media`, media rules). The editor's counters, previews and validation read it through REST, so a new adapter needs no JavaScript changes for basic support.
 - `MockAdapter` implements everything in memory or to a log, can be told to fail, delay or go async, and is registered only when the mock platform is on. `Support\MockPlatform` is the one place that decides: `SOCDIS_ENABLE_MOCK_ADAPTER` wins when it is defined (`true` turns it on, anything else off); otherwise it is on only in a CI development build, recognised by the `X.Y.Z-dev.<run>.g<sha>` version that `bin/build-zip.sh --dev` stamps. `bin/version.php` refuses to bump to or tag such a version, so a stable, beta or release-candidate build never turns it on by itself. Tests and dry runs use it. A mock account is added with `POST /accounts/mock` or its form on the permissions screen. Text containing `[fail]`, `[retry]`, `[auth]` or `[async]` makes the mock adapter answer with that outcome; what it "posted" is kept in the option `socdis_mock_log`. Edits and deletes work on that log: `[fail-edit]` or `[retry-edit]` in the new text of an edit, and `[fail-delete]`, `[retry-delete]` or `[auth-delete]` in the text of a live post, make those fail. Its health check always passes and reports a made-up quota (50 posts, 10 deletes a day, counting what the log holds and the option `socdis_mock_deletes`).
 - `Access\AdapterFeatures` tells the permission layer which platforms can edit and delete, from each adapter's `Capabilities`, so an Edit or Delete button appears only where the platform has the feature.
@@ -380,7 +380,7 @@ interface AuthStrategy {
 - Multisite: salts and the constant are network-wide, so every site in a network shares one key.
 - Cipher: libsodium XChaCha20-Poly1305 (`sodium_crypto_aead_xchacha20poly1305_ietf_*`), random 24-byte nonce per value. The additional authenticated data binds each ciphertext to its location (`account:{id}:credentials` or `option:{name}`), so a ciphertext copied to another row fails to decrypt.
 - Stored format: `sd1:{key id}:{base64 nonce + ciphertext}`. The key id is the first 8 hex characters of the key's hash.
-- Rotation: define the new key as `SOCDIS_ENCRYPTION_KEY` and the old one as `SOCDIS_ENCRYPTION_KEY_PREVIOUS` (not needed when the old key was the derived one). Reads try the key matching the stored key id. A WP-CLI command and a settings button re-encrypt everything; the screen then says the previous key can be removed.
+- Rotation: define the new key as `SOCDIS_ENCRYPTION_KEY` and the old one as `SOCDIS_ENCRYPTION_KEY_PREVIOUS` (not needed when the old key was the derived one). Reads try the key matching the stored key id. "Re-encrypt with the current key" under General settings (`Crypto\Rotator`, `POST /tools/rotate-key`) moves every account's credentials and every app secret to the current key; the screen then says the previous key can be removed. A value that no configured key can read is counted and left exactly as it is, so a missing previous key never destroys a credential, and a token an adapter renewed in the meantime is not overwritten. There is no WP-CLI command (section 10, review).
 - Secrets are wrapped in a `Secret` value object whose string cast and `jsonSerialize` return `[redacted]`. A scrubber removes known token shapes and all stored secret values from anything bound for the audit log, `last_error`, notices or the debug log.
 
 ## 8. Outbound HTTP
@@ -410,35 +410,64 @@ Namespace `social-dispatch/v1`. Cookie authentication with the REST nonce. Every
 | `GET /platforms` (platforms, their limits, form fields, redirect address, whether the app is set up; never a secret) | `socdis_manage_settings` | Phase 5 |
 | `POST /platforms/app` (store an app ID and secret) | `socdis_manage_settings` | Phase 5 |
 | `POST /accounts/connect` (connect or reconnect; returns the accounts, or the platform's login URL) | `socdis_manage_settings` | Phase 5 |
-| `admin-post.php?action=socdis_oauth_callback` (not REST: where a platform sends the user back) | Logged in, `socdis_manage_settings`, single-use state and nonce | Phase 5 |
+| `admin-post.php?action=socdis_oauth_callback` with `platform`, and `action=socdis_oauth_callback_instagram` for Instagram, whose login cuts the address at an `&` (not REST: where a platform sends the user back) | Logged in, `socdis_manage_settings`, single-use state and nonce | Phase 5 |
 | `GET`, `POST`, `DELETE /grants`, `GET /users/{id}/grants` | `socdis_manage_settings` | Phase 4 |
+| `POST /grants/batch` (one save of the permissions screen: up to 500 grant changes, plus labels and the "different approver" setting of accounts). Each change is applied and audited as its own route would; one that names an unknown account or principal is skipped and counted in `failed` | `socdis_manage_settings`; a save counts once against the grant rate limit | Phase 7 |
 | `POST /items` (a standalone social post) | `edit_posts` and Create on an active account | Phase 4 |
 | `GET`, `POST /items/{id}`, `POST /items/{id}/targets`, `POST /items/{id}/publish` | Per section 4.4. `GET` also answers for an item in the trash or deleted, to users who can view at least one of its targets | Phase 4, removed items Phase 6 |
 | `GET`, `POST /targets/{id}` and `POST /targets/{id}/{transition}` | The matching target-level capability. The `edit`, `delete` and `delete_and_repost` transitions queue the jobs of section 5; editing a live post changes its text only | Phase 4, jobs Phase 6 |
 | `admin-post.php?action=socdis_dismiss_notice` (not REST: the Dismiss button of a notice) | Logged in, nonce; removes only the current user's own notices | Phase 6 |
+| `admin-ajax.php?action=socdis_dismiss_notice` (not REST: the same Dismiss button when JavaScript runs, so the page is not reloaded) | The same checks as the row above | Phase 7 |
 | `POST /targets/bulk` | Checked per target; at most 50 targets a call | Phase 4 |
-| `GET /queue` | Any grant holder; rows filtered by section 4.4 | Phase 4 |
-| `/audit` | `socdis_manage_settings` | Later |
-| `/settings`, `/tools/rotate-key` | `socdis_manage_settings` | Later |
+| `GET /queue` (`state`, `account`, `item`, `search` in the item's title and text, `from` and `to` on the scheduled time, `page`, `per_page`; answers with `targets`, `total`, `pages`, `counts` per state and `capped`) | Any grant holder; rows and counts filtered by section 4.4 | Phase 4; search, counts and pages Phase 7 |
+| `GET /audit` (`event` prefix, `result`, `account`, `user`, `platform`, `orderby` from a fixed list, `order`, `page`, `per_page`; newest first by default, without the hashed address; also `users`, who appears in the log). There is no route that changes or removes an entry | `socdis_view_audit`: users with the Administrator role only (super admins on a network). `socdis_manage_settings` given to another role does not open the log | Phase 7 |
+| `GET`, `POST /settings` (the global settings of section 2, the post types that can be chosen, and where the encryption keys stand: the kind of key in use and counts, never a key). A save takes known settings of the right type only and is audited as `settings.update` with what changed | `socdis_manage_settings`; 10 a minute per user, shared with the route below | Phase 8 |
+| `POST /tools/rotate-key` (re-encrypts every stored credential and app secret with the current key, section 7; answers with `rotated` and `failed` counts; audited as `key.rotate`) | `socdis_manage_settings` | Phase 8 |
+
+**Logged-out requests.** WordPress validates a request's arguments before it calls the route's permission callback, and lists every route with its arguments in the public index at `/wp-json/`. `Rest\Gate` therefore answers first (`rest_pre_dispatch`): a request without a logged-in user gets the `401` below from every address under the namespace, whatever it sends, including addresses that are no route at all. The namespace and its routes are also left out of the index for logged-out visitors. This is on top of the permission callbacks, not instead of them.
 
 A refused request gets the same `403` body (`socdis_forbidden`) whether the item, target or account is missing or merely not visible to the caller, so the API does not reveal what exists. A logged-out request gets `401`. A transition the state machine refuses returns `409` (wrong state, or changed by someone else in the meantime) or `422` with the guard's reason.
 
 `POST /items/{id}/publish` moves every draft target of the item as far as the caller's rights allow: it sends (or schedules) where the caller holds Send and submits for approval where they hold only Create. The response lists what was done and what was skipped.
 
-**Screens.** The Social Dispatch menu has two sub-items. "Social Queue" is one admin page with two tabs (Social Queue, and Accounts and permissions, the last only for `socdis_manage_settings`); a row opened from the queue shows its item in place of the queue. "Social Posts" is WordPress's own list (`edit.php?post_type=socdis_social_post`), "add" and edit screens for standalone social posts, fitted to the rules above by `SocialDispatch\Admin\SocialPostsScreen`:
+**The queue's list.** Section 4.4 decides row by row, in PHP, whether a user may view a target, so the route cannot count or page in SQL alone. It reads the newest matching targets in batches of 100, keeps those the user may view, counts them per state and returns the requested page. It stops after 2,000 targets and then sets `capped`, and the screen says that older posts are found by searching or by choosing an account. The counts never include a target the user may not view.
+
+**Screens.** The Social Dispatch menu has six sub-items, each its own admin page:
+
+| Sub-item | Page | Who |
+|---|---|---|
+| Dashboard (where the menu opens) | `admin.php?page=social-dispatch` | `socdis_use_plugin` |
+| Social Queue | `admin.php?page=social-dispatch-queue` | `socdis_use_plugin` |
+| Social Posts | `edit.php?post_type=socdis_social_post` | `socdis_use_plugin` |
+| Calendar | `admin.php?page=social-dispatch-calendar` | `socdis_use_plugin` |
+| Settings (accounts and permissions) | `admin.php?page=social-dispatch-accounts` | `socdis_manage_settings` |
+| Audit log | `admin.php?page=social-dispatch-audit` | `socdis_view_audit` (Administrator role) |
+
+Every page re-checks its capability when it renders, so a direct request never relies on the menu being hidden. "Social Queue" carries a count of the posts waiting on accounts where the user holds Approve; the top-level title stays plain because WordPress derives the pages' hook names from it. Each page has Help tabs (`SocialDispatch\Admin\HelpTabs`).
+
+- The dashboard sums up the other screens through their own routes, so it shows nobody more than they would: counts per state and short lists from `GET /queue`, accounts needing reconnection for settings managers, and the latest audit entries for administrators. A link to `page=social-dispatch&socdis_item=…` from before the queue moved is passed on to the queue.
+- The Social Queue is drawn with WordPress's list-table markup: views by state with counts, search, an account filter, row and bulk actions, and pages. A row opened from it shows its item in place of the list. It is a React screen, not a `WP_List_Table`, so it has no Screen Options.
+- The item panel (the composer) keeps edits on the screen until "Save changes", and saves before any action. Text, link and media of a target are inherited from the item until changed for that account, and can be reset. A post that is live is edited with its own button, because that change is sent to the platform.
+- Settings keeps changes to grants, labels and the "different approver" setting on the screen until "Save changes" (`POST /grants/batch`), and asks before they are lost. Connect, reconnect, check and disconnect act at once. Below them, "General settings" holds the global settings with a Save button of its own (`POST /settings`) and the encryption key tool (`POST /tools/rotate-key`).
+- The calendar shows scheduled targets by day in the site's time zone, read from `GET /queue` with `from` and `to`. Selecting a post shows it read-only in a dialog, with a link that opens the full post in a new tab, so the calendar stays where it was.
+- The audit log can be filtered by event, result, account, user and platform and sorted by its column headings. User names link to WordPress's Users screen for those who may list users.
+- Platform icons are bundled in `assets/icons/platforms.json` and read by both PHP (`SocialDispatch\Admin\PlatformIcons`) and JavaScript; nothing is loaded from another host. The five platform marks come from Simple Icons (CC0) and are shown unaltered in one colour, as each platform's brand rules ask.
+- Lists of the post types in the `post_types` setting get a "Shared to" column (`SocialDispatch\Admin\SharedTo`): only for users with `socdis_use_plugin`, and filled only for posts the user may edit.
+
+"Social Posts" is WordPress's own list, "add" and edit screens for standalone social posts, fitted to the rules above by `SocialDispatch\Admin\SocialPostsScreen`:
 
 - Users without `socdis_use_plugin` get neither the menu entry nor the screens (`403`), although the post type's capabilities are those of posts.
 - "Add Social Post" needs `socdis_compose`, the post type's `create_posts` capability: `edit_posts` and Create on an active account, the same as `POST /items`.
 - The list shows the start of each post's text where WordPress shows a title, and the state on each account. Because that text is content, users without `edit_others_posts` list only their own posts; posts they may review are in the Social Queue.
 - The edit screen holds the same item panel as the queue and the sidebar, in place of WordPress's editor and Publish box, and saves through the routes above. WordPress starts a new post as an auto-draft; the first saved text or account makes it a draft, and saving text to an auto-draft needs `socdis_compose`.
 
-A block editor sidebar sits on the post types in the `post_types` setting. All of these are React and talk only to the routes above. Each target carries the list of actions the current user may take, computed on the server, so the screens never decide permissions themselves.
+A block editor sidebar sits on the post types in the `post_types` setting, with a summary panel in the document settings and a reminder in the pre-publish panel. All of these are React and talk only to the routes above. Each target carries the list of actions the current user may take, computed on the server, so the screens never decide permissions themselves.
 
 Admin forms that are not REST (`admin-post.php` handlers such as the OAuth callback and the grants form fallback) verify a nonce and a capability first.
 
 **OAuth callback.** `state` is 32 random bytes, stored hashed in a transient keyed to the user ID with a 10-minute life, and deleted on first use. The callback also requires the logged-in user to match and hold `socdis_manage_settings`. The redirect URI is a fixed `admin-post.php?action=socdis_oauth_callback&platform=…` URL, HTTPS only, compared exactly. PKCE (S256) is used where the platform supports it; the verifier is stored with the state record. An authorization code is exchanged once; a replay finds no state record and is refused.
 
-**Rate limits per user:** connect attempts (10 a minute), account checks (10 a minute), grant changes (60 a minute) and bulk actions (10 a minute) each have a sliding-window counter. Exceeding it returns `429` and writes an audit entry.
+**Rate limits per user:** connect attempts (10 a minute), account checks (10 a minute), settings saves and key rotation (10 a minute together), grant changes (60 a minute) and bulk actions (10 a minute) each have a sliding-window counter. Exceeding it returns `429` and writes an audit entry.
 
 ## 10. Threat model
 
@@ -480,7 +509,7 @@ Out of scope: an attacker who is already a WordPress administrator, can write fi
 
 | # | Threat | Attacker | Asset | Mitigation |
 |---|---|---|---|---|
-| 1 | Call REST routes without rights | X1, X2 | A3, A4 | Every route has a real `permission_callback`; no public routes; the post type is not in the public REST API |
+| 1 | Call REST routes without rights | X1, X2 | A3, A4 | Every route has a real `permission_callback`; no public routes; logged-out requests are refused for the whole namespace before arguments are validated, and the routes are not listed to them (`Rest\Gate`); the post type is not in the public REST API |
 | 2 | Guess item, target, account or grant IDs | X2, X3 | A4 | Checks are per object; denial is identical for "missing" and "forbidden" |
 | 3 | Use a grant on one account against another | X3 | A3 | Every capability check carries the account ID, derived server-side from the target, never from the request |
 | 4 | Grant yourself permissions | X3 | A5 | Grant routes need `socdis_manage_settings`; that capability cannot be assigned through the plugin; attempts are audited |
@@ -503,9 +532,43 @@ Out of scope: an attacker who is already a WordPress administrator, can write fi
 | 21 | Front-end exposure of social posts | X1 | A4 | Post type is non-public with no rewrite, query var, feed, search, sitemap or core REST exposure |
 | 22 | Platform returns a hostile or huge response | X6 | A7 | Response size caps; JSON decoded to arrays, never unserialised; fields validated before storage |
 | 23 | Deleting a WordPress post silently wipes live social posts, or hides them | X3 (or accident) | A3 | Trash never deletes remotely; targets are kept and stay visible, the removal is audited and a warning links to them; nothing is submitted or sent from a trashed or deleted post (section 3) |
-| 24 | Data left behind, or lost, at uninstall | (operator error) | A1, A4 | Uninstall removes tables and options only when the setting is on; credentials are wiped on disconnect regardless |
+| 24 | Data left behind, or lost, at uninstall | (operator error) | A1, A4 | Uninstall (`Uninstaller`) removes data only when the setting is on, decided per site on a network: tables, social posts in every status, every option and transient with the plugin's prefix (app secrets included), users' notices and the settings capability. Credentials are wiped on disconnect regardless |
 | 25 | Compromised dependency or workflow | X7 | A1, A7 | Minimal dependencies; lockfile-exact builds; pinned action SHAs; least-privilege workflow permissions; audit, licence and secret scans; SBOM and provenance on releases |
 | 26 | Telemetry or unexpected outbound calls | (privacy) | A4 | None exist; the HTTP wrapper is the only outbound path and it allows platform hosts only |
+
+### Review of every endpoint and action (Phase 8)
+
+Each entry point was read against the table above. "Tests" names the suite that would fail if the rule broke; all of them run in CI on every pull request.
+
+| Entry point | Threats checked | What enforces it | Tests |
+|---|---|---|---|
+| Every REST route, logged out or with no grants | 1, 2, 9 | `Rest\Gate`, then each `permission_callback`; one `socdis_forbidden` body for missing and forbidden | `RestSecurityTest` (walks the routes the server registered, so a new route is covered), `SettingsSecurityTest` |
+| `/accounts`, `/platforms`, `/platforms/app`, `/accounts/connect`, `/accounts/{id}/check` | 4, 13, 15, 18 | `socdis_manage_settings`; explicit field list for accounts; secrets go in and never come out; connect and check rate limits | `RestSecurityTest`, `ConnectTest` |
+| OAuth callbacks (`admin-post.php`) | 9, 10, 11 | capability, nonce and single-use state bound to the user; the platform's own error text is never shown | `ConnectTest` |
+| `/grants`, `/grants/batch`, `/users/{id}/grants` | 4, 18 | `socdis_manage_settings`; refusals audited; rate limit; batch capped at 500 | `RestSecurityTest`, `ScreensSecurityTest`, `PermissionsTest` |
+| `/items`, `/targets`, `/targets/bulk`, `/queue` | 2, 3, 5, 6, 8, 12, 20 | per-object checks through `Workflow` and `TargetAuthorizer`, account taken from the target; conditional state updates; prepared queries | `RestSecurityTest`, `PermissionsTest`, the unit suites of `Permissions` and `Workflow` (100% lines, mutation tested) |
+| `/audit` | 12, 19 | Administrator role; fixed sort and filter lists; no write route | `ScreensSecurityTest` |
+| `/settings`, `/tools/rotate-key` | 4, 14, 15, 18, 24 | `socdis_manage_settings`; known settings only; counts instead of keys; rate limit | `SettingsSecurityTest` |
+| Notice dismissal (`admin-post.php`, `admin-ajax.php`) | 9, 11 | nonce; only the current user's own notices; text escaped | `NotificationsSecurityTest` |
+| Admin pages, Social Posts screens, "Shared to" column | 1, 11, 20 | capability re-checked at render; escaping; own posts only without `edit_others_posts` | `AdminPageAccessTest`, `SocialPostsScreenTest`, `ScreensSecurityTest` |
+| Jobs (send, poll, edit, delete, health, prune) | 7, 8, 22 | state and permission re-checked at run time; arguments are IDs only | `SendJobTest`, `SyncJobTest`, `AccountMonitorTest` |
+| Outbound HTTP | 13, 17, 22, 26 | `Http\Client` only (Semgrep rule); allowlists, pinned public addresses, size caps | `HttpClientTest`, adapter suites |
+| Post trash and delete, user delete | 23 | targets kept, nothing sent, removal audited | `ItemLifecycleTest` |
+| Uninstall | 24 | `Uninstaller`, per-site setting | `SettingsSecurityTest` |
+
+Found and fixed in this review:
+
+1. **Arguments were validated before the permission check.** A logged-out request with a missing or malformed argument got WordPress's `400` naming the arguments instead of `401`, and the public REST index listed every route. `Rest\Gate` closes both.
+2. **Uninstall left data behind** with "remove data" on: the Instagram app's encrypted secret (`socdis_app_instagram`, added after uninstall was written), social posts in the trash and auto-drafts, and the plugin's transients. On a network only the current site was cleaned. All fixed; the routine moved to `Uninstaller` so it can be tested.
+3. **The settings could not be changed** without editing the option by hand, so "remove data on uninstall", the email switch, audit retention, the shareable post types and "managers hold every right" were out of reach. `/settings` and its panel add them; a post type must exist and be public to be chosen, so the setting cannot expose another plugin's private posts.
+4. **No way to re-encrypt after a key change.** Built as `/tools/rotate-key` and its button.
+5. **One undocumented constant** (`RateLimiter::LIMITS`, whose docblock had drifted onto its neighbour). `bin/check-docblocks.php` now checks the whole commenting standard in CI, `@since` included, which PHPCS does not.
+
+Known and accepted:
+
+- A logged-in user with no rights who sends malformed arguments still gets WordPress's `400` rather than `403`. It tells them only the argument names, which are in this document.
+- Queued Action Scheduler jobs are removed at uninstall only if Action Scheduler is loaded then (another active plugin bundles it). Otherwise its tables keep the plugin's leftover actions, which nothing runs.
+- The plugin does not register a personal-data exporter or eraser with WordPress's privacy tools. The audit log holds user IDs and a hashed address, and is pruned after the retention period.
 
 ## 11. Notifications and health
 
@@ -525,5 +588,5 @@ Decided on 2026-12-13 after the Phase 1 review.
 2. **Minimum PHP:** 8.2 (lowered from 8.3 on 2026-12-14 so the plugin runs on hosts still on 8.2). CI tests 8.2, 8.3, 8.4 and 8.5. Code must not use PHP 8.3-only features such as typed class constants, `#[\Override]`, `json_validate()` or dynamic class constant fetch.
 3. **Minimum WordPress:** 7.1. CI tests 7.1 and 7.2 as blocking, trunk as non-blocking.
 4. **Mutation score gate:** at least 85% MSI and 90% covered-code MSI on `Permissions` and `Workflow`.
-5. **Instagram tokens:** the plan was to test in Phase 5 whether a non-expiring Business Integration System User token is accepted for publish and delete. Phase 5 was built without access to live accounts, so that test has not been run; the adapter uses the 60-day user token and records its expiry. The test stays open (PLATFORM-CAPABILITIES.md, "Items to confirm with live calls").
+5. **Instagram tokens:** since 2026-12-14 (Dave's decision) Instagram connects through the Instagram API with unified login and stores the Business Integration System User token it returns, with an expiry only when the app's configuration gives it one. Nothing about it has been run against Meta, and delete is documented for the older login only (PLATFORM-CAPABILITIES.md, "Items to confirm with live calls").
 6. **Send holders may reschedule, unschedule and retry;** Create-based access requires `edit_post` on the item; approved content is not edited in place (section 4.2 additions 1 to 3).

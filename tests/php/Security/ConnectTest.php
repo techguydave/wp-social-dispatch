@@ -230,6 +230,8 @@ final class ConnectTest extends IntegrationTestCase {
 				'key'        => 'fakeapp',
 				'app_id'     => '',
 				'configured' => false,
+				// No extra setting: only Instagram's app has one.
+				'config'     => null,
 			),
 			$platforms['fakeoauth']['app']
 		);
@@ -270,13 +272,15 @@ final class ConnectTest extends IntegrationTestCase {
 		$this->assertSame( 400, $this->rest( $this->admin, 'POST', '/platforms/app', array( 'app_secret' => 'short' ) + $good )->get_status() );
 		$this->assertFalse( Plugin::instance()->app_credentials()->has( 'fakeapp' ) );
 
-		$saved = $this->rest( $this->admin, 'POST', '/platforms/app', $good );
+		$saved = $this->rest( $this->admin, 'POST', '/platforms/app', array( 'app_config' => '<script>' ) + $good );
 		$this->assertSame( 200, $saved->get_status() );
 		$this->assertSame(
 			array(
 				'key'        => 'fakeapp',
 				'app_id'     => '1234567890',
 				'configured' => true,
+				// An app with no extra setting stores none, whatever is sent.
+				'app_config' => '',
 			),
 			self::body( $saved )
 		);
@@ -284,6 +288,7 @@ final class ConnectTest extends IntegrationTestCase {
 		$this->assertTrue( $apps->has( 'fakeapp' ) );
 		$this->assertSame( '1234567890', $apps->id( 'fakeapp' ) );
 		$this->assertSame( $good['app_secret'], $apps->secret( 'fakeapp' )->reveal() );
+		$this->assertSame( '', $apps->config( 'fakeapp' ) );
 		$stored = get_option( AppCredentials::option( 'fakeapp' ) );
 		$this->assertIsString( $stored );
 		$this->assertStringStartsWith( 'sd1:', $stored );
@@ -292,6 +297,31 @@ final class ConnectTest extends IntegrationTestCase {
 		update_option( AppCredentials::option( 'other' ), $stored, false );
 		$this->assertFalse( $apps->has( 'other' ) );
 		$apps->forget( 'other' );
+	}
+
+	/**
+	 * Rule: Instagram's callback address has one parameter, because Meta's unified login cuts a redirect address at its first "&" and then refuses it as not registered; the other platforms keep the address sites have already registered.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_instagram_has_a_callback_address_without_an_ampersand(): void {
+		$this->assertSame( admin_url( 'admin-post.php' ) . '?action=socdis_oauth_callback_instagram', ConnectService::redirect_uri( 'instagram' ) );
+		$this->assertStringNotContainsString( '&', ConnectService::redirect_uri( 'instagram' ) );
+		$this->assertSame( admin_url( 'admin-post.php' ) . '?action=socdis_oauth_callback&platform=facebook', ConnectService::redirect_uri( 'facebook' ) );
+
+		$this->assertSame( 'instagram', ConnectService::callback_platform( 'socdis_oauth_callback_instagram', '' ) );
+		// The action decides: a platform parameter added to Instagram's address changes nothing.
+		$this->assertSame( 'instagram', ConnectService::callback_platform( 'socdis_oauth_callback_instagram', 'facebook' ) );
+		$this->assertSame( 'facebook', ConnectService::callback_platform( 'socdis_oauth_callback', 'facebook' ) );
+		$this->assertSame( '', ConnectService::callback_platform( 'socdis_oauth_callback', 'instagram' ), 'Instagram is not accepted on the shared address.' );
+		$this->assertSame( '', ConnectService::callback_platform( 'socdis_oauth_callback_facebook', 'facebook' ) );
+
+		foreach ( ConnectService::callback_actions() as $action ) {
+			$this->assertNotFalse( has_action( 'admin_post_' . $action ), $action );
+		}
+		$this->assertContains( 'socdis_oauth_callback_instagram', ConnectService::callback_actions() );
 	}
 
 	/**

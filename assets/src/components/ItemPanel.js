@@ -6,6 +6,10 @@
  * hold Create on, and "publishes" the item: each draft is sent where the user
  * holds Send and submitted for approval where they hold only Create
  * (docs/ARCHITECTURE.md, Example 3).
+ *
+ * Everything the user types, here and on each account's card, is held by this
+ * panel and stored by one Save button. Any other action stores it first, so
+ * nothing typed is lost and nothing unsaved is sent.
  */
 
 /**
@@ -16,18 +20,25 @@ import {
 	Notice,
 	SelectControl,
 	Spinner,
-	TextControl,
 	TextareaControl,
 } from '@wordpress/components';
-import { useCallback, useEffect, useState } from '@wordpress/element';
+import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
-import { errorMessage, get, send } from '../api';
-import { toUtc } from '../labels';
-import { TargetCard } from './TargetCard';
+import { boot, errorMessage, get, platformFacts, send } from '../api';
+import { doneLabel, toUtc } from '../labels';
+import { useFeedback } from './Feedback';
+import { SchedulePicker } from './SchedulePicker';
+import { TargetCard, overrideFor, storedEdit } from './TargetCard';
+
+/**
+ * The name of the event the panel fires on `window` whenever it has loaded or
+ * changed its item, so other parts of the screen can show the same facts.
+ */
+export const ITEM_EVENT = 'socdis-item-changed';
 
 /**
  * Describes what "publish" did, for a notice.
@@ -86,23 +97,39 @@ export function publishSummary( result ) {
 export function ItemPanel( { itemId, onSaved = null } ) {
 	const [ item, setItem ] = useState( null );
 	const [ text, setText ] = useState( '' );
+	const [ edits, setEdits ] = useState( {} );
+	const [ mediaInfo, setMediaInfo ] = useState( {} );
 	const [ account, setAccount ] = useState( '' );
 	const [ when, setWhen ] = useState( '' );
 	const [ busy, setBusy ] = useState( false );
-	const [ notice, setNotice ] = useState( null );
-	const [ reloads, setReloads ] = useState( 0 );
+	const { element: notice, notify, clear } = useFeedback();
+	const top = useRef( null );
 
 	/**
-	 * Stores a freshly loaded item.
+	 * Stores a freshly loaded item, and starts again from what it holds.
 	 *
 	 * @param {Object} loaded The item, as the API returned it.
 	 * @return {void}
 	 */
 	const accept = useCallback( ( loaded ) => {
+		const fresh = {};
+		const known = {};
+		loaded.targets.forEach( ( target ) => {
+			if ( ! target.partial ) {
+				fresh[ target.id ] = storedEdit( target );
+				( target.media_preview || [] ).forEach( ( media ) => {
+					known[ media.id ] = media;
+				} );
+			}
+		} );
 		setItem( loaded );
 		setText( loaded.text ?? '' );
+		setEdits( fresh );
+		setMediaInfo( ( current ) => ( { ...current, ...known } ) );
 		setAccount( '' );
-		setReloads( ( count ) => count + 1 );
+		window.dispatchEvent(
+			new window.CustomEvent( ITEM_EVENT, { detail: loaded } )
+		);
 	}, [] );
 
 	const load = useCallback( async () => {
@@ -117,44 +144,93 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 		load();
 	}, [ load ] );
 
+	const targets = item ? item.targets.filter( ( one ) => ! one.partial ) : [];
+	const textDirty = !! item && item.can_edit && text !== ( item.text ?? '' );
+
 	/**
-	 * Runs a request for this item and shows its outcome.
+	 * Tells whether what the user chose for a target differs from what is stored.
 	 *
-	 * @param {string}                      path    Path below the item; empty for the item itself.
-	 * @param {Object}                      data    The request body.
-	 * @param {?(result: Object) => string} success Builds the success message from the response; null for none.
-	 * @return {Promise<void>} Settles when the request has finished.
+	 * @param {Object} target The target.
+	 * @return {boolean} True when there is something to save.
 	 */
-	const run = async ( path, data, success = null ) => {
-		setBusy( true );
-		setNotice( null );
-		try {
-			// Text typed but not saved yet would be lost when the item is reloaded, so it is stored first.
-			if (
-				path !== '' &&
-				item.can_edit &&
-				text !== ( item.text ?? '' )
-			) {
-				await send( `/items/${ itemId }`, { text } );
-			}
-			const result = await send( `/items/${ itemId }${ path }`, data );
-			accept( result );
-			if ( onSaved ) {
-				onSaved( result );
-			}
-			if ( success ) {
-				setNotice( { status: 'success', text: success( result ) } );
-			}
-		} catch ( e ) {
-			setNotice( {
-				status: 'error',
-				text: errorMessage(
-					e,
-					__( 'That did not work. Try again.', 'social-dispatch' )
-				),
+	const changed = ( target ) =>
+		!! edits[ target.id ] &&
+		JSON.stringify( edits[ target.id ] ) !==
+			JSON.stringify( storedEdit( target ) );
+
+	// A live post is updated by its own button, because saving it changes what the public sees.
+	const saveable = targets.filter(
+		( target ) =>
+			target.state !== 'sent' &&
+			( target.actions || [] ).includes( 'edit_content' ) &&
+			changed( target )
+	);
+	const dirty = textDirty || targets.some( changed );
+
+	useEffect( () => {
+		if ( ! dirty ) {
+			return undefined;
+		}
+		/**
+		 * Asks the browser to confirm before unsaved changes are left behind.
+		 *
+		 * @param {Event} event The unload event.
+		 * @return {void}
+		 */
+		const warn = ( event ) => {
+			event.preventDefault();
+			event.returnValue = '';
+		};
+		window.addEventListener( 'beforeunload', warn );
+		return () => window.removeEventListener( 'beforeunload', warn );
+	}, [ dirty ] );
+
+	/**
+	 * Stores the item's text and every changed draft or pending target.
+	 *
+	 * @return {Promise<void>} Settles when everything is stored; rejects with the first failure.
+	 */
+	const store = async () => {
+		if ( textDirty ) {
+			await send( `/items/${ itemId }`, { text } );
+		}
+		for ( const target of saveable ) {
+			await send( `/targets/${ target.id }`, {
+				override: overrideFor( target, edits[ target.id ] ),
 			} );
 		}
+	};
+
+	/**
+	 * Stores what was typed, runs a request, reloads the item and shows the outcome.
+	 *
+	 * @param {?() => Promise<Object>}      work    Returns the request's promise; null to only save.
+	 * @param {?(result: Object) => string} success Builds the success message from the response.
+	 * @return {Promise<void>} Settles when the item has reloaded.
+	 */
+	const run = async ( work, success ) => {
+		setBusy( true );
+		clear();
+		try {
+			await store();
+			const result = work ? await work() : null;
+			const fresh = await get( `/items/${ itemId }` );
+			accept( fresh );
+			if ( onSaved ) {
+				onSaved( fresh );
+			}
+			notify( 'success', success( result ) );
+		} catch ( e ) {
+			notify(
+				'error',
+				errorMessage(
+					e,
+					__( 'That did not work. Try again.', 'social-dispatch' )
+				)
+			);
+		}
 		setBusy( false );
+		top.current?.scrollIntoView( { block: 'nearest' } );
 	};
 
 	if ( item === null ) {
@@ -174,9 +250,17 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 	const hasDrafts = item.targets.some(
 		( target ) => ! target.partial && target.state === 'draft'
 	);
+	const editsText = item.is_social_post && item.can_edit;
+	const canSave =
+		editsText ||
+		targets.some(
+			( target ) =>
+				target.state !== 'sent' &&
+				( target.actions || [] ).includes( 'edit_content' )
+		);
 
 	return (
-		<div className="socdis-item">
+		<div className="socdis-item" ref={ top }>
 			{ item.status && item.status !== 'present' && (
 				<Notice status="warning" isDismissible={ false }>
 					{ item.status === 'trash'
@@ -190,50 +274,92 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 							) }
 				</Notice>
 			) }
-			{ notice && (
-				<Notice
-					status={ notice.status }
-					onRemove={ () => setNotice( null ) }
-				>
-					{ notice.text }
-				</Notice>
-			) }
-			{ item.is_social_post && item.can_edit && (
-				<>
-					<TextareaControl
-						__nextHasNoMarginBottom
-						label={ __( 'Post text', 'social-dispatch' ) }
-						help={ __(
-							'Every account posts this text unless you change it for that account below.',
-							'social-dispatch'
-						) }
-						value={ text }
-						onChange={ setText }
-						rows={ 5 }
-					/>
-					<Button
-						variant="secondary"
-						disabled={ busy || text === ( item.text ?? '' ) }
-						onClick={ () => run( '', { text } ) }
-					>
-						{ __( 'Save text', 'social-dispatch' ) }
-					</Button>
-				</>
+			{ notice }
+			{ editsText && (
+				<TextareaControl
+					__nextHasNoMarginBottom
+					label={ __( 'Post text', 'social-dispatch' ) }
+					help={ __(
+						'Every account posts this text unless you change it for that account below.',
+						'social-dispatch'
+					) }
+					value={ text }
+					onChange={ setText }
+					rows={ 5 }
+				/>
 			) }
 			<h3>{ __( 'Accounts', 'social-dispatch' ) }</h3>
 			{ item.targets.length === 0 && (
 				<p className="socdis-muted">
-					{ __(
-						'This is not shared to any account yet.',
-						'social-dispatch'
-					) }
+					{ item.available_accounts.length > 0
+						? __(
+								'This is not shared to any account yet. Choose an account below to start.',
+								'social-dispatch'
+							)
+						: __(
+								'This is not shared to any account yet, and there is no account you may post it to. Ask an administrator for the Create right on an account.',
+								'social-dispatch'
+							) }{ ' ' }
+					{ item.available_accounts.length === 0 &&
+						boot().manageSettings && (
+							<a href={ boot().urls.accounts }>
+								{ __( 'Open Settings', 'social-dispatch' ) }
+							</a>
+						) }
 				</p>
 			) }
 			{ item.targets.map( ( target, index ) => (
 				<TargetCard
-					key={ `${ target.id ?? `partial-${ index }` }-${ reloads }` }
+					key={ target.id ?? `partial-${ index }` }
 					target={ target }
-					onChange={ load }
+					edit={ edits[ target.id ] || storedEdit( target ) }
+					itemText={ editsText ? text : null }
+					mediaInfo={ mediaInfo }
+					busy={ busy }
+					onEdit={ ( change ) =>
+						setEdits( ( current ) => ( {
+							...current,
+							[ target.id ]: {
+								...( current[ target.id ] ||
+									storedEdit( target ) ),
+								...change,
+							},
+						} ) )
+					}
+					onMedia={ ( items ) =>
+						setMediaInfo( ( current ) => ( {
+							...current,
+							...Object.fromEntries(
+								items.map( ( media ) => [ media.id, media ] )
+							),
+						} ) )
+					}
+					onAction={ ( action, body ) =>
+						run(
+							() =>
+								send(
+									`/targets/${ target.id }/${ action }`,
+									body
+								),
+							() => doneLabel( action )
+						)
+					}
+					onSaveLive={ () =>
+						run(
+							() =>
+								send( `/targets/${ target.id }`, {
+									override: overrideFor(
+										target,
+										edits[ target.id ]
+									),
+								} ),
+							() =>
+								__(
+									'Saved. The live post is being updated.',
+									'social-dispatch'
+								)
+						)
+					}
 				/>
 			) ) }
 			{ item.available_accounts.length > 0 && (
@@ -254,54 +380,93 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 							},
 							...item.available_accounts.map( ( option ) => ( {
 								value: String( option.id ),
-								label: option.label,
+								label: sprintf(
+									/* translators: 1: account label, 2: platform name. */
+									__( '%1$s (%2$s)', 'social-dispatch' ),
+									option.label,
+									platformFacts( option.platform ).name
+								),
 							} ) ),
 						] }
 					/>
 					<Button
+						__next40pxDefaultSize
 						variant="secondary"
 						disabled={ busy || ! account }
 						onClick={ () =>
-							run( '/targets', {
-								account_id: Number( account ),
-							} )
+							run(
+								() =>
+									send( `/items/${ itemId }/targets`, {
+										account_id: Number( account ),
+									} ),
+								() =>
+									__(
+										'Account added as a draft.',
+										'social-dispatch'
+									)
+							)
 						}
 					>
 						{ __( 'Add', 'social-dispatch' ) }
 					</Button>
 				</div>
 			) }
+			{ canSave && (
+				<div className="socdis-savebar">
+					<Button
+						variant={ hasDrafts ? 'secondary' : 'primary' }
+						disabled={
+							busy || ( ! textDirty && saveable.length === 0 )
+						}
+						onClick={ () =>
+							run( null, () => __( 'Saved.', 'social-dispatch' ) )
+						}
+					>
+						{ __( 'Save changes', 'social-dispatch' ) }
+					</Button>
+					<span className="socdis-muted" aria-live="polite">
+						{ dirty
+							? __(
+									'You have unsaved changes.',
+									'social-dispatch'
+								)
+							: '' }
+					</span>
+				</div>
+			) }
 			{ hasDrafts && (
 				<div className="socdis-publish">
-					<TextControl
-						__next40pxDefaultSize
-						__nextHasNoMarginBottom
-						label={ __(
-							'Send at (site time; leave empty for now)',
-							'social-dispatch'
-						) }
-						type="datetime-local"
+					<SchedulePicker
+						id={ `socdis-item-${ itemId }-when` }
 						value={ when }
 						onChange={ setWhen }
 					/>
-					<Button
-						variant="primary"
-						disabled={ busy }
-						onClick={ () =>
-							run(
-								'/publish',
-								toUtc( when )
-									? { scheduled_at: toUtc( when ) }
-									: {},
-								publishSummary
-							)
-						}
-					>
-						{ __( 'Publish all drafts', 'social-dispatch' ) }
-					</Button>
+					<p>
+						<Button
+							variant="primary"
+							disabled={ busy }
+							onClick={ () =>
+								run(
+									() =>
+										send(
+											`/items/${ itemId }/publish`,
+											toUtc( when )
+												? {
+														scheduled_at:
+															toUtc( when ),
+													}
+												: {}
+										),
+									publishSummary
+								)
+							}
+						>
+							{ __( 'Publish all drafts', 'social-dispatch' ) }
+						</Button>
+					</p>
 					<p className="socdis-muted">
 						{ __(
-							'Drafts are sent where you may send, and submitted for approval elsewhere.',
+							'Unsaved changes are saved first. Drafts are then sent where you may send, and submitted for approval elsewhere.',
 							'social-dispatch'
 						) }
 					</p>

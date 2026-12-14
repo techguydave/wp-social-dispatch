@@ -187,6 +187,51 @@ final class AccountRepository {
 	}
 
 	/**
+	 * Every account's credentials as stored, still encrypted, for re-encryption (section 7, rotation).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array<int, string> Account ID to stored ciphertext; accounts without credentials are left out.
+	 */
+	public function stored_credentials(): array {
+		$wpdb   = Schema::db();
+		$rows   = $wpdb->get_results( $wpdb->prepare( 'SELECT id, credentials FROM %i ORDER BY id', Schema::accounts() ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; ciphertext only, never cached.
+		$stored = array();
+		foreach ( Schema::rows( $rows ) as $row ) {
+			if ( is_string( $row['credentials'] ?? null ) && '' !== $row['credentials'] ) {
+				$stored[ Schema::int( $row['id'] ?? 0 ) ] = $row['credentials'];
+			}
+		}
+		return $stored;
+	}
+
+	/**
+	 * Swaps an account's stored ciphertext for a re-encrypted one, unless it changed in the meantime.
+	 *
+	 * The condition keeps a token that an adapter renewed between the read
+	 * and this write: that newer value is already under the current key.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int    $account_id The account.
+	 * @param string $expected   The ciphertext that was read.
+	 * @param string $replaced   The same credentials under the current key.
+	 * @return bool Whether the row was changed.
+	 */
+	public function replace_stored_credentials( int $account_id, string $expected, string $replaced ): bool {
+		$wpdb    = Schema::db();
+		$changed = $wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+			Schema::accounts(),
+			array( 'credentials' => $replaced ),
+			array(
+				'id'          => $account_id,
+				'credentials' => $expected,
+			)
+		);
+		return is_int( $changed ) && $changed > 0;
+	}
+
+	/**
 	 * Opens an account for an adapter: the account with its decrypted credentials.
 	 *
 	 * @since 0.2.0

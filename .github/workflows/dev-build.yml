@@ -1,4 +1,4 @@
-# Dev build: for every merge to `main`, builds the plugin ZIP stamped
+# Dev build: for every merge to `dev`, builds the plugin ZIP stamped
 # X.Y.Z-dev.<run>.g<sha> and uploads it as a workflow artifact. It is never a
 # GitHub Release. The -dev stamp turns the mock platform on
 # (src/Support/MockPlatform.php), so the build can be tried on a site whose
@@ -7,16 +7,16 @@
 name: Dev build
 
 # Checks are not repeated here: the ruleset only merges a pull request that is
-# up to date with main and green, so CI already tested exactly these files.
+# up to date with dev and green, so CI already tested exactly these files.
 on:
   push:
     branches:
-      - main
+      - dev
     # Nothing in these paths reaches the ZIP's behaviour, so no new build is needed.
     paths-ignore:
       - "docs/**"
       - "tests/**"
-  # Rebuilds main's current commit, for when the last artifact has expired.
+  # Rebuilds dev's current commit, for when the last artifact has expired.
   workflow_dispatch:
 
 permissions:
@@ -30,7 +30,7 @@ jobs:
   build:
     name: Build the development ZIP
     # A manual run from another branch would produce a build of unreviewed code.
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

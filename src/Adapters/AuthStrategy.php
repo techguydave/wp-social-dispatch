@@ -76,6 +76,17 @@ interface AuthStrategy {
 	public function app(): string;
 
 	/**
+	 * One more setting an OAUTH strategy's app needs besides its ID and secret.
+	 *
+	 * It is not a secret: the connect form shows it again once saved.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array{label: string, help: string}|null The field's label and help text, as plain text; null when the app needs only its ID and secret.
+	 */
+	public function app_config(): ?array;
+
+	/**
 	 * Where to send the user to approve access.
 	 *
 	 * @since 0.2.0

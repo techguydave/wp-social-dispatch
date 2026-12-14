@@ -41,6 +41,14 @@ test.describe( 'Social Dispatch admin page', () => {
 			page.getByRole( 'heading', { level: 1, name: 'Social Dispatch' } )
 		).toBeVisible();
 		await expect(
+			page.getByRole( 'heading', { name: 'Waiting for approval' } )
+		).toBeVisible();
+
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-queue' );
+		await expect(
+			page.getByRole( 'heading', { level: 1, name: 'Social Queue' } )
+		).toBeVisible();
+		await expect(
 			page
 				.locator( '#adminmenu' )
 				.getByRole( 'link', { name: 'Social Posts', exact: true } )
@@ -87,6 +95,18 @@ test.describe( 'Social Dispatch admin page', () => {
 			'/wp-admin/edit.php?post_type=socdis_social_post'
 		);
 		expect( list?.status() ).toBe( 403 );
+
+		// The screens added beside the queue are closed to them in the same way.
+		for ( const slug of [
+			'social-dispatch-calendar',
+			'social-dispatch-accounts',
+			'social-dispatch-audit',
+		] ) {
+			const screen = await page.goto(
+				`/wp-admin/admin.php?page=${ slug }`
+			);
+			expect( screen?.status() ).toBe( 403 );
+		}
 
 		await context.close();
 	} );

@@ -51,7 +51,7 @@ final class SocialPostsScreenTest extends IntegrationTestCase {
 	 * @return SocialPostsScreen The screen.
 	 */
 	private function screen(): SocialPostsScreen {
-		return new SocialPostsScreen( Plugin::instance()->targets(), Plugin::instance()->accounts() );
+		return new SocialPostsScreen( Plugin::instance()->shared_to() );
 	}
 
 	/**
@@ -298,7 +298,9 @@ final class SocialPostsScreenTest extends IntegrationTestCase {
 
 		ob_start();
 		$screen->render_column( SocialPostsScreen::COLUMN_ACCOUNTS, $post );
-		$this->assertSame( 'Test: Draft', ob_get_clean() );
+		$cell = (string) ob_get_clean();
+		$this->assertStringEndsWith( '</svg>Test: Draft', $cell, 'The cell names the account and the state, after the platform icon.' );
+		$this->assertStringContainsString( 'aria-label="mock"', $cell );
 
 		ob_start();
 		$screen->render_column( SocialPostsScreen::COLUMN_ACCOUNTS, $plain );

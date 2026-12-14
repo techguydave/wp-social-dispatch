@@ -49,7 +49,9 @@ final class OAuthCallback {
 	 * @return void
 	 */
 	public function register(): void {
-		add_action( 'admin_post_' . ConnectService::CALLBACK_ACTION, array( $this, 'handle' ) );
+		foreach ( ConnectService::callback_actions() as $action ) {
+			add_action( 'admin_post_' . $action, array( $this, 'handle' ) );
+		}
 	}
 
 	/**
@@ -64,6 +66,9 @@ final class OAuthCallback {
 			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'social-dispatch' ), 403 );
 		}
 		$platform = isset( $_GET['platform'] ) && is_string( $_GET['platform'] ) ? sanitize_key( $_GET['platform'] ) : '';
+		// Instagram's address carries the platform in the action instead (ConnectService::SINGLE_PARAMETER).
+		$action   = isset( $_GET['action'] ) && is_string( $_GET['action'] ) ? sanitize_key( $_GET['action'] ) : '';
+		$platform = ConnectService::callback_platform( $action, $platform );
 		$parts    = explode( '.', isset( $_GET['state'] ) && is_string( $_GET['state'] ) ? sanitize_text_field( wp_unslash( $_GET['state'] ) ) : '', 2 );
 		$user_id  = get_current_user_id();
 
@@ -127,7 +132,7 @@ final class OAuthCallback {
 			),
 			MINUTE_IN_SECONDS * 5
 		);
-		wp_safe_redirect( admin_url( 'admin.php?page=' . Plugin::MENU_SLUG . '&socdis_tab=permissions' ) );
+		wp_safe_redirect( Plugin::screen_url( Plugin::ACCOUNTS_SLUG ) );
 		exit;
 	}
 

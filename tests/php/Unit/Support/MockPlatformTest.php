@@ -49,6 +49,9 @@ final class MockPlatformTest extends TestCase {
 			'dev build after a stable'       => array( '0.2.1-dev.41.g2cd3aea', true ),
 			'dev build after a beta'         => array( '0.2.0-beta.2-dev.41.g2cd3aea', true ),
 			'dev build after a release cand' => array( '1.0.0-rc.3-dev.7.g0123456', true ),
+			'pull request build'             => array( '0.2.0-beta.2-dev.41.pr23.g2cd3aea', true ),
+			'pull request without a number'  => array( '0.2.0-dev.41.pr.g2cd3aea', false ),
+			'pull request before the run'    => array( '0.2.0-dev.pr23.41.g2cd3aea', false ),
 			'stable release'                 => array( '0.2.0', false ),
 			'beta release'                   => array( '0.2.0-beta.1', false ),
 			'release candidate'              => array( '1.0.0-rc.2', false ),
@@ -63,6 +66,26 @@ final class MockPlatformTest extends TestCase {
 			'text after the stamp'           => array( '0.2.0-dev.41.g2cd3aea-beta.1', false ),
 			'trailing newline'               => array( "0.2.0-dev.41.g2cd3aea\n", false ),
 		);
+	}
+
+	/**
+	 * Rule: a pull request's build ranks above the development build it is numbered after and below the next one.
+	 *
+	 * WordPress compares versions with version_compare() when a ZIP is uploaded
+	 * over an installed plugin, and warns when the upload is the older one.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_a_pull_request_build_sorts_between_two_development_builds(): void {
+		$pull_request = '0.2.0-beta.2-dev.11.pr27.g0123456';
+
+		$this->assertTrue( MockPlatform::is_dev_build( $pull_request ) );
+		$this->assertTrue( version_compare( $pull_request, '0.2.0-beta.2-dev.11.gfedcba9', '>' ) );
+		$this->assertTrue( version_compare( $pull_request, '0.2.0-beta.2-dev.12.g0000001', '<' ) );
+		$this->assertTrue( version_compare( $pull_request, '0.2.0-beta.1', '>' ) );
+		$this->assertTrue( version_compare( $pull_request, '0.2.0-beta.2', '<' ) );
 	}
 
 	/**

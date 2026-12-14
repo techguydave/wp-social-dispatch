@@ -123,7 +123,7 @@ final class FacebookAdapterTest extends AdapterTestCase {
 		$this->assertSame( 'code', $query['response_type'] );
 		$this->assertSame( $request->challenge(), $query['code_challenge'] );
 		$this->assertSame( 'S256', $query['code_challenge_method'] );
-		$this->assertSame( 'pages_show_list,pages_read_engagement,pages_manage_posts,publish_video,business_management', $query['scope'] );
+		$this->assertSame( 'pages_show_list,pages_read_engagement,pages_manage_posts,business_management', $query['scope'] );
 		$this->assertStringNotContainsString( self::SECRET, $url );
 		$this->assertStringNotContainsString( str_repeat( 'v', 64 ), $url, 'The verifier never leaves the server before the exchange.' );
 

@@ -99,6 +99,21 @@ final class EffectiveContent implements ContentInspector {
 	}
 
 	/**
+	 * The content a target of this item posts when it overrides nothing.
+	 *
+	 * Lets the screens show which parts of a target's content come from the
+	 * item and which were changed for one account.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int $item_id The WordPress item.
+	 * @return array{text: string, media: list<int>, link: string} The item's own content.
+	 */
+	public function inherited( int $item_id ): array {
+		return self::base( $item_id );
+	}
+
+	/**
 	 * The item's base content.
 	 *
 	 * @since 0.2.0

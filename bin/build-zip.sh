@@ -9,8 +9,11 @@
 #
 # Usage:
 #   bin/build-zip.sh                 # release build: version from the plugin header
-#   bin/build-zip.sh --dev <run> <sha>
-#                                    # CI build: stamps <next>-dev.<run>.g<sha>, where
+#   bin/build-zip.sh --dev <run> <sha> [<pull request number>]
+#                                    # CI build: stamps <next>-dev.<run>.g<sha>, or
+#                                    # <next>-dev.<run>.pr<number>.g<sha> for a
+#                                    # pull request's build (CI passes the latest
+#                                    # development build's number as <run>), where
 #                                    # <next> is the version after the header's
 #                                    # (bin/version.php dev-base), so a test artefact
 #                                    # can never pass for a release and WordPress
@@ -40,7 +43,11 @@ if [[ "${1:-}" == "--dev" ]]; then
 	# Stamped as a build of the next version, not the current one: PHP's
 	# version_compare() ranks X.Y.Z-dev below X.Y.Z, so WordPress would call an
 	# upload over the current release a downgrade.
-	version="$(php "${root}/bin/version.php" dev-base)-dev.${run}.g${sha:0:7}"
+	# A pull request's build names the pull request, so the Plugins screen
+	# shows which one is installed.
+	pr="${4:-}"
+	[[ -z "${pr}" || "${pr}" =~ ^[0-9]+$ ]] || { echo "build-zip: pull request number must be digits" >&2; exit 1; }
+	version="$(php "${root}/bin/version.php" dev-base)-dev.${run}${pr:+.pr${pr}}.g${sha:0:7}"
 fi
 
 for built in build/index.js build/index.asset.php; do

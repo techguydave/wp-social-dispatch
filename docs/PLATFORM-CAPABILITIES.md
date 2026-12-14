@@ -11,10 +11,10 @@ Researched on 2026-12-13 from each platform's official documentation. Every adap
 
 | | Facebook Pages | Instagram | Threads | Bluesky | Discord |
 |---|---|---|---|---|---|
-| Auth | OAuth 2 (Facebook Login for Business) | Same Meta app and login as Facebook | OAuth 2 (Threads use case, separate app credentials) | App password session (OAuth later) | Webhook URL (the URL is the secret) |
-| PKCE | Yes, via the OIDC code flow | Same as Facebook | Not documented; `state` only | Mandatory for OAuth; n/a for app passwords | n/a |
-| Token lifetime | Page token: no expiry. User token: about 60 days | User token: about 60 days | 1 hour, exchanged for 60 days, refreshable | Access: minutes. Refresh: longer, rotating | None |
-| Auto-refresh | Not needed for Page token | No. Re-login about every 60 days | Yes, once the token is 24 hours old | Yes (`refreshSession`) | n/a |
+| Auth | OAuth 2 (Facebook Login for Business) | OAuth 2 (unified login: a Facebook Login for Business configuration, log in with Instagram or Facebook) | OAuth 2 (Threads use case, separate app credentials) | App password session (OAuth later) | Webhook URL (the URL is the secret) |
+| PKCE | Yes, via the OIDC code flow | Not documented for unified login; `state` only | Not documented; `state` only | Mandatory for OAuth; n/a for app passwords | n/a |
+| Token lifetime | Page token: no expiry. User token: about 60 days | Business Integration System User token: no expiry or 60 days, set in the app's configuration | 1 hour, exchanged for 60 days, refreshable | Access: minutes. Refresh: longer, rotating | None |
+| Auto-refresh | Not needed for Page token | Not needed when the configuration says never; otherwise re-login before the expiry | Yes, once the token is 24 hours old | Yes (`refreshSession`) | n/a |
 | Text limit | 63,206 characters [U] | 2,200 characters [U] | 500 characters; emoji count as UTF-8 bytes | 300 graphemes and 3,000 bytes | 2,000 characters |
 | Text-only post | Yes | **No** (media required) | Yes | Yes | Yes |
 | Images per post | Multiple [U] | 1, or 2–20 in a carousel | 1, or 2–20 in a carousel | 1–4 | Up to 10 files [U] |
@@ -27,7 +27,7 @@ Researched on 2026-12-13 from each platform's official documentation. Every adap
 
 ## Differences from the project brief
 
-1. **Instagram delete needs one more permission and a different token.** `instagram_manage_contents` is required, and the call takes a Facebook **User** access token, not a Page token. User tokens last about 60 days and have no silent refresh, so Instagram accounts need a reconnect roughly every two months or delete stops working. The brief's choice of Facebook Login is confirmed: Meta's page says "This api only supports Instagram API with Facebook login only."
+1. **Instagram delete is documented for the older login only.** Meta's IG Media page says deleting takes a Facebook **User** access token with `instagram_manage_contents` and "only supports Instagram API with Facebook login only". The plugin moved to the Instagram API with unified login on 2026-12-14 (Dave's decision), which gives a Business Integration System User token instead. `instagram_manage_contents` is on Meta's list of permissions such a token can hold, so the adapter still tries the delete, but whether Meta accepts it is untested; when it refuses, the target ends in `delete_failed` and the post has to be deleted in Instagram.
 2. **Edit sync works on two platforms only.** Discord edits fully. Facebook edits the post text, and only for posts this app created. Instagram, Threads and Bluesky cannot edit; the UI will say so and offer "delete and repost".
 3. **Threads hosts have changed.** The docs now use `threads.com` and `graph.threads.com`, not `threads.net`. The SSRF allowlist uses the new hosts.
 4. **PKCE is not available on Threads.** Its authorization docs list no PKCE parameters and call `state` optional. The plugin always sends and verifies `state`. Facebook Login documents PKCE only in its OIDC code flow; Meta describes that flow as still in testing and ties it to the `openid` permission, which the plugin does not request (it is not needed to post, and an unexpected permission can make the login dialog fail). The adapter sends the challenge and the verifier anyway, so they take effect wherever Meta honours them, but the flow's protection rests on the single-use `state`, the WordPress nonce inside it and the app secret.
@@ -48,8 +48,9 @@ Researched on 2026-12-13 from each platform's official documentation. Every adap
 | Auth | Authorization-code flow at `https://www.facebook.com/v27.0/dialog/oauth`, token exchange at `https://graph.facebook.com/v27.0/oauth/access_token`. `state` is supported and returned unchanged. The redirect URI at token exchange must equal the one used to start the flow. | P |
 | PKCE | `code_challenge` and `code_challenge_method=S256` are documented for the OIDC code flow. | P |
 | Tokens | A short-lived user token is exchanged (`grant_type=fb_exchange_token`) for a long-lived one lasting about 60 days. `GET /{user-id}/accounts` with that token returns a Page token per Page. "Long-lived Page access token do not have an expiration date and only expire or are invalidated under certain conditions." | P |
+| App settings | The redirect address must be listed, exactly and with its query string, under Valid OAuth Redirect URIs (strict mode is always on), and its host under App domains; otherwise the dialog answers "Can't load URL". | P |
 | Refresh | None needed for Page tokens. They are invalidated if the user changes password, loses their Page role, or removes the app, so health checks must detect that. | P |
-| Permissions | `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`. Add `publish_video` for video. Add `business_management` if the Page sits in a business portfolio. | P (business_management: U) |
+| Permissions | `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`; the Video API guide lists the same three for publishing a video to a Page. `publish_video` is for live video (permissions reference) and is not asked for: Facebook Login rejected it as an invalid scope on a Pages app (seen 2026-12-14), although the Pages API posts guide still mentions it for video. Add `business_management` if the Page sits in a business portfolio. | P (business_management: U) |
 | Page tasks | The connecting user must be able to perform `CREATE_CONTENT`, `MANAGE` and `MODERATE` on the Page. | P |
 | Post types | Text, link (`message` + `link` on `/{page-id}/feed`), photo (`/{page-id}/photos`), multi-photo (photos uploaded with `published=false`, then attached to a feed post), video (Video API). | P; multi-photo: U |
 | Text limit | 63,206 characters. | U |
@@ -69,16 +70,16 @@ Researched on 2026-12-13 from each platform's official documentation. Every adap
 - Only personal profiles are excluded; the API posts to Pages only.
 - Disconnecting and reconnecting produces a new Page token; old post IDs stay valid because they belong to the same app.
 
-## Instagram (Instagram API with Facebook Login)
+## Instagram (Instagram API with unified login)
 
-**Docs:** [Content publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing) · [IG Media reference](https://developers.facebook.com/documentation/instagram-platform/reference/instagram-media) · [IG User media reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) · [Publishing limit](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/content_publishing_limit) · [IG Container](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-container) · [Platform overview](https://developers.facebook.com/documentation/instagram-platform/overview)
+**Docs:** [Unified login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login) ([get started](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started), [tokens](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/authentication), [permissions](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/permissions)) · [Facebook Login for Business](https://developers.facebook.com/documentation/facebook-login/facebook-login-for-business) · [Content publishing](https://developers.facebook.com/documentation/instagram-platform/content-publishing) · [IG Media reference](https://developers.facebook.com/documentation/instagram-platform/reference/instagram-media) · [IG User media reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) · [Publishing limit](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/content_publishing_limit) · [IG Container](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-container) · [Platform overview](https://developers.facebook.com/documentation/instagram-platform/overview)
 
 | Item | Detail | Source |
 |---|---|---|
-| Account type | Business or Creator account linked to a Facebook Page. Found through the Page (`instagram_business_account` field). | P; field name: U |
-| Auth | The same Meta app and login as Facebook Pages. Host `graph.facebook.com`. | P |
-| Permissions | `instagram_basic`, `instagram_content_publish`, `instagram_manage_contents` (for delete), `pages_read_engagement`, `pages_show_list`. Add `business_management` if the Page is in a business portfolio. | P (business_management: U) |
-| Tokens | Delete requires a **Facebook User access token**, about 60 days, no silent refresh. The plugin stores the long-lived user token for Instagram accounts and tracks its expiry. | P |
+| Account type | Business or Creator account in a business portfolio. No Facebook Page needed. Found with `GET /me/assigned_instagram_accounts?fields=id,username`. | P |
+| Auth | A Meta app owned by a business portfolio, with the use case "Manage messaging & content on Instagram" and a configuration made on its "API setup with Unified login" tab. Dialog: `https://www.facebook.com/dialog/oauth?client_id&config_id&redirect_uri&response_type=code&prompt=login` (plus `state`); no `scope`. Code exchange at `oauth/access_token` with the Meta app ID and secret. Host `graph.facebook.com`. Stored apart from the Facebook Pages app, in `socdis_app_instagram`. | P (`state` and `redirect_uri` on the exchange: from the manual login flow page) |
+| Permissions | Held by the configuration, not sent by the plugin. Publishing: `instagram_basic`, `instagram_content_publish`. Meta's default configuration also holds `instagram_manage_messages` (which it calls required), comments and ads permissions; the plugin uses none of them. `instagram_manage_contents` (for delete) is not among those the setup tab names. | P |
+| Tokens | One Business Integration System User token per login, owned by the client's business portfolio and covering every Instagram account shared. Expiry is chosen in the configuration (never, or 60 days); the plugin records `expires_in` when Meta sends one. With it `/me` is the system user, so calls always name the Instagram account ID. The portfolio's `client_business_id` is stored with the token; the token management API that would refresh an expiring token needs `business_management` and is not used. | P |
 | Post types | Single image, video (published as `REELS`), carousel, Stories. **No text-only posts.** v1 supports image, Reel and carousel. | P |
 | Caption | 2,200 characters, 30 hashtags, 20 @-mentions. | U |
 | Images | JPEG only ("Extended JPEG formats such as MPO and JPS are not supported"). 8 MB maximum. Aspect ratio 4:5 to 1.91:1. Width 320 to 1440 px. | P |
@@ -90,8 +91,8 @@ Researched on 2026-12-13 from each platform's official documentation. Every adap
 | Container limits | Containers expire after 24 hours. 400 containers per account per rolling 24 hours. | P |
 | Publish quota | 100 posts per 24 hours in the guide; 50 in the carousel section and in the reference example. Read `GET /{ig-id}/content_publishing_limit` for the real value. | P (conflicting) |
 | Edit | Only `comment_enabled` can be updated. Captions and media cannot be edited. | P |
-| Delete | `DELETE /{ig-media-id}` on `graph.facebook.com`. Posts, Reels, Stories and whole carousels. "Individually deleting media within a carousel is not supported." | P |
-| App Review | "If your app only serves your Instagram professional account or an account you manage, Standard Access" is enough. | P |
+| Delete | `DELETE /{ig-media-id}` on `graph.facebook.com`. Posts, Reels, Stories and whole carousels. "Individually deleting media within a carousel is not supported." Documented for a Facebook User token under Facebook Login only; untested with the unified login token (difference 1 above). | P |
+| App Review | Saving the configuration gives Standard Access, which "lets you test with people who have a role on your app"; connecting anyone else needs Advanced Access and Live mode. | P |
 
 **Gotchas**
 
@@ -196,14 +197,14 @@ All rows are **[P]**, read from the `discord/discord-api-docs` repository, unles
 Phases 5 and 6 were built and tested against recorded answers shaped like the documentation's examples; no live account or app was available. Everything below is therefore still open, and the first real post on each platform should be treated as a test.
 
 1. Facebook: message length limit; multi-photo count limit; video limits; that the token endpoint enforces the PKCE verifier.
-2. Instagram: caption, hashtag and mention limits; the real publish quota; that `DELETE` (not `POST`) is the working method; whether publishing accepts the Page token or needs the user token.
-3. Instagram (decided to test first): whether a Business Integration System User token (non-expiring, offered by Facebook Login for Business) is accepted for publish and delete. If it is, the 60-day reconnect goes away; if not, the plugin uses the user token with reconnect reminders.
+2. Instagram: caption, hashtag and mention limits; the real publish quota; that `DELETE` (not `POST`) is the working method.
+3. Instagram (unified login, 2026-12-14): the connect flow. Seen live so far (Dave, 2026-12-14): the dialog passes through `business.facebook.com`, which cut the redirect address at its first `&` and answered "URL Blocked", so Instagram's address has a single parameter. Still open: that the dialog accepts `state` beside `config_id`; that the code exchange accepts `redirect_uri`; that the answer carries `expires_in` only for an expiring configuration; that a configuration without `instagram_manage_messages` still counts as "Instagram Login Compatible"; whether the account must be an Instagram Tester while the app is in Development mode; and whether delete is accepted with this token.
 4. Threads: that role users and Threads testers can publish without App Review; behaviour of the emoji byte-count rule at the 500 limit.
 5. Discord: files per message.
-6. Facebook: that `POST /{page-id}/videos` with `file_url` is accepted on `graph.facebook.com` with a Page token; that `alt_text_custom` is accepted on `POST /{page-id}/photos`; that `business_management` and `publish_video` are granted without review to people with a role on the app.
+6. Facebook: that `POST /{page-id}/videos` with `file_url` is accepted on `graph.facebook.com` with a Page token; that `alt_text_custom` is accepted on `POST /{page-id}/photos`; that `business_management` is granted without review to people with a role on the app; that a video is published without `publish_video`.
 7. Facebook and Instagram: that the token exchange accepts its parameters in a POST body (the documentation shows GET; POST keeps the app secret out of URLs).
 8. Threads: that `threads_delete` is offered to testers; that the redirect address with a query string is accepted as a Redirect Callback URL.
 9. Bluesky: handles on custom domains hosted by Bluesky sign in through `bsky.social`.
 10. Bluesky video (Phase 6): that `getSession` names the account's server in `didDoc` for an app-password session; that `uploadVideo` accepts the `getServiceAuth` token described in the video tutorial; the shape of its answer for a video it has seen before; the daily video limits.
-11. Instagram and Threads (Phase 6): that `content_publishing_limit` and `threads_publishing_limit` answer with the user token and the fields the health check asks for.
+11. Instagram and Threads (Phase 6): that `content_publishing_limit` and `threads_publishing_limit` answer with the stored token and the fields the health check asks for.
 12. Facebook and Discord (Phase 6): editing a live post's text with the token or webhook the plugin holds. All five platforms: deleting.

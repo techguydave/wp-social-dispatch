@@ -207,8 +207,8 @@ final class Notifier {
 	private function tell( array $user_ids, int $skip, string $event, string $type, string $message, ?Target $target, bool $email = true ): void {
 		$message = Scrubber::shared()->scrub( $message );
 		$url     = null === $target
-			? admin_url( 'admin.php?page=' . Plugin::MENU_SLUG . '&socdis_tab=permissions' )
-			: admin_url( 'admin.php?page=' . Plugin::MENU_SLUG . '&socdis_item=' . $target->item_id );
+			? Plugin::screen_url( Plugin::ACCOUNTS_SLUG )
+			: admin_url( 'admin.php?page=' . Plugin::QUEUE_SLUG . '&socdis_item=' . $target->item_id );
 		$link    = null === $target ? __( 'Open accounts', 'social-dispatch' ) : __( 'Open in the Social Queue', 'social-dispatch' );
 
 		foreach ( array_unique( $user_ids ) as $user_id ) {

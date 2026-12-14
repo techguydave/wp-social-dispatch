@@ -17,13 +17,23 @@ Dependabot (`.github/dependabot.yml`) proposes weekly updates for Composer
 in `.github/scripts/install-tool.sh` (gitleaks, actionlint) are updated by hand,
 together with their SHA-256.
 
+## Branches
+
+| Branch | What lands there | What it produces |
+|---|---|---|
+| `dev` (default) | Every pull request: features, fixes, documentation and version bumps. Squash merges only | A development build for every merge; a beta or release candidate when a bump to one is merged |
+| `main` | Only a pull request from `dev` that brings a new stable version, as a merge commit | The stable release |
+
+`main` therefore always equals the last stable release.
+
 ## Workflows
 
 ### `ci.yml`: every pull request, nightly, and on demand
 
-There is no run on pushes to `main`. The ruleset merges a pull request only
-when it is up to date with `main` and green, so the merged commit holds exactly
-the files the pull request's run tested; a second run would repeat it.
+There is no run on pushes to `dev` or `main`. The ruleset for `dev` merges a
+pull request only when it is up to date with `dev` and green, so the merged
+commit holds exactly the files the pull request's run tested; a second run
+would repeat it. `main` only receives copies of `dev` (see "Branches" below).
 
 The first job, **Plan the run**, decides how much the run needs:
 
@@ -38,8 +48,23 @@ The first job, **Plan the run**, decides how much the run needs:
   commit's `bin/version.php` and requires the versioned files to match byte
   for byte, and `package-lock.json` to differ only in its version.
 
-The last job, **CI passed**, is the only check the ruleset requires. It
-succeeds when every other job succeeded, or was skipped for the reason above.
+- A pull request into `main` must be the promotion of `dev`.
+  `.github/scripts/check-promotion.sh` fails the run unless the branch is
+  `dev`, the merge leaves `main` with exactly the files of `dev`, and the
+  version is a stable one with no tag yet. The jobs that start WordPress are
+  skipped, because those files were tested on their way into `dev`.
+
+The last job, **CI passed**, is the only check the rulesets require. It
+succeeds when every other job succeeded, or was skipped for a reason above.
+
+Every pull request also gets its own build. The **Package** job uploads the
+ZIP as `social-dispatch-X.Y.Z-dev.<run>.pr<number>.g<sha>.zip` (kept 14 days;
+`<run>` is the number of the latest development build of `dev`, so WordPress
+ranks the build above that development build and below the next one),
+and the **Link the build on the pull request** job posts one comment with the
+download link and rewrites it on every new run. It is a development build, so
+the mock platform is on and the pull request can be installed and reviewed on
+a test site before it is merged. That job is not part of **CI passed**.
 
 Lint, PHPStan, unit tests and the release build run on PHP 8.2, the plugin's
 minimum, so newer-only syntax or functions fail early. Psalm runs on PHP 8.4
@@ -47,23 +72,23 @@ because Psalm itself needs 8.3.16 or later.
 
 | Job | What it runs | What it protects |
 |---|---|---|
-| Lint and version check | `php -l`, `composer validate --strict`, PHPCS (WordPress, WordPress-Docs, PHPCompatibilityWP for PHP 8.2+), `bin/version.php check`, `bin/test-version.sh`, ESLint (with required JSDoc), Stylelint, `npm run build` | Coding and documentation standards; the version is valid SemVer and matches everywhere; the bump script still handles the beta, release-candidate and final path |
+| Lint and version check | `php -l`, `composer validate --strict`, PHPCS (WordPress, WordPress-Docs, PHPCompatibilityWP for PHP 8.2+), `bin/check-docblocks.php` (every PHP file, class, method, function, property, constant and enum case has a docblock with `@since`, which PHPCS does not check), `bin/version.php check`, `bin/test-version.sh`, ESLint (with required JSDoc), Stylelint, `npm run build` | Coding and documentation standards; the version is valid SemVer and matches everywhere; the bump script still handles the beta, release-candidate and final path |
 | PHPStan | PHPStan at `level: max` with WordPress stubs | Type errors and wrong WordPress API use |
 | Psalm taint analysis | Psalm 7 taint analysis of the plugin, then of `tests/taint-canary` | User input reaching SQL, HTML, redirects, headers or outbound HTTP. The canary must still be detected, so a broken Psalm setup cannot pass silently |
 | Semgrep | `bin/semgrep-check.sh` (custom rules, each with fixtures that must and must not match), then the registry rule packs `p/php` and `p/javascript` | Project rules: `$wpdb->prepare()`, REST `permission_callback`, nonce and capability checks in handlers, escaped output, HTTP only through the wrapper, no `unserialize`, `eval` or shell calls, the `socdis_` prefix |
 | Unit tests, coverage and mutation testing | PHPUnit unit suite with PCOV coverage; `bin/check-coverage.php` (at least 90% line coverage for `src/Permissions` and `src/Workflow`); Infection on PHP 8.4 (MSI at least 85%, covered-code MSI at least 90%) | Permission and state-machine rules are tested, and the tests fail when the code is changed |
 | Integration and security | PHPUnit integration and security suites on the runner's own PHP and MySQL, against a WordPress checkout and test library fetched by `bin/install-wp-tests.sh` (no Docker, which keeps a cell under a minute). The matrix is described above. Trunk is allowed to fail | Behaviour inside real WordPress, including access-control tests |
 | End-to-end | Playwright against wp-env (the test environment, one WordPress site) | The admin UI works for administrators and is refused to others; an account can be added and granted in the permissions matrix; a social post can be written on the Social Posts screens, published and bulk-changed in the queue; the block editor sidebar adds an account to a post |
-| Package | Builds the ZIP stamped `X.Y.Z-dev.<run>.g<sha>`, runs gitleaks on its contents, writes and checks its SBOM, runs Plugin Check on it, and uploads it | Nothing from the development tree or no secret ships; the SBOM lists every bundled package; WordPress.org plugin checks pass |
+| Package | Builds the ZIP stamped `X.Y.Z-dev.<run>.pr<number>.g<sha>` (`<run>` is the latest development build's number; no `pr` part in nightly and manual runs), runs gitleaks on its contents, writes and checks its SBOM, runs Plugin Check on it, and uploads it | Nothing from the development tree or no secret ships; the SBOM lists every bundled package; WordPress.org plugin checks pass |
 | Dependency audit and licences | `composer audit` (plugin and Psalm tool), `npm audit --audit-level=high`, `bin/check-licenses.php` | No known-vulnerable dependency; shipped dependencies are GPL-compatible |
 | Secret scan | gitleaks on the pull request's commits, then on the full history, with `.gitleaks.toml` (adds rules for `SOCDIS_ENCRYPTION_KEY`, Bluesky app passwords and Discord webhook URLs) | No credential is committed |
 | Workflow security | actionlint (with shellcheck), zizmor in its strictest (`pedantic`) persona | Workflow mistakes and insecure workflow patterns |
 
-### `dev-build.yml`: pushes to `main`
+### `dev-build.yml`: pushes to `dev`
 
 Builds the plugin ZIP from the merged commit, stamped
 `X.Y.Z-dev.<run>.g<sha>`, and uploads it as a workflow artifact (kept 30 days,
-never a GitHub Release). `X.Y.Z` is the version after the one on `main` (the
+never a GitHub Release). `X.Y.Z` is the version after the one on `dev` (the
 next patch, beta or release candidate), so WordPress treats the build as newer
 than the current release and older than the next. The `-dev.` stamp turns the mock platform on, so the
 build can be tried on a site whose `wp-config.php` cannot be edited
@@ -80,7 +105,7 @@ support, so PHP security analysis comes from Psalm taint analysis and Semgrep.
 Blocks pull requests that add runtime dependencies with high-severity
 vulnerabilities or licences outside the allowlist.
 
-### `scorecard.yml`: weekly and on pushes to `main`
+### `scorecard.yml`: weekly and on pushes to `dev`
 
 OpenSSF Scorecard, with results published to code scanning.
 
@@ -90,26 +115,29 @@ An OWASP ZAP baseline (passive) scan of the plugin's admin page while logged in
 as an administrator. `tests/zap/auth-cookie.php` creates a session, and
 `tests/zap/keep-session.php` stops the spider from logging itself out. The scan
 reports without failing for now, and the report is kept as the `zap-baseline`
-artefact. Phase 7 (hardening) turns failures on once the rules are tuned.
+artefact. Phase 8 (hardening) turns failures on once the rules are tuned.
 
 The full CI pipeline also runs nightly, from the schedule in `ci.yml`, to
 catch WordPress trunk changes and dependency drift.
 
-### `release.yml`: a version bump on `main`, a release tag, or run by hand
+### `release.yml`: a version bump on `dev` or `main`, a release tag, or run by hand
 
-It starts in three ways:
+The branch decides what is released: `dev` publishes betas and release
+candidates, `main` publishes stable releases. It starts in three ways:
 
-- **A version bump is merged to `main`.** Every push to `main` that changes
+- **A version bump is merged.** Every push to `dev` or `main` that changes
   `social-dispatch.php` starts a run. Its first job compares the version in
-  the plugin header with the existing tags: a version with no tag is
-  released, and anything else ends there without building. This is the normal
-  path, so merging the bump pull request is the decision to release.
-- **Actions > Release > Run workflow** on `main`, to retry a release that
-  failed. It refuses to run from another branch, or when the version's tag
-  already exists.
+  the plugin header with the existing tags. On `dev`, a beta or release
+  candidate with no tag is released; a stable version is left alone, because
+  it is released when `dev` is promoted to `main`. On `main`, a stable version
+  with no tag is released. Anything else ends there without building. This is
+  the normal path, so merging the pull request is the decision to release.
+- **Actions > Release > Run workflow** on `dev` or `main`, to retry a release
+  that failed. It refuses to run from another branch, when the version's tag
+  already exists, or when the version is not that branch's to release.
 - **A pushed release tag** (`vX.Y.Z`, `vX.Y.Z-beta.N`, `vX.Y.Z-rc.N`).
 
-From `main` it releases the version in the plugin header and creates the tag
+From a branch it releases the version in the plugin header and creates the tag
 itself, on the commit it built.
 
 1. Checks that the tag equals the plugin version, that a pre-release suffix is
@@ -206,8 +234,10 @@ These are settings in GitHub, not files in the repository.
   otherwise.
 - **Private vulnerability reporting.** Settings → Advanced Security → Private
   vulnerability reporting (used by `SECURITY.md`).
-- **Branch ruleset for `main`.** Settings → Rules → Rulesets → New branch
-  ruleset, target the default branch, and turn on:
+- **Default branch.** `dev`, so new pull requests target it and the scheduled
+  workflows run on it.
+- **Branch ruleset for `dev`.** Settings → Rules → Rulesets → New branch
+  ruleset, target `dev`, and turn on:
   - restrict deletions and block force pushes;
   - require a pull request before merging. With a single maintainer the
     required approvals are 0 and code-owner review is off, because GitHub does
@@ -217,9 +247,20 @@ These are settings in GitHub, not files in the repository.
   - require status checks to pass, with the branch up to date. The only
     required check is `CI passed`, the last job in `ci.yml`, which fails
     unless every other job passed. Requiring the branch to be up to date is
-    what makes a run on `main` after the merge unnecessary, so keep it on;
+    what makes a run on `dev` after the merge unnecessary, so keep it on;
   - require signed commits (squash merges are signed by GitHub, so unsigned
     branch commits can still be merged);
   - require linear history, with squash as the only merge method.
+- **Branch ruleset for `main`.** Target `main`, and turn on:
+  - restrict deletions and block force pushes;
+  - require a pull request before merging, with **merge commit** as the only
+    merge method. A merge commit keeps `dev`'s commits in `main`'s history, so
+    the next promotion never conflicts; a squash would make the two branches
+    drift apart. Linear history is therefore off;
+  - require the `CI passed` status check, without requiring the branch to be
+    up to date (`dev` never contains `main`'s merge commits, only the same
+    files). This check is what limits `main` to promotions of `dev`: GitHub
+    has no setting for "only from this branch";
+  - require signed commits (GitHub signs the merge commit).
 
   Rulesets on private repositories need GitHub Pro, Team or Enterprise.

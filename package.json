@@ -1,6 +1,6 @@
 {
 	"name": "social-dispatch",
-	"version": "0.2.0-beta.1",
+	"version": "1.0.0",
 	"private": true,
 	"description": "Approval-gated sharing from WordPress to Facebook Pages, Instagram, Threads, Bluesky and Discord.",
 	"license": "GPL-2.0-or-later",
@@ -14,7 +14,7 @@
 	"scripts": {
 		"build": "wp-scripts build assets/src/index.js assets/src/editor.js --output-path=build",
 		"start": "wp-scripts start assets/src/index.js assets/src/editor.js --output-path=build",
-		"lint:js": "wp-scripts lint-js --max-warnings=0 assets/src tests/e2e eslint.config.mjs playwright.config.js",
+		"lint:js": "wp-scripts lint-js --max-warnings=0 assets/src assets/js tests/e2e eslint.config.mjs playwright.config.js",
 		"lint:css": "wp-scripts lint-style --max-warnings=0 \"assets/src/**/*.scss\"",
 		"lint": "npm run lint:js && npm run lint:css",
 		"env:start": "wp-env start",

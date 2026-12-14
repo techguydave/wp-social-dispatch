@@ -22,8 +22,11 @@ export function boot() {
 	return {
 		restNamespace: 'social-dispatch/v1',
 		manageSettings: false,
+		canCompose: false,
 		mockEnabled: false,
 		adminUrl: '',
+		urls: {},
+		platforms: {},
 		version: '',
 		...( window.socdisBoot || {} ),
 	};
@@ -77,4 +80,26 @@ export function errorMessage( error, fallback ) {
 	return error && typeof error.message === 'string' && error.message
 		? error.message
 		: fallback;
+}
+
+/**
+ * Returns what the server said about a platform: its name and its limits on a post.
+ *
+ * @param {string} slug The platform slug, such as "bluesky".
+ * @return {Object} The facts; for an unknown platform only a name, which is the slug.
+ */
+export function platformFacts( slug ) {
+	return boot().platforms[ slug ] || { name: slug };
+}
+
+/**
+ * Builds the address of an item on the Social Queue screen.
+ *
+ * @param {number} itemId The WordPress post ID of the item.
+ * @return {string} The URL.
+ */
+export function itemUrl( itemId ) {
+	return addQueryArgs( boot().urls.queue || boot().adminUrl, {
+		socdis_item: itemId,
+	} );
 }
