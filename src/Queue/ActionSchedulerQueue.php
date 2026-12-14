@@ -2,7 +2,7 @@
 /**
  * Queues the per-target jobs with Action Scheduler.
  *
- * docs/ARCHITECTURE.md, section 5. All actions use the `social-dispatch` group.
+ * See docs/ARCHITECTURE.md, section 5. All actions use the `social-dispatch` group.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -97,10 +97,15 @@ final class ActionSchedulerQueue implements JobQueue {
 			'ids'
 		);
 		$store   = \ActionScheduler::store();
+		if ( ! $store instanceof \ActionScheduler_Store ) {
+			return;
+		}
 		foreach ( $actions as $action_id ) {
-			$action = $store->fetch_action( (string) $action_id );
-			$args   = $action->get_args();
-			if ( isset( $args[0] ) && $target_id === (int) $args[0] ) {
+			if ( ! is_int( $action_id ) && ! is_string( $action_id ) ) {
+				continue;
+			}
+			$args = $store->fetch_action( (string) $action_id )->get_args();
+			if ( is_array( $args ) && isset( $args[0] ) && is_numeric( $args[0] ) && $target_id === (int) $args[0] ) {
 				$store->cancel_action( (string) $action_id );
 			}
 		}

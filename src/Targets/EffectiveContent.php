@@ -2,7 +2,7 @@
 /**
  * Works out what a target will actually post.
  *
- * docs/ARCHITECTURE.md, section 2 ("Base content versus override"): the
+ * See docs/ARCHITECTURE.md, section 2 ("Base content versus override"): the
  * item's base content merged with the target's override.
  *
  * @package SocialDispatch
@@ -13,6 +13,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Targets;
 
+use SocialDispatch\Database\Schema;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Workflow\ContentInspector;
 
@@ -32,7 +33,7 @@ final class EffectiveContent implements ContentInspector {
 	 * @since 0.2.0
 	 *
 	 * @param Target $target The target.
-	 * @return array{text: string, media: list<int>, alt: array<string, string>, link: string} The content.
+	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string} The content.
 	 */
 	public function resolve( Target $target ): array {
 		$base     = self::base( $target->item_id );
@@ -42,13 +43,19 @@ final class EffectiveContent implements ContentInspector {
 		$link  = is_string( $override['link'] ?? null ) ? $override['link'] : $base['link'];
 		$media = $base['media'];
 		if ( is_array( $override['media'] ?? null ) ) {
-			$media = array_values( array_filter( array_map( 'absint', $override['media'] ) ) );
+			$media = array();
+			foreach ( $override['media'] as $id ) {
+				$id = Schema::int( $id );
+				if ( $id > 0 ) {
+					$media[] = $id;
+				}
+			}
 		}
 		$alt = array();
 		if ( is_array( $override['alt'] ?? null ) ) {
 			foreach ( $override['alt'] as $id => $value ) {
 				if ( is_string( $value ) ) {
-					$alt[ (string) absint( $id ) ] = $value;
+					$alt[ absint( $id ) ] = $value;
 				}
 			}
 			ksort( $alt );

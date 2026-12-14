@@ -45,7 +45,7 @@ Read before changing behaviour:
 - Every REST route has a real `permission_callback`. Every admin form and AJAX
   handler checks a nonce and a capability. Sanitise input, escape output for its
   context; for numbers in output use `absint()`/`intval()`, not casts.
-- All outbound HTTP goes through the HTTP wrapper in `src/Http/` (Phase 3).
+- All outbound HTTP goes through `SocialDispatch\Http\Client` in `src/Http/`.
 - No `unserialize`, `eval`, shell execution, telemetry, or calls to any host
   other than the platforms' APIs.
 - Never log, return or render tokens or secrets.

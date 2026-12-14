@@ -2,7 +2,7 @@
 /**
  * Names of the plugin's custom tables.
  *
- * docs/ARCHITECTURE.md, section 2.
+ * See docs/ARCHITECTURE.md, section 2.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -83,8 +83,73 @@ final class Schema {
 	 * @return string Prefixed name.
 	 */
 	private static function prefixed( string $name ): string {
+		return self::db()->prefix . $name;
+	}
+
+	/**
+	 * The WordPress database object, typed.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return \wpdb The database.
+	 * @throws \LogicException When WordPress has not set it up, which cannot happen once WordPress is loaded.
+	 */
+	public static function db(): \wpdb {
 		global $wpdb;
-		return $wpdb->prefix . $name;
+		if ( ! $wpdb instanceof \wpdb ) {
+			throw new \LogicException( 'The WordPress database is not available.' );
+		}
+		return $wpdb;
+	}
+
+	/**
+	 * Reads an integer column or query result.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $value The value.
+	 * @return int The non-negative integer, or 0 when it is not numeric.
+	 */
+	public static function int( $value ): int {
+		return is_numeric( $value ) ? absint( $value ) : 0;
+	}
+
+	/**
+	 * Reads one row returned with ARRAY_A.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $row The row.
+	 * @return array<string, mixed>|null The row with string keys, or null.
+	 */
+	public static function row( $row ): ?array {
+		if ( ! is_array( $row ) ) {
+			return null;
+		}
+		$clean = array();
+		foreach ( $row as $key => $value ) {
+			$clean[ (string) $key ] = $value;
+		}
+		return $clean;
+	}
+
+	/**
+	 * Reads rows returned with ARRAY_A.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $rows The rows.
+	 * @return list<array<string, mixed>> The rows with string keys.
+	 */
+	public static function rows( $rows ): array {
+		$clean = array();
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			$one = self::row( $row );
+			if ( null !== $one ) {
+				$clean[] = $one;
+			}
+		}
+		return $clean;
 	}
 
 	/**

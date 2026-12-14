@@ -2,7 +2,7 @@
 /**
  * The private post type for standalone social posts.
  *
- * docs/ARCHITECTURE.md, section 2 ("Other storage") and threat 21: never
+ * See docs/ARCHITECTURE.md, section 2 ("Other storage") and threat 21: never
  * public, never queryable, not in search, feeds, sitemaps or the core REST API.
  *
  * @package SocialDispatch

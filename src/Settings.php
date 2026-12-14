@@ -13,6 +13,8 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch;
 
+use SocialDispatch\Database\Schema;
+
 /**
  * Typed access to the settings option, with defaults.
  *
@@ -47,7 +49,7 @@ final class Settings {
 	 * @return int Days.
 	 */
 	public static function audit_retention_days(): int {
-		return max( 30, absint( self::all()['audit_retention_days'] ?? 365 ) );
+		return max( 30, Schema::int( self::all()['audit_retention_days'] ?? 365 ) );
 	}
 
 	/**

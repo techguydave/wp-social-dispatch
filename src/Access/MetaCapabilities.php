@@ -2,7 +2,7 @@
 /**
  * Maps the plugin's meta capabilities to yes or no.
  *
- * docs/ARCHITECTURE.md, section 4.1: checks read
+ * See docs/ARCHITECTURE.md, section 4.1: checks read
  * `current_user_can( 'socdis_send', $account_id )` or
  * `current_user_can( 'socdis_approve_target', $target_id )`, and map_meta_cap
  * resolves them to `exist` or `do_not_allow`. `user_has_cap` is never used to
@@ -82,10 +82,10 @@ final class MetaCapabilities {
 		if ( ! is_string( $cap ) || ! str_starts_with( $cap, 'socdis_' ) || Plugin::CAP_MANAGE_SETTINGS === $cap ) {
 			return is_array( $caps ) ? $caps : array();
 		}
-		$user_id = absint( $user_id );
-		$object  = isset( $args[0] ) && is_numeric( $args[0] ) ? absint( $args[0] ) : 0;
+		$user_id   = absint( $user_id );
+		$object_id = isset( $args[0] ) && is_numeric( $args[0] ) ? absint( $args[0] ) : 0;
 
-		return $this->allowed( $cap, $user_id, $object ) ? array( 'exist' ) : array( 'do_not_allow' );
+		return $this->allowed( $cap, $user_id, $object_id ) ? array( 'exist' ) : array( 'do_not_allow' );
 	}
 
 	/**
@@ -95,10 +95,10 @@ final class MetaCapabilities {
 	 *
 	 * @param string $cap     The capability.
 	 * @param int    $user_id The user.
-	 * @param int    $object  The account or target ID.
+	 * @param int    $object_id The account or target ID.
 	 * @return bool Whether allowed. Unknown socdis_ capabilities are refused.
 	 */
-	private function allowed( string $cap, int $user_id, int $object ): bool {
+	private function allowed( string $cap, int $user_id, int $object_id ): bool {
 		if ( $user_id <= 0 ) {
 			return false;
 		}
@@ -108,13 +108,13 @@ final class MetaCapabilities {
 
 		foreach ( Action::cases() as $action ) {
 			if ( $action->capability() === $cap ) {
-				return $this->authorizer->holds( $user_id, $object, $action );
+				return $this->authorizer->holds( $user_id, $object_id, $action );
 			}
 		}
 
 		$ability = TargetAbility::from_capability( $cap );
 		if ( null !== $ability ) {
-			$target = $this->targets->find( $object );
+			$target = $this->targets->find( $object_id );
 			return null !== $target && $this->authorizer->can( $user_id, $ability, $target );
 		}
 

@@ -441,11 +441,10 @@ final class Workflow {
 				break;
 
 			case Transition::Edit:
-				$override = $args['override'] ?? null;
-				if ( ! is_array( $override ) ) {
+				$override = self::array_arg( $args, 'override' );
+				if ( null === $override ) {
 					return Outcome::refused( Outcome::GUARD_FAILED, 'content_invalid' );
 				}
-				/** @var array<string, mixed> $override */
 				$problem = $this->content->problem( $target->with_override( $override ) );
 				if ( null !== $problem ) {
 					return Outcome::refused( Outcome::GUARD_FAILED, 'content_invalid', $problem );
@@ -529,12 +528,12 @@ final class Workflow {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param Target                                    $target     The target as read.
-	 * @param Transition                                $transition The transition.
-	 * @param int                                       $actor_id   Acting user; 0 for the system.
-	 * @param array<string, mixed>                      $changes    Column changes besides the state.
+	 * @param Target                                       $target     The target as read.
+	 * @param Transition                                   $transition The transition.
+	 * @param int                                          $actor_id   Acting user; 0 for the system.
+	 * @param array<string, mixed>                         $changes    Column changes besides the state.
 	 * @param list<array{0: string, 1: int, 2?: int|bool}> $jobs       Jobs to queue or cancel.
-	 * @param array<string, mixed>                      $context    Extra audit details.
+	 * @param array<string, mixed>                         $context    Extra audit details.
 	 * @return Outcome OK, or conflict when another worker changed the target first.
 	 */
 	private function commit( Target $target, Transition $transition, int $actor_id, array $changes, array $jobs, array $context ): Outcome {
@@ -571,7 +570,7 @@ final class Workflow {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param int                               $target_id The target.
+	 * @param int                                    $target_id The target.
 	 * @param array{0: string, 1: int, 2?: int|bool} $job       Kind, actor and, for send, the time or, for delete, the repost flag.
 	 * @return void
 	 */
@@ -621,6 +620,27 @@ final class Workflow {
 	private static function string_arg( array $args, string $name ): ?string {
 		$value = $args[ $name ] ?? null;
 		return is_string( $value ) ? $value : null;
+	}
+
+	/**
+	 * Reads an array argument with string keys.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array<string, mixed> $args The arguments.
+	 * @param string               $name The argument name.
+	 * @return array<string, mixed>|null The value, or null when missing or not an array.
+	 */
+	private static function array_arg( array $args, string $name ): ?array {
+		$value = $args[ $name ] ?? null;
+		if ( ! is_array( $value ) ) {
+			return null;
+		}
+		$clean = array();
+		foreach ( $value as $key => $item ) {
+			$clean[ (string) $key ] = $item;
+		}
+		return $clean;
 	}
 
 	/**

@@ -82,7 +82,7 @@ final class Secret implements \JsonSerializable, \Stringable {
 	}
 
 	/**
-	 * var_dump() and print_r() show the placeholder.
+	 * Makes var_dump() and print_r() show the placeholder.
 	 *
 	 * @since 0.2.0
 	 *
@@ -101,6 +101,18 @@ final class Secret implements \JsonSerializable, \Stringable {
 	 * @throws \LogicException Always.
 	 */
 	public function __serialize(): array {
+		return self::refuse();
+	}
+
+	/**
+	 * Throws the serialisation refusal.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return never
+	 * @throws \LogicException Always.
+	 */
+	private static function refuse(): never {
 		throw new \LogicException( 'Secrets cannot be serialised.' );
 	}
 }

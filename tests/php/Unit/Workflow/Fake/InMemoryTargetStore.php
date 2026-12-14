@@ -121,7 +121,8 @@ final class InMemoryTargetStore implements TargetStore {
 				$values[ $column ] = $value;
 			}
 		}
-		$this->rows[ $target_id ] = new Target( ...array_values( $values ) );
+		// The constructor still type-checks every column at run time.
+		$this->rows[ $target_id ] = ( new \ReflectionClass( Target::class ) )->newInstanceArgs( array_values( $values ) );
 		$this->last_changes       = $changes;
 		return true;
 	}

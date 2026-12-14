@@ -2,7 +2,7 @@
 /**
  * The transitions of the per-target state machine.
  *
- * docs/ARCHITECTURE.md, section 3, numbers these T2 to T19. T1 (creating a
+ * Section 3 of docs/ARCHITECTURE.md numbers these T2 to T19. T1 (creating a
  * target) has no "from" state and is Workflow::create().
  *
  * @package SocialDispatch

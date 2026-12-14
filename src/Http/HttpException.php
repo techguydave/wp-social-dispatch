@@ -47,4 +47,28 @@ final class HttpException extends \RuntimeException {
 	public function __construct( public readonly string $kind, string $message ) {
 		parent::__construct( $message );
 	}
+
+	/**
+	 * A refusal by the plugin's own rules.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $message A safe message.
+	 * @return HttpException The exception.
+	 */
+	public static function policy( string $message ): HttpException {
+		return new self( self::POLICY, $message );
+	}
+
+	/**
+	 * A transport failure.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $message A safe, scrubbed message.
+	 * @return HttpException The exception.
+	 */
+	public static function transport( string $message ): HttpException {
+		return new self( self::TRANSPORT, $message );
+	}
 }

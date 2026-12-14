@@ -90,8 +90,8 @@ final class UrlPolicyTest extends TestCase {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param string            $url   The URL.
-	 * @param list<string>|null $hosts The allowlist.
+	 * @param string        $url   The URL.
+	 * @param string[]|null $hosts The allowlist.
 	 * @return void
 	 */
 	private function assert_refused( string $url, ?array $hosts ): void {

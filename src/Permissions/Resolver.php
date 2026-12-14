@@ -154,8 +154,8 @@ final class Resolver {
 	 * @since 0.2.0
 	 *
 	 * @param array{principal_type: string, principal: string, action: string} $row     The grant row.
-	 * @param int                                                                $user_id The user.
-	 * @param list<string>                                                       $roles   The user's roles.
+	 * @param int                                                              $user_id The user.
+	 * @param string[]                                                         $roles   The user's roles.
 	 * @return bool True for the user's own grant or a grant to one of their roles.
 	 */
 	private static function matches( array $row, int $user_id, array $roles ): bool {

@@ -94,8 +94,8 @@ final class TruthTableTest extends TestCase {
 	 * @since 0.2.0
 	 * @dataProvider document_rows
 	 *
-	 * @param string     $letters Grant letters such as "CS", or "none".
-	 * @param list<bool> $cells   The 29 printed cells.
+	 * @param string $letters Grant letters such as "CS", or "none".
+	 * @param bool[] $cells   The 29 printed cells.
 	 * @return void
 	 */
 	public function test_cells_match_the_document( string $letters, array $cells ): void {

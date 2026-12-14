@@ -2,7 +2,7 @@
 /**
  * Changes grants, with the permission check and audit trail.
  *
- * docs/ARCHITECTURE.md, section 4.2 and threat 4: only `socdis_manage_settings`
+ * See docs/ARCHITECTURE.md, section 4.2 and threat 4: only `socdis_manage_settings`
  * holders may change grants, and `socdis_manage_settings` itself can never be
  * granted through the plugin.
  *

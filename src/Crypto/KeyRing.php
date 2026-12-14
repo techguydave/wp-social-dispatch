@@ -2,7 +2,7 @@
 /**
  * The encryption keys from wp-config.php.
  *
- * docs/ARCHITECTURE.md, section 7: `SOCDIS_ENCRYPTION_KEY` holds the current
+ * See docs/ARCHITECTURE.md, section 7: `SOCDIS_ENCRYPTION_KEY` holds the current
  * key and `SOCDIS_ENCRYPTION_KEY_PREVIOUS` the one being rotated out. Both are
  * base64-encoded 32-byte values.
  *
@@ -48,7 +48,7 @@ final class KeyRing {
 	public function __construct( #[\SensitiveParameter] ?string $current, #[\SensitiveParameter] ?string $previous = null ) {
 		$raw = self::decode( $current );
 		if ( null !== $raw ) {
-			$this->current_id               = self::id_of( $raw );
+			$this->current_id                = self::id_of( $raw );
 			$this->keys[ $this->current_id ] = $raw;
 		}
 		$old = self::decode( $previous );

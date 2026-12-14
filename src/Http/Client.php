@@ -2,7 +2,7 @@
 /**
  * The only code allowed to make outbound HTTP requests.
  *
- * docs/ARCHITECTURE.md, section 8, and threats 13, 22 and 26. A Semgrep rule
+ * See docs/ARCHITECTURE.md, section 8, and threats 13, 22 and 26. A Semgrep rule
  * (.semgrep/rules/socdis-http-wrapper.yml) rejects outbound calls anywhere
  * outside src/Http/.
  *
@@ -66,8 +66,8 @@ final class Client {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param list<string>|null $allowed_hosts Hosts allowed, or null for public-fetch mode.
-	 * @param DnsResolver       $dns           DNS resolver.
+	 * @param string[]|null $allowed_hosts Hosts allowed, or null for public-fetch mode.
+	 * @param DnsResolver   $dns           DNS resolver.
 	 */
 	private function __construct(
 		private readonly ?array $allowed_hosts,
@@ -80,7 +80,7 @@ final class Client {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param list<string>     $hosts Exact host names, such as "graph.facebook.com".
+	 * @param string[]         $hosts Exact host names, such as "graph.facebook.com".
 	 * @param DnsResolver|null $dns   Resolver; the system resolver by default.
 	 * @return Client The client.
 	 */
@@ -111,8 +111,8 @@ final class Client {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param string                                                                                 $method  HTTP method.
-	 * @param string                                                                                 $url     HTTPS URL.
+	 * @param string                                                                                    $method  HTTP method.
+	 * @param string                                                                                    $url     HTTPS URL.
 	 * @param array{headers?: array<string, string>, body?: string|array<string, mixed>, upload?: bool} $options Headers, body, and whether this is a media upload (longer timeout).
 	 * @return Response The response, whatever its status.
 	 * @throws HttpException When a rule refuses the request or the transport fails.
@@ -158,7 +158,7 @@ final class Client {
 			return $this->build_response( $response, $status, $url );
 		}
 
-		throw new HttpException( HttpException::POLICY, 'Too many redirects.' );
+		throw HttpException::policy( 'Too many redirects.' );
 	}
 
 	/**
@@ -173,11 +173,11 @@ final class Client {
 	private function checked_address( string $host ): string {
 		$ips = false !== filter_var( $host, FILTER_VALIDATE_IP ) ? array( $host ) : $this->dns->resolve( $host );
 		if ( array() === $ips ) {
-			throw new HttpException( HttpException::TRANSPORT, 'The host name did not resolve.' );
+			throw HttpException::transport( 'The host name did not resolve.' );
 		}
 		foreach ( $ips as $ip ) {
 			if ( ! AddressGuard::is_public( $ip ) ) {
-				throw new HttpException( HttpException::POLICY, 'The host resolves to an address that is not on the public internet.' );
+				throw HttpException::policy( 'The host resolves to an address that is not on the public internet.' );
 			}
 		}
 		return $ips[0];
@@ -188,17 +188,17 @@ final class Client {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param string               $url  The URL.
-	 * @param string               $host The host.
-	 * @param string               $pin  The checked address.
-	 * @param array<string, mixed> $args Request arguments.
+	 * @param string                                                                                                                                                                                                                                                         $url  The URL.
+	 * @param string                                                                                                                                                                                                                                                         $host The host.
+	 * @param string                                                                                                                                                                                                                                                         $pin  The checked address.
+	 * @param array{method: string, timeout: int, redirection: int, reject_unsafe_urls: bool, sslverify: bool, httpversion: string, limit_response_size: int, user-agent: string, headers: array<string, string>, cookies: array<never>, body?: string|array<string, mixed>} $args Request arguments.
 	 * @return array<string, mixed> The WordPress response array.
 	 * @throws HttpException On a transport error, or when pinning is impossible in public-fetch mode.
 	 */
 	private function send( string $url, string $host, string $pin, array $args ): array {
 		if ( null === $this->allowed_hosts && ! extension_loaded( 'curl' ) ) {
 			// Without cURL the connection cannot be pinned, so a rebinding DNS server could win.
-			throw new HttpException( HttpException::POLICY, 'Fetching external URLs needs the PHP cURL extension.' );
+			throw HttpException::policy( 'Fetching external URLs needs the PHP cURL extension.' );
 		}
 
 		$this->pins[ $url ] = $host . ':443:' . ( str_contains( $pin, ':' ) ? '[' . $pin . ']' : $pin );
@@ -212,7 +212,9 @@ final class Client {
 		}
 
 		if ( is_wp_error( $response ) ) {
-			throw new HttpException( HttpException::TRANSPORT, Scrubber::shared()->scrub( $response->get_error_message() ) );
+			// The message is escaped where it is shown; here it only loses any secrets.
+			$failure = HttpException::transport( Scrubber::shared()->scrub( $response->get_error_message() ) );
+			throw $failure;
 		}
 		return $response;
 	}
@@ -250,13 +252,16 @@ final class Client {
 	private function build_response( array $response, int $status, string $url ): Response {
 		$headers = array();
 		foreach ( wp_remote_retrieve_headers( $response ) as $name => $value ) {
-			$headers[ strtolower( (string) $name ) ] = is_array( $value ) ? implode( ', ', $value ) : (string) $value;
+			if ( is_array( $value ) ) {
+				$value = implode( ', ', array_filter( $value, 'is_string' ) );
+			}
+			$headers[ strtolower( (string) $name ) ] = is_string( $value ) ? $value : '';
 		}
 
 		if ( null === $this->allowed_hosts ) {
 			$type = strtolower( trim( explode( ';', $headers['content-type'] ?? '' )[0] ) );
 			if ( 'text/html' !== $type && ! str_starts_with( $type, 'image/' ) ) {
-				throw new HttpException( HttpException::POLICY, 'Only web pages and images can be fetched.' );
+				throw HttpException::policy( 'Only web pages and images can be fetched.' );
 			}
 		}
 

@@ -32,17 +32,17 @@ final class ScrubberTest extends TestCase {
 	public function test_token_shapes(): void {
 		$scrubber = new Scrubber();
 		$cases    = array(
-			'GET /me?access_token=EAAB1234&fields=id'                              => 'GET /me?access_token=[redacted]&fields=id',
-			'{"refresh_token":"abc123","ok":1}'                                    => '{"refresh_token":"[redacted]","ok":1}',
-			'Authorization: Bearer abc.def-123'                                    => 'Authorization: Bearer [redacted]',
-			'jwt eyJhbGciOi.eyJzdWIiOi.sig_part here'                               => 'jwt [redacted] here',
-			'token EAAGabcdefghijklmnopqrstuvwxyz0123 end'                          => 'token [redacted] end',
-			'TH' . str_repeat( 'a', 45 ) . ' ok'                                    => '[redacted] ok',
-			'app password abcd-efgh-ijkl-mnop used'                                 => 'app password [redacted] used',
-			'https://discord.com/api/webhooks/123456/AbC_def-9?wait=true'           => 'https://discord.com/api/webhooks/123456/[redacted]?wait=true',
-			'https://discordapp.com/api/v10/webhooks/1/x'                           => 'https://discordapp.com/api/v10/webhooks/1/[redacted]',
-			'password: hunter2'                                                     => 'password: [redacted]',
-			'Nothing secret about a 2026-12-14 post'                                => 'Nothing secret about a 2026-12-14 post',
+			'GET /me?access_token=EAAB1234&fields=id'      => 'GET /me?access_token=[redacted]&fields=id',
+			'{"refresh_token":"abc123","ok":1}'            => '{"refresh_token":"[redacted]","ok":1}',
+			'Authorization: Bearer abc.def-123'            => 'Authorization: Bearer [redacted]',
+			'jwt eyJhbGciOi.eyJzdWIiOi.sig_part here'      => 'jwt [redacted] here',
+			'token EAAGabcdefghijklmnopqrstuvwxyz0123 end' => 'token [redacted] end',
+			'TH' . str_repeat( 'a', 45 ) . ' ok'           => '[redacted] ok',
+			'app password abcd-efgh-ijkl-mnop used'        => 'app password [redacted] used',
+			'https://discord.com/api/webhooks/123456/AbC_def-9?wait=true' => 'https://discord.com/api/webhooks/123456/[redacted]?wait=true',
+			'https://discordapp.com/api/v10/webhooks/1/x'  => 'https://discordapp.com/api/v10/webhooks/1/[redacted]',
+			'password: hunter2'                            => 'password: [redacted]',
+			'Nothing secret about a 2026-12-14 post'       => 'Nothing secret about a 2026-12-14 post',
 		);
 		foreach ( $cases as $input => $expected ) {
 			$this->assertSame( $expected, $scrubber->scrub( $input ), $input );

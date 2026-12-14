@@ -78,8 +78,8 @@ final class AddressGuardTest extends TestCase {
 			'999.1.1.1'              => false,
 		);
 		$out   = array();
-		foreach ( $cases as $ip => $public ) {
-			$out[ '' === $ip ? 'empty' : $ip ] = array( (string) $ip, $public );
+		foreach ( $cases as $ip => $expected ) {
+			$out[ '' === $ip ? 'empty' : $ip ] = array( (string) $ip, $expected );
 		}
 		return $out;
 	}
@@ -91,10 +91,10 @@ final class AddressGuardTest extends TestCase {
 	 * @dataProvider addresses
 	 *
 	 * @param string $ip     The address.
-	 * @param bool   $public Whether it is public.
+	 * @param bool   $expected Whether it is public.
 	 * @return void
 	 */
-	public function test_is_public( string $ip, bool $public ): void {
-		$this->assertSame( $public, AddressGuard::is_public( $ip ) );
+	public function test_is_public( string $ip, bool $expected ): void {
+		$this->assertSame( $expected, AddressGuard::is_public( $ip ) );
 	}
 }

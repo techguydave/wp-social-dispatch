@@ -2,7 +2,7 @@
 /**
  * Decides whether an IP address is on the public internet.
  *
- * docs/ARCHITECTURE.md, section 8 and threat 13 (SSRF): every address a host
+ * See docs/ARCHITECTURE.md, section 8 and threat 13 (SSRF): every address a host
  * resolves to must be public before the plugin connects to it.
  *
  * @package SocialDispatch

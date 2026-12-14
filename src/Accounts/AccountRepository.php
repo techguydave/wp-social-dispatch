@@ -2,7 +2,7 @@
 /**
  * Reads and writes the socdis_accounts table.
  *
- * docs/ARCHITECTURE.md, sections 2 and 7.
+ * See docs/ARCHITECTURE.md, sections 2 and 7.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -52,7 +52,7 @@ final class AccountRepository {
 	 * @return Account|null The account, or null when it does not exist.
 	 */
 	public function find( int $account_id ): ?Account {
-		global $wpdb;
+		$wpdb = Schema::db();
 		if ( $account_id <= 0 ) {
 			return null;
 		}
@@ -61,7 +61,8 @@ final class AccountRepository {
 		}
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT id, platform, label, remote_id, remote_name, status, token_expires_at, settings, health, created_by FROM %i WHERE id = %d', Schema::accounts(), $account_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; cached per request above.
 
-		$this->cache[ $account_id ] = is_array( $row ) ? self::hydrate( $row ) : null;
+		$row                        = Schema::row( $row );
+		$this->cache[ $account_id ] = null === $row ? null : self::hydrate( $row );
 		return $this->cache[ $account_id ];
 	}
 
@@ -73,10 +74,10 @@ final class AccountRepository {
 	 * @return list<Account> The accounts, by ID.
 	 */
 	public function all(): array {
-		global $wpdb;
+		$wpdb     = Schema::db();
 		$rows     = $wpdb->get_results( $wpdb->prepare( 'SELECT id, platform, label, remote_id, remote_name, status, token_expires_at, settings, health, created_by FROM %i ORDER BY id', Schema::accounts() ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
 		$accounts = array();
-		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+		foreach ( Schema::rows( $rows ) as $row ) {
 			$account                     = self::hydrate( $row );
 			$this->cache[ $account->id ] = $account;
 			$accounts[]                  = $account;
@@ -102,7 +103,7 @@ final class AccountRepository {
 	 * @throws CryptoException When no encryption key is configured; nothing is stored then.
 	 */
 	public function connect( string $platform, string $remote_id, string $remote_name, string $label, Secret $credentials, ?int $expires_at, int $user_id ): int {
-		global $wpdb;
+		$wpdb = Schema::db();
 		if ( ! $this->cipher->ready() ) {
 			throw new CryptoException( 'No valid encryption key is configured.' );
 		}
@@ -159,7 +160,7 @@ final class AccountRepository {
 	 * @throws CryptoException When they cannot be decrypted.
 	 */
 	public function credentials( int $account_id ): ?Secret {
-		global $wpdb;
+		$wpdb   = Schema::db();
 		$stored = $wpdb->get_var( $wpdb->prepare( 'SELECT credentials FROM %i WHERE id = %d', Schema::accounts(), $account_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; never cached, so plaintext is not kept around.
 		if ( ! is_string( $stored ) || '' === $stored ) {
 			return null;
@@ -191,7 +192,7 @@ final class AccountRepository {
 	 * @return void
 	 */
 	public function set_status( int $account_id, string $status ): void {
-		global $wpdb;
+		$wpdb = Schema::db();
 		if ( ! in_array( $status, array( Account::ACTIVE, Account::NEEDS_RECONNECT ), true ) ) {
 			return;
 		}
@@ -217,7 +218,7 @@ final class AccountRepository {
 	 * @return void
 	 */
 	public function disconnect( int $account_id ): void {
-		global $wpdb;
+		$wpdb = Schema::db();
 		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
 			Schema::accounts(),
 			array(
@@ -241,7 +242,7 @@ final class AccountRepository {
 	 */
 	private static function hydrate( array $row ): Account {
 		return new Account(
-			absint( $row['id'] ?? 0 ),
+			Schema::int( $row['id'] ?? 0 ),
 			self::text( $row['platform'] ?? '' ),
 			self::text( $row['label'] ?? '' ),
 			self::text( $row['remote_id'] ?? '' ),
@@ -250,7 +251,7 @@ final class AccountRepository {
 			Schema::to_timestamp( $row['token_expires_at'] ?? null ),
 			self::json( $row['settings'] ?? null ),
 			self::json( $row['health'] ?? null ),
-			absint( $row['created_by'] ?? 0 )
+			Schema::int( $row['created_by'] ?? 0 )
 		);
 	}
 

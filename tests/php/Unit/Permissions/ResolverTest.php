@@ -114,8 +114,8 @@ final class ResolverTest extends TestCase {
 			 *
 			 * @since 0.2.0
 			 *
-			 * @param int          $user_id User.
-			 * @param list<string> $roles   Roles.
+			 * @param int      $user_id User.
+			 * @param string[] $roles   Roles.
 			 * @return list<int> Accounts.
 			 */
 			public function accounts_granted_to( int $user_id, array $roles ): array {
@@ -129,7 +129,7 @@ final class ResolverTest extends TestCase {
 			 * @since 0.2.0
 			 *
 			 * @param array<int, list<string>> $roles    Roles by user.
-			 * @param list<int>                $managers Settings managers.
+			 * @param int[]                    $managers Settings managers.
 			 */
 			public function __construct( private readonly array $roles, private readonly array $managers ) {
 			}
@@ -178,8 +178,8 @@ final class ResolverTest extends TestCase {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param int          $user_id User.
-	 * @param list<string> $roles   Roles.
+	 * @param int      $user_id User.
+	 * @param string[] $roles   Roles.
 	 * @return list<int> Accounts.
 	 */
 	public function accounts_for( int $user_id, array $roles ): array {

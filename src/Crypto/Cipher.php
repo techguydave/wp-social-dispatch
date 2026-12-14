@@ -2,7 +2,7 @@
 /**
  * Encrypts stored credentials.
  *
- * docs/ARCHITECTURE.md, section 7: libsodium XChaCha20-Poly1305 with a random
+ * See docs/ARCHITECTURE.md, section 7: libsodium XChaCha20-Poly1305 with a random
  * nonce per value, and additional data that binds each ciphertext to where it
  * is stored, so a ciphertext copied to another row fails to decrypt.
  *

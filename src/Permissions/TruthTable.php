@@ -2,7 +2,7 @@
 /**
  * The permission truth table, as data.
  *
- * docs/ARCHITECTURE.md, section 4.3, prints this table. The unit suite reads
+ * Section 4.3 of docs/ARCHITECTURE.md prints this table. The unit suite reads
  * the printed table and checks every cell against rules(), so the document
  * and the code cannot drift apart.
  *
@@ -249,8 +249,8 @@ final class TruthTable {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param GrantSet     $grants  The grants.
-	 * @param list<Action> $actions The actions that must all be held.
+	 * @param GrantSet $grants  The grants.
+	 * @param Action[] $actions The actions that must all be held.
 	 * @return bool True when all are held.
 	 */
 	private static function holds_all( GrantSet $grants, array $actions ): bool {

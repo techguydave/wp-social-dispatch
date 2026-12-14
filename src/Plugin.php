@@ -91,7 +91,7 @@ final class Plugin {
 	 * Services built so far, by name.
 	 *
 	 * @since 0.2.0
-	 * @var array<string, object>
+	 * @var array<class-string, object>
 	 */
 	private array $services = array();
 
@@ -458,32 +458,23 @@ final class Plugin {
 	}
 
 	/**
-	 * Forgets every built service, so the next call rebuilds it. For tests and after settings change.
-	 *
-	 * @since 0.2.0
-	 *
-	 * @return void
-	 */
-	public function reset_services(): void {
-		$this->services = array();
-	}
-
-	/**
 	 * Returns a service, building it once.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @template T of object
-	 * @param class-string<T> $name    The service class.
-	 * @param callable(): T   $factory Builds it.
+	 * @param string        $name    The service class.
+	 * @param callable(): T $factory Builds it.
 	 * @return T The service.
+	 *
+	 * @phpstan-param class-string<T> $name
 	 */
 	private function service( string $name, callable $factory ): object {
-		if ( ! isset( $this->services[ $name ] ) ) {
-			$this->services[ $name ] = $factory();
+		$service = $this->services[ $name ] ?? null;
+		if ( ! $service instanceof $name ) {
+			$service                 = $factory();
+			$this->services[ $name ] = $service;
 		}
-		$service = $this->services[ $name ];
-		assert( $service instanceof $name );
 		return $service;
 	}
 }

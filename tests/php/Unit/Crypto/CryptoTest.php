@@ -157,7 +157,6 @@ final class CryptoTest extends TestCase {
 				$this->assertStringNotContainsString( 'token', $e->getMessage() );
 			}
 		}
-		$this->assertTrue( true );
 	}
 
 	/**

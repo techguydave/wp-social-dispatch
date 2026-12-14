@@ -2,7 +2,7 @@
 /**
  * One numbered schema change.
  *
- * docs/ARCHITECTURE.md, section 2: migrations are numbered classes run in
+ * See docs/ARCHITECTURE.md, section 2: migrations are numbered classes run in
  * order, tracked by the `socdis_db_version` option.
  *
  * @package SocialDispatch

@@ -2,7 +2,7 @@
 /**
  * Removes secrets from text bound for logs, errors and notices.
  *
- * docs/ARCHITECTURE.md, section 7 and threat 15: everything written to the
+ * See docs/ARCHITECTURE.md, section 7 and threat 15: everything written to the
  * audit log, `last_error`, admin notices or the debug log passes through here.
  *
  * @package SocialDispatch
@@ -150,12 +150,12 @@ final class Scrubber {
 			'#(discord(?:app)?\.com/api(?:/v\d+)?/webhooks/\d+/)[A-Za-z0-9_\-]+#i' => '$1' . $r,
 			// Query parameters and JSON or form fields that carry secrets.
 			'/((?:access_token|refresh_token|client_secret|app_secret|appsecret_proof|fb_exchange_token|code_verifier|password|accessJwt|refreshJwt)["\']?\s*[=:]\s*["\']?)[^"\'&\s,}]+/i' => '$1' . $r,
-			'/(Bearer\s+)[A-Za-z0-9._~+\/=\-]+/i' => '$1' . $r,
+			'/(Bearer\s+)[A-Za-z0-9._~+\/=\-]+/i'   => '$1' . $r,
 			// JSON Web Tokens (Bluesky sessions).
 			'/\beyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*/' => $r,
 			// Meta user, Page and system-user tokens; Threads tokens.
 			'/\b(?:EAA|EAAB|EAAG)[A-Za-z0-9]{20,}/' => $r,
-			'/\bTH[A-Za-z0-9_\-]{40,}/' => $r,
+			'/\bTH[A-Za-z0-9_\-]{40,}/'             => $r,
 			// Bluesky app passwords.
 			'/\b[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}\b/' => $r,
 		);

@@ -2,7 +2,7 @@
 /**
  * Reads and writes the socdis_targets table.
  *
- * docs/ARCHITECTURE.md, sections 2, 3 and 5.
+ * See docs/ARCHITECTURE.md, sections 2, 3 and 5.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -80,12 +80,13 @@ final class TargetRepository implements TargetStore {
 	 * @return Target|null The target.
 	 */
 	public function find( int $target_id ): ?Target {
-		global $wpdb;
+		$wpdb = Schema::db();
 		if ( $target_id <= 0 ) {
 			return null;
 		}
 		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', Schema::targets(), $target_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; never cached, because jobs must see the latest state.
-		return is_array( $row ) ? self::hydrate( $row ) : null;
+		$row = Schema::row( $row );
+		return null === $row ? null : self::hydrate( $row );
 	}
 
 	/**
@@ -97,10 +98,10 @@ final class TargetRepository implements TargetStore {
 	 * @return list<Target> The targets, by ID.
 	 */
 	public function for_item( int $item_id ): array {
-		global $wpdb;
+		$wpdb    = Schema::db();
 		$rows    = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE item_id = %d ORDER BY id', Schema::targets(), $item_id ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
 		$targets = array();
-		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+		foreach ( Schema::rows( $rows ) as $row ) {
 			$targets[] = self::hydrate( $row );
 		}
 		return $targets;
@@ -118,9 +119,9 @@ final class TargetRepository implements TargetStore {
 	 * @return int The new ID, or 0 on a duplicate.
 	 */
 	public function insert_draft( int $item_id, int $account_id, int $author_id, string $author_name ): int {
-		global $wpdb;
+		$wpdb  = Schema::db();
 		$now   = Schema::to_datetime( time() );
-		$added = $wpdb->query( $wpdb->prepare( 'INSERT IGNORE INTO %i (item_id, account_id, author_id, author_name, state, attempts, created_at, updated_at) VALUES (%d, %d, %d, %s, %s, 0, %s, %s)', Schema::targets(), $item_id, $account_id, $author_id, mb_substr( $author_name, 0, 190 ), State::Draft->value, $now, $now ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+		$added = $wpdb->query( $wpdb->prepare( 'INSERT IGNORE INTO %i (item_id, account_id, author_id, author_name, state, attempts, created_at, updated_at) VALUES (%d, %d, %d, %s, %s, 0, %s, %s)', Schema::targets(), $item_id, $account_id, $author_id, mb_substr( $author_name, 0, 190 ), State::Draft->value, $now, $now ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
 		return 1 === $added ? (int) $wpdb->insert_id : 0;
 	}
 
@@ -135,7 +136,7 @@ final class TargetRepository implements TargetStore {
 	 * @return bool Whether exactly this row was updated.
 	 */
 	public function update_if_state( int $target_id, State $expected, array $changes ): bool {
-		global $wpdb;
+		$wpdb = Schema::db();
 		$data = array( 'updated_at' => Schema::to_datetime( time() ) );
 		foreach ( $changes as $column => $value ) {
 			if ( ! in_array( $column, self::WRITABLE, true ) ) {
@@ -171,7 +172,7 @@ final class TargetRepository implements TargetStore {
 	 * @return bool The work's result; false when it threw.
 	 */
 	public function atomically( callable $work ): bool {
-		global $wpdb;
+		$wpdb  = Schema::db();
 		$outer = 0 === $this->depth;
 		if ( $outer ) {
 			$wpdb->query( 'START TRANSACTION' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- transaction control.
@@ -184,8 +185,10 @@ final class TargetRepository implements TargetStore {
 		} finally {
 			--$this->depth;
 		}
-		if ( $outer ) {
-			$wpdb->query( $ok ? 'COMMIT' : 'ROLLBACK' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- transaction control.
+		if ( $outer && $ok ) {
+			$wpdb->query( 'COMMIT' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- transaction control.
+		} elseif ( $outer ) {
+			$wpdb->query( 'ROLLBACK' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- transaction control.
 		}
 		return $ok;
 	}
@@ -199,7 +202,7 @@ final class TargetRepository implements TargetStore {
 	 * @return void
 	 */
 	public function orphan_author( int $user_id ): void {
-		global $wpdb;
+		$wpdb = Schema::db();
 		$wpdb->update( Schema::targets(), array( 'author_id' => 0 ), array( 'author_id' => $user_id ), array( '%d' ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
 		$wpdb->update( Schema::targets(), array( 'last_draft_editor_id' => null ), array( 'last_draft_editor_id' => $user_id ), null, array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
 	}
@@ -214,10 +217,10 @@ final class TargetRepository implements TargetStore {
 	 */
 	private static function hydrate( array $row ): Target {
 		return new Target(
-			absint( $row['id'] ?? 0 ),
-			absint( $row['item_id'] ?? 0 ),
-			absint( $row['account_id'] ?? 0 ),
-			absint( $row['author_id'] ?? 0 ),
+			Schema::int( $row['id'] ?? 0 ),
+			Schema::int( $row['item_id'] ?? 0 ),
+			Schema::int( $row['account_id'] ?? 0 ),
+			Schema::int( $row['author_id'] ?? 0 ),
 			is_string( $row['author_name'] ?? null ) ? $row['author_name'] : '',
 			self::nullable_int( $row['last_draft_editor_id'] ?? null ),
 			State::tryFrom( is_string( $row['state'] ?? null ) ? $row['state'] : '' ) ?? State::Draft,
@@ -226,7 +229,7 @@ final class TargetRepository implements TargetStore {
 			self::nullable_int( $row['authorized_by'] ?? null ),
 			self::nullable_string( $row['authorized_via'] ?? null ),
 			self::nullable_string( $row['authorized_hash'] ?? null ),
-			absint( $row['attempts'] ?? 0 ),
+			Schema::int( $row['attempts'] ?? 0 ),
 			self::nullable_string( $row['remote_id'] ?? null ),
 			self::nullable_string( $row['remote_url'] ?? null ),
 			self::nullable_string( $row['last_error'] ?? null ),
@@ -244,7 +247,7 @@ final class TargetRepository implements TargetStore {
 	 * @return int|null The integer.
 	 */
 	private static function nullable_int( $value ): ?int {
-		return is_numeric( $value ) ? absint( $value ) : null;
+		return is_numeric( $value ) ? Schema::int( $value ) : null;
 	}
 
 	/**

@@ -35,8 +35,8 @@ interface GrantSource {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param int          $user_id The user, matched against user grants.
-	 * @param list<string> $roles   The user's roles, matched against role grants.
+	 * @param int      $user_id The user, matched against user grants.
+	 * @param string[] $roles   The user's roles, matched against role grants.
 	 * @return list<int> Account IDs, without duplicates.
 	 */
 	public function accounts_granted_to( int $user_id, array $roles ): array;

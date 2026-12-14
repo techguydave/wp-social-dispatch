@@ -2,7 +2,7 @@
 /**
  * The append-only audit log.
  *
- * docs/ARCHITECTURE.md, section 2 and threat 19: entries are only ever
+ * See docs/ARCHITECTURE.md, section 2 and threat 19: entries are only ever
  * inserted; the retention pruner is the single delete path, and it records
  * its own run.
  *
@@ -65,7 +65,7 @@ final class AuditLog implements AuditSink {
 	 * @return void
 	 */
 	public function log( string $event, string $result, int $user_id, ?int $account_id, ?int $target_id, ?int $item_id, array $context = array() ): void {
-		global $wpdb;
+		$wpdb = Schema::db();
 		$user = $user_id > 0 ? get_userdata( $user_id ) : false;
 
 		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom append-only table.
@@ -94,9 +94,9 @@ final class AuditLog implements AuditSink {
 	 * @return int The number removed.
 	 */
 	public function prune( int $days ): int {
-		global $wpdb;
+		$wpdb    = Schema::db();
 		$cutoff  = Schema::to_datetime( time() - max( 1, $days ) * DAY_IN_SECONDS );
-		$removed = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE created_at < %s', Schema::audit_log(), $cutoff ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- the retention pruner is the only delete path (threat 19).
+		$removed = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE created_at < %s', Schema::audit_log(), $cutoff ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- the retention pruner is the only delete path (threat 19).
 		$count   = is_int( $removed ) ? $removed : 0;
 		$this->log(
 			'audit.prune',
@@ -122,7 +122,7 @@ final class AuditLog implements AuditSink {
 	 * @return string 64 hex characters, or '' outside a web request.
 	 */
 	private static function ip_hash(): string {
-		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		$ip = isset( $_SERVER['REMOTE_ADDR'] ) && is_string( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
 		if ( false === filter_var( $ip, FILTER_VALIDATE_IP ) ) {
 			return '';
 		}

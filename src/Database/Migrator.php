@@ -2,7 +2,7 @@
 /**
  * Brings the database schema up to date.
  *
- * docs/ARCHITECTURE.md, section 2.
+ * See docs/ARCHITECTURE.md, section 2.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -63,7 +63,7 @@ final class Migrator {
 	 * @return int The installed version; 0 before the first run.
 	 */
 	public static function installed(): int {
-		return absint( get_option( self::VERSION_OPTION, 0 ) );
+		return Schema::int( get_option( self::VERSION_OPTION, 0 ) );
 	}
 
 	/**

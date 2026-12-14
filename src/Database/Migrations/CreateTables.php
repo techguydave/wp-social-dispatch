@@ -2,7 +2,7 @@
 /**
  * Migration 1: creates the four custom tables.
  *
- * docs/ARCHITECTURE.md, section 2, describes every column.
+ * Section 2 of docs/ARCHITECTURE.md describes every column.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -36,14 +36,14 @@ final class CreateTables implements Migration {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * dbDelta() is idempotent, so running this again only fills in what is missing.
+	 * The dbDelta() function is idempotent, so running this again only fills in what is missing.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @return void
 	 */
 	public function up(): void {
-		global $wpdb;
+		$wpdb = Schema::db();
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
 		$charset  = $wpdb->get_charset_collate();

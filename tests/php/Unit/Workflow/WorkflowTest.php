@@ -136,6 +136,19 @@ final class WorkflowTest extends TestCase {
 	}
 
 	/**
+	 * Returns the latest audit entry.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array{0: string, 1: string, 2: int, 3: int|null, 4: array<string, mixed>} The entry.
+	 */
+	private function last_audit(): array {
+		$last = end( $this->rec->audit );
+		$this->assertNotFalse( $last );
+		return $last;
+	}
+
+	/**
 	 * Rule T1: Create on an active account plus edit_post creates a draft; a second one is a conflict.
 	 *
 	 * @since 0.2.0
@@ -495,10 +508,12 @@ final class WorkflowTest extends TestCase {
 
 		$failed = $this->target( State::Failed, array( 'text' => 'hi' ), 'approve' );
 		$this->store->put( $failed->with_override( array( 'text' => 'changed' ) ) );
-		$this->assertSame( 'content_changed', $this->workflow->apply( 1, Transition::Retry, self::AUTHOR )->reason );
+		$changed = $this->workflow->apply( 1, Transition::Retry, self::AUTHOR );
+		$this->assertSame( 'content_changed', $changed->reason );
 
 		$this->target( State::Failed, array( 'text' => 'hi' ), null );
-		$this->assertSame( 'content_changed', $this->workflow->apply( 1, Transition::Retry, self::AUTHOR )->reason );
+		$unauthorised = $this->workflow->apply( 1, Transition::Retry, self::AUTHOR );
+		$this->assertSame( 'content_changed', $unauthorised->reason );
 	}
 
 	/**
@@ -558,7 +573,7 @@ final class WorkflowTest extends TestCase {
 		$this->assertSame( 'confirmation_required', $this->workflow->apply( 1, Transition::DeleteAndRepost, self::AUTHOR, array( 'confirm' => 'yes' ) )->reason );
 		$this->assertTrue( $this->workflow->apply( 1, Transition::DeleteAndRepost, self::AUTHOR, array( 'confirm' => true ) )->is_ok() );
 		$this->assertSame( array( 'delete:1:7:repost' ), $this->rec->jobs );
-		$this->assertSame( array( 'repost' => true ), array_intersect_key( end( $this->rec->audit )[4], array( 'repost' => 1 ) ) );
+		$this->assertSame( array( 'repost' => true ), array_intersect_key( $this->last_audit()[4], array( 'repost' => 1 ) ) );
 	}
 
 	/**
@@ -616,12 +631,12 @@ final class WorkflowTest extends TestCase {
 		$this->assertTrue( $this->workflow->edit_content( 1, self::APPROVER, array( 'text' => 'b' ) )->is_ok() );
 		$this->assertNull( $this->stored()->last_draft_editor_id );
 		$this->assertSame( array( 'text' => 'b' ), $this->stored()->override );
-		$this->assertSame( array( 'review_edit' => true ), end( $this->rec->audit )[4] );
+		$this->assertSame( array( 'review_edit' => true ), $this->last_audit()[4] );
 
 		$this->target( State::PendingApproval );
 		$this->workflow->edit_content( 1, self::AUTHOR, array( 'text' => 'c' ) );
 		$this->assertSame( self::AUTHOR, $this->stored()->last_draft_editor_id );
-		$this->assertSame( array( 'review_edit' => false ), end( $this->rec->audit )[4] );
+		$this->assertSame( array( 'review_edit' => false ), $this->last_audit()[4] );
 		$this->assertSame( State::PendingApproval, $this->stored()->state );
 	}
 
@@ -633,16 +648,18 @@ final class WorkflowTest extends TestCase {
 	 * @return void
 	 */
 	public function test_edit_content_refusals(): void {
-		$this->assertSame( Outcome::DENIED, $this->workflow->edit_content( 1, self::AUTHOR, array() )->status );
+		$missing = $this->workflow->edit_content( 1, self::AUTHOR, array() );
+		$this->assertSame( Outcome::DENIED, $missing->status );
 
 		$this->target( State::Scheduled, array( 'text' => 'hi' ), 'approve' );
-		$this->assertSame( Outcome::DENIED, $this->workflow->edit_content( 1, self::AUTHOR, array() )->status );
+		$unseen = $this->workflow->edit_content( 1, self::AUTHOR, array() );
+		$this->assertSame( Outcome::DENIED, $unseen->status );
 		$this->auth->allow( self::AUTHOR, TargetAbility::ViewContent );
 		$this->assertSame( Outcome::INVALID_STATE, $this->workflow->edit_content( 1, self::AUTHOR, array() )->status );
 
 		$this->target( State::Draft );
 		$this->assertSame( Outcome::DENIED, $this->workflow->edit_content( 1, self::AUTHOR, array() )->status );
-		$this->assertSame( 'denied', end( $this->rec->audit )[1] );
+		$this->assertSame( 'denied', $this->last_audit()[1] );
 
 		$this->auth->allow( self::AUTHOR, TargetAbility::EditContent );
 		$this->store->lose_race = true;
@@ -796,7 +813,17 @@ final class WorkflowTest extends TestCase {
 	public function test_record_publish(): void {
 		$this->target( State::Sending, array( 'text' => 'hi' ), 'approve', 1, array( 'container' => 'c1' ) );
 
-		$this->assertTrue( $this->workflow->record( 1, Transition::Publish, 0, array( 'remote_id' => 'r1', 'remote_url' => 'https://x.test/r1' ) )->is_ok() );
+		$this->assertTrue(
+			$this->workflow->record(
+				1,
+				Transition::Publish,
+				0,
+				array(
+					'remote_id'  => 'r1',
+					'remote_url' => 'https://x.test/r1',
+				)
+			)->is_ok()
+		);
 
 		$target = $this->stored();
 		$this->assertSame( State::Sent, $target->state );
@@ -892,7 +919,7 @@ final class WorkflowTest extends TestCase {
 		$this->workflow->record( 1, Transition::EditSynced, 0, array( 'ok' => true ) );
 		$this->assertSame( array( 'text' => 'new' ), $this->stored()->override );
 		$this->assertNull( $this->stored()->last_error );
-		$this->assertSame( array( 'synced' => true ), array_intersect_key( end( $this->rec->audit )[4], array( 'synced' => 1 ) ) );
+		$this->assertSame( array( 'synced' => true ), array_intersect_key( $this->last_audit()[4], array( 'synced' => 1 ) ) );
 	}
 
 	/**
