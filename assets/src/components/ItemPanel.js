@@ -1,6 +1,6 @@
 /**
- * An item and its targets: the heart of the composer and of the block editor
- * sidebar.
+ * An item and its targets: the heart of the social post edit screen and of the
+ * block editor sidebar.
  *
  * Shows every account the item is shared to, lets the user add accounts they
  * hold Create on, and "publishes" the item: each draft is sent where the user
@@ -78,11 +78,12 @@ export function publishSummary( result ) {
 /**
  * Shows an item's text (for social posts), its targets and the publish controls.
  *
- * @param {Object} props        Component props.
- * @param {number} props.itemId The WordPress post ID of the item.
+ * @param {Object}                  props         Component props.
+ * @param {number}                  props.itemId  The WordPress post ID of the item.
+ * @param {?(item: Object) => void} props.onSaved Called with the item after each change that was stored.
  * @return {Element} The panel.
  */
-export function ItemPanel( { itemId } ) {
+export function ItemPanel( { itemId, onSaved = null } ) {
 	const [ item, setItem ] = useState( null );
 	const [ text, setText ] = useState( '' );
 	const [ account, setAccount ] = useState( '' );
@@ -128,8 +129,19 @@ export function ItemPanel( { itemId } ) {
 		setBusy( true );
 		setNotice( null );
 		try {
+			// Text typed but not saved yet would be lost when the item is reloaded, so it is stored first.
+			if (
+				path !== '' &&
+				item.can_edit &&
+				text !== ( item.text ?? '' )
+			) {
+				await send( `/items/${ itemId }`, { text } );
+			}
 			const result = await send( `/items/${ itemId }${ path }`, data );
 			accept( result );
+			if ( onSaved ) {
+				onSaved( result );
+			}
 			if ( success ) {
 				setNotice( { status: 'success', text: success( result ) } );
 			}
@@ -188,7 +200,7 @@ export function ItemPanel( { itemId } ) {
 					/>
 					<Button
 						variant="secondary"
-						disabled={ busy || text === item.text }
+						disabled={ busy || text === ( item.text ?? '' ) }
 						onClick={ () => run( '', { text } ) }
 					>
 						{ __( 'Save text', 'social-dispatch' ) }
