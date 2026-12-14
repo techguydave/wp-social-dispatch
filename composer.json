@@ -50,7 +50,8 @@
         "lint": [
             "@composer validate --strict --no-check-publish",
             "@lint:php",
-            "@version:check"
+            "@version:check",
+            "@version:test"
         ],
         "lint:php": "phpcs",
         "lint:php:fix": "phpcbf",
@@ -73,6 +74,7 @@
         "licenses:check": "@php bin/check-licenses.php",
         "version:check": "@php bin/version.php check",
         "version:bump": "@php bin/version.php bump",
+        "version:test": "bash bin/test-version.sh",
         "ci": [
             "@lint",
             "@analyse",
@@ -83,7 +85,7 @@
         ]
     },
     "scripts-descriptions": {
-        "lint": "Validate composer.json, run PHPCS (WordPress, WordPress-Docs, PHPCompatibilityWP) and check version strings agree.",
+        "lint": "Validate composer.json, run PHPCS (WordPress, WordPress-Docs, PHPCompatibilityWP), check version strings agree and test the version script.",
         "analyse": "Run PHPStan, Psalm taint analysis, and the taint canary check (Psalm needs PHP 8.3.16 or later).",
         "test:unit": "Run the unit test suite (no WordPress needed).",
         "test:coverage": "Run unit tests with coverage (needs PCOV or Xdebug).",
@@ -91,7 +93,8 @@
         "infection": "Mutation-test the Permissions and Workflow namespaces.",
         "licenses:check": "Fail if any Composer or npm dependency uses a licence outside the allowlist.",
         "version:check": "Fail if the version strings in the plugin disagree or are not SemVer.",
-        "version:bump": "Bump the version everywhere: composer version:bump -- <major|minor|patch|X.Y.Z[-pre]>.",
+        "version:bump": "Bump the version everywhere: composer version:bump -- <major|minor|patch|beta|rc|X.Y.Z[-beta.N|-rc.N]>.",
+        "version:test": "Test bin/version.php: the beta, release-candidate and final bump path and its changelog.",
         "ci": "Run every PHP check CI runs, except the WordPress integration suites (see npm run ci).",
         "analyse:taint:canary": "Fail unless Psalm still reports the deliberately vulnerable code in tests/taint-canary."
     }

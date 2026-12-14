@@ -27,7 +27,7 @@ because Psalm itself needs 8.3.16 or later.
 
 | Job | What it runs | What it protects |
 |---|---|---|
-| Lint and version check | `php -l`, `composer validate --strict`, PHPCS (WordPress, WordPress-Docs, PHPCompatibilityWP for PHP 8.2+), `bin/version.php check`, ESLint (with required JSDoc), Stylelint, `npm run build` | Coding and documentation standards; the version is valid SemVer and matches everywhere |
+| Lint and version check | `php -l`, `composer validate --strict`, PHPCS (WordPress, WordPress-Docs, PHPCompatibilityWP for PHP 8.2+), `bin/version.php check`, `bin/test-version.sh`, ESLint (with required JSDoc), Stylelint, `npm run build` | Coding and documentation standards; the version is valid SemVer and matches everywhere; the bump script still handles the beta, release-candidate and final path |
 | PHPStan | PHPStan at `level: max` with WordPress stubs | Type errors and wrong WordPress API use |
 | Psalm taint analysis | Psalm 7 taint analysis of the plugin, then of `tests/taint-canary` | User input reaching SQL, HTML, redirects, headers or outbound HTTP. The canary must still be detected, so a broken Psalm setup cannot pass silently |
 | Semgrep | `bin/semgrep-check.sh` (custom rules, each with fixtures that must and must not match), then the registry rule packs `p/php` and `p/javascript` | Project rules: `$wpdb->prepare()`, REST `permission_callback`, nonce and capability checks in handlers, escaped output, HTTP only through the wrapper, no `unserialize`, `eval` or shell calls, the `socdis_` prefix |
@@ -64,10 +64,11 @@ artefact. Phase 7 (hardening) turns failures on once the rules are tuned.
 The full CI pipeline also runs nightly, from the schedule in `ci.yml`, to
 catch WordPress trunk changes and dependency drift.
 
-### `release.yml`: tags `vX.Y.Z` and `vX.Y.Z-pre`
+### `release.yml`: tags `vX.Y.Z`, `vX.Y.Z-beta.N` and `vX.Y.Z-rc.N`
 
-1. Checks that the tag equals the plugin version, that the version is greater
-   than every existing release tag, and that `CHANGELOG.md` has a section for it.
+1. Checks that the tag equals the plugin version, that a pre-release suffix is
+   `-beta.N` or `-rc.N`, that the version is greater than every existing
+   release tag, and that `CHANGELOG.md` has a section for it with content.
 2. Builds the ZIP from the tagged commit (`bin/build-zip.sh`), then runs gitleaks
    on its contents.
 3. Writes a CycloneDX SBOM (settings in `.github/syft.yaml`) and fails unless
@@ -75,8 +76,14 @@ catch WordPress trunk changes and dependency drift.
    package job runs the same check on every pull request). Then writes
    SHA-256 checksums.
 4. Attests build provenance for the ZIP.
-5. Creates the GitHub Release with the changelog section as notes. Pre-release
-   tags (for example `v1.0.0-rc.1`) create a pre-release.
+5. Creates the GitHub Release with the changelog section as notes.
+
+Beta and release-candidate tags (for example `v0.2.0-beta.1`, `v1.0.0-rc.1`)
+go through exactly the same steps and ship the same assets (ZIP, SBOM,
+checksums). The only difference is the last step: the release is marked as a
+pre-release, so GitHub does not show it as "Latest" and
+`releases/latest` keeps pointing at the last final release.
+`docs/DEVELOPMENT.md` has the steps for cutting one.
 
 ## Checks that need a public repository
 

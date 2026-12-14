@@ -26,7 +26,7 @@ Read before changing behaviour:
 | Semgrep rules | `bin/semgrep-check.sh` |
 | JS/CSS lint, build | `npm run lint`, `npm run build` |
 | WordPress test env | `npm run env:test:start`, then `npm run test:php`, `npm run test:e2e` |
-| Version check / bump | `composer version:check`, `composer version:bump -- <major\|minor\|patch\|X.Y.Z[-pre]>` |
+| Version check / bump | `composer version:check`, `composer version:bump -- <major\|minor\|patch\|beta\|rc\|X.Y.Z[-beta.N\|-rc.N]>` |
 | Release ZIP | `bin/build-zip.sh` |
 
 ## Conventions
@@ -86,7 +86,8 @@ The `Version:` header in `social-dispatch.php` is the source of truth;
   migration, or raised minimum WordPress or PHP versions.
 - **MINOR**: new backwards-compatible features, hooks, routes or platforms.
 - **PATCH**: backwards-compatible fixes, including security fixes.
-- Pre-releases use `-rc.N`, `-beta.N`. CI builds are stamped
+- Pre-releases use `-rc.N`, `-beta.N` (docs/DEVELOPMENT.md has the steps);
+  `bin/version.php` refuses anything else. CI builds are stamped
   `X.Y.Z-dev.<run>.g<sha>` and are never releases.
 
 Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
