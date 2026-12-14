@@ -57,7 +57,13 @@ export function tabs( manageSettings ) {
  */
 export function App() {
 	const { manageSettings, version } = boot();
-	const [ tab, setTab ] = useState( 'queue' );
+	// The OAuth callback returns to the accounts tab (`socdis_tab=permissions`); the server still decides who may use it.
+	const asked = new URLSearchParams( window.location.search ).get(
+		'socdis_tab'
+	);
+	const [ tab, setTab ] = useState(
+		manageSettings && asked === 'permissions' ? 'permissions' : 'queue'
+	);
 	const [ itemId, setItemId ] = useState( null );
 
 	return (

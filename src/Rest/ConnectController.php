@@ -1,0 +1,242 @@
+<?php
+/**
+ * REST routes for connecting accounts.
+ *
+ * @package SocialDispatch
+ * @since   0.2.0
+ */
+
+declare( strict_types = 1 );
+
+namespace SocialDispatch\Rest;
+
+use SocialDispatch\Accounts\AccountRepository;
+use SocialDispatch\Accounts\ConnectService;
+use SocialDispatch\Adapters\AppCredentials;
+use SocialDispatch\Adapters\AuthStrategy;
+use SocialDispatch\Adapters\ConnectException;
+use SocialDispatch\Adapters\Registry;
+use SocialDispatch\Audit\AuditLog;
+use SocialDispatch\Crypto\CryptoException;
+use SocialDispatch\Crypto\Secret;
+use SocialDispatch\Permissions\Resolver;
+use SocialDispatch\Support\RateLimiter;
+use WP_Error;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_REST_Server;
+
+/**
+ * Platforms, app credentials and the connect flow (docs/ARCHITECTURE.md, section 9).
+ *
+ * Every route needs `socdis_manage_settings`. No route returns a secret:
+ * app secrets and account credentials go in and never come out (threat 15).
+ *
+ * @since 0.2.0
+ */
+final class ConnectController extends Controller {
+
+	/**
+	 * Builds the controller.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Registry          $registry The adapters.
+	 * @param ConnectService    $connect  Runs connect flows.
+	 * @param AppCredentials    $apps     App credential storage.
+	 * @param AccountRepository $accounts Account storage.
+	 * @param Resolver          $resolver Effective grants, flushed when accounts change.
+	 * @param AuditLog          $audit    The audit log.
+	 * @param RateLimiter       $limiter  Per-user rate limits.
+	 */
+	public function __construct(
+		private readonly Registry $registry,
+		private readonly ConnectService $connect,
+		private readonly AppCredentials $apps,
+		private readonly AccountRepository $accounts,
+		private readonly Resolver $resolver,
+		private readonly AuditLog $audit,
+		private readonly RateLimiter $limiter,
+	) {
+	}
+
+	/**
+	 * Registers the routes.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function register_routes(): void {
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/platforms',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'platforms' ),
+				'permission_callback' => array( $this, 'can_manage' ),
+			)
+		);
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/platforms/app',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'save_app' ),
+				'permission_callback' => array( $this, 'can_manage' ),
+				// Not marked required: WordPress checks required arguments before the permission callback, and a logged-out caller must get 401, not a hint about the arguments.
+				'args'                => array(
+					'app'        => array( 'type' => 'string' ),
+					'app_id'     => array( 'type' => 'string' ),
+					'app_secret' => array( 'type' => 'string' ),
+				),
+			)
+		);
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/accounts/connect',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'connect' ),
+				'permission_callback' => array( $this, 'can_manage' ),
+				'args'                => array(
+					'platform'   => array( 'type' => 'string' ),
+					'fields'     => array( 'type' => 'object' ),
+					'account_id' => array( 'type' => 'integer' ),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Lists the platforms that can be connected and what each needs.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return WP_REST_Response The platforms.
+	 */
+	public function platforms(): WP_REST_Response {
+		$out = array();
+		foreach ( $this->registry->all() as $slug => $adapter ) {
+			$strategy = $adapter->auth();
+			$app      = $strategy->app();
+			$out[]    = array(
+				'slug'         => $slug,
+				'name'         => $adapter->name(),
+				'auth'         => $strategy->type(),
+				'fields'       => $strategy->fields(),
+				'app'          => '' === $app ? null : array(
+					'key'        => $app,
+					'app_id'     => $this->apps->id( $app ),
+					'configured' => $this->apps->has( $app ),
+				),
+				'redirect_uri' => AuthStrategy::OAUTH === $strategy->type() ? ConnectService::redirect_uri( $slug ) : '',
+				'capabilities' => $adapter->capabilities()->to_array(),
+			);
+		}
+		return new WP_REST_Response( $out );
+	}
+
+	/**
+	 * Saves a platform app's ID and secret.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error Confirmation, without the secret.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function save_app( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$user_id = get_current_user_id();
+		if ( ! $this->limiter->allow( RateLimiter::CONNECT, $user_id ) ) {
+			$this->audit->log( 'app.save', 'denied', $user_id, null, null, null, array( 'reason' => 'rate_limited' ) );
+			return self::too_many();
+		}
+		$key    = sanitize_key( self::string_param( $request, 'app' ) );
+		$id     = trim( self::string_param( $request, 'app_id' ) );
+		$secret = trim( self::string_param( $request, 'app_secret' ) );
+		$known  = false;
+		foreach ( $this->registry->all() as $adapter ) {
+			$known = $known || ( '' !== $key && $adapter->auth()->app() === $key );
+		}
+		// App IDs and secrets are plain tokens on every platform; anything else is a typing mistake or an attack.
+		if ( ! $known || 1 !== preg_match( '/^[A-Za-z0-9_.\-]{1,128}$/', $id ) || 1 !== preg_match( '/^[A-Za-z0-9_.\-]{8,256}$/', $secret ) ) {
+			return new WP_Error( 'socdis_invalid', __( 'Enter the app ID and the app secret exactly as the platform shows them.', 'social-dispatch' ), array( 'status' => 400 ) );
+		}
+		try {
+			$this->apps->save( $key, $id, new Secret( $secret ) );
+		} catch ( CryptoException $e ) {
+			return self::no_key();
+		}
+		$this->audit->log( 'app.save', 'ok', $user_id, null, null, null, array( 'app' => $key ) );
+		return new WP_REST_Response(
+			array(
+				'key'        => $key,
+				'app_id'     => $id,
+				'configured' => true,
+			)
+		);
+	}
+
+	/**
+	 * Connects accounts from a form, or starts an OAuth flow.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error The connected accounts, or `redirect`: the platform URL to send the user to.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function connect( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$user_id  = get_current_user_id();
+		$platform = sanitize_key( self::string_param( $request, 'platform' ) );
+		if ( ! $this->limiter->allow( RateLimiter::CONNECT, $user_id ) ) {
+			$this->audit->log( 'account.connect', 'denied', $user_id, null, null, null, array( 'reason' => 'rate_limited' ) );
+			return self::too_many();
+		}
+
+		$fields = array();
+		$raw    = $request->get_param( 'fields' );
+		foreach ( is_array( $raw ) ? $raw : array() as $name => $value ) {
+			// Credentials are passed on as typed; only their size is limited here. Each strategy validates its own.
+			if ( is_string( $value ) && strlen( $value ) <= 2048 && count( $fields ) < 10 ) {
+				$fields[ sanitize_key( (string) $name ) ] = $value;
+			}
+		}
+
+		try {
+			$result = $this->connect->start( $platform, $user_id, $fields, self::int_param( $request, 'account_id' ) );
+		} catch ( ConnectException $e ) {
+			$this->audit->log( 'account.connect', 'error', $user_id, null, null, null, array( 'platform' => $platform ) );
+			return new WP_Error( 'socdis_connect_failed', $e->getMessage(), array( 'status' => 422 ) );
+		}
+		$this->resolver->flush();
+
+		$accounts = array();
+		foreach ( $result['accounts'] as $id ) {
+			$account = $this->accounts->find( $id );
+			if ( null !== $account ) {
+				$accounts[] = $account->to_public_array();
+			}
+		}
+		return new WP_REST_Response(
+			array(
+				'accounts' => $accounts,
+				'redirect' => $result['redirect'],
+			)
+		);
+	}
+
+	/**
+	 * The error for a site with no usable encryption key.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return WP_Error A 409.
+	 */
+	private static function no_key(): WP_Error {
+		return new WP_Error( 'socdis_no_key', __( 'Social Dispatch has no usable encryption key, so secrets cannot be stored. See the notice at the top of the Social Dispatch screen.', 'social-dispatch' ), array( 'status' => 409 ) );
+	}
+}

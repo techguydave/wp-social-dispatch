@@ -39,14 +39,23 @@ final class RateLimiter {
 	public const BULK = 'bulk';
 
 	/**
+	 * Bucket for connect attempts and app credential changes.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const CONNECT = 'connect';
+
+	/**
 	 * Requests allowed per window, by bucket.
 	 *
 	 * @since 0.2.0
 	 * @var array<string, int>
 	 */
 	private const LIMITS = array(
-		self::GRANTS => 60,
-		self::BULK   => 10,
+		self::GRANTS  => 60,
+		self::BULK    => 10,
+		self::CONNECT => 10,
 	);
 
 	/**

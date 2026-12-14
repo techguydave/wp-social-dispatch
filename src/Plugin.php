@@ -22,6 +22,15 @@ use SocialDispatch\Access\NoPlatformFeatures;
 use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Access\WpUserDirectory;
 use SocialDispatch\Accounts\AccountRepository;
+use SocialDispatch\Accounts\ConnectService;
+use SocialDispatch\Adapters\Adapter;
+use SocialDispatch\Adapters\AppCredentials;
+use SocialDispatch\Adapters\ContentBuilder;
+use SocialDispatch\Adapters\ContentValidator;
+use SocialDispatch\Adapters\Discord\DiscordAdapter;
+use SocialDispatch\Adapters\Mock\MockAdapter;
+use SocialDispatch\Adapters\Registry;
+use SocialDispatch\Admin\OAuthCallback;
 use SocialDispatch\Admin\SocialPostsScreen;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\Cipher;
@@ -30,10 +39,13 @@ use SocialDispatch\Crypto\KeyRing;
 use SocialDispatch\Database\Migrator;
 use SocialDispatch\Grants\GrantRepository;
 use SocialDispatch\Grants\GrantService;
+use SocialDispatch\Http\Client;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Queue\ActionSchedulerQueue;
+use SocialDispatch\Queue\SendJob;
 use SocialDispatch\Rest\AccountsController;
+use SocialDispatch\Rest\ConnectController;
 use SocialDispatch\Rest\Controller;
 use SocialDispatch\Rest\GrantsController;
 use SocialDispatch\Rest\ItemsController;
@@ -157,6 +169,9 @@ final class Plugin {
 		add_filter( 'site_status_tests', array( $this, 'add_site_health_tests' ) );
 		add_action( 'action_scheduler_init', array( ActionSchedulerQueue::class, 'ensure_recurring' ) );
 		add_action( ActionSchedulerQueue::PRUNE_AUDIT, array( $this, 'prune_audit_log' ) );
+		add_action( ActionSchedulerQueue::SEND, array( $this, 'run_send_job' ), 10, 1 );
+		add_action( ActionSchedulerQueue::POLL, array( $this, 'run_poll_job' ), 10, 2 );
+		add_action( 'admin_post_' . ConnectService::CALLBACK_ACTION, array( $this, 'handle_oauth_callback' ) );
 
 		/**
 		 * Fires once Social Dispatch has registered its own hooks.
@@ -262,6 +277,7 @@ final class Plugin {
 		}
 		echo '<div class="wrap"><h1>' . esc_html__( 'Social Dispatch', 'social-dispatch' ) . '</h1>';
 		$this->render_key_notice();
+		$this->render_connect_notice();
 		echo '<div id="social-dispatch-root"></div></div>';
 	}
 
@@ -316,6 +332,7 @@ final class Plugin {
 
 		$controllers = array(
 			new AccountsController( $this->accounts(), $this->resolver(), $this->audit() ),
+			new ConnectController( $this->registry(), $this->connect_service(), $this->app_credentials(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
 			new GrantsController( $this->grant_service(), $this->grants(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
 			new ItemsController( $this->workflow(), $this->targets(), $this->accounts(), $this->authorizer(), $presenter ),
 			new TargetsController( $this->workflow(), $this->targets(), $this->accounts(), $this->resolver(), $presenter, $this->audit(), $limiter ),
@@ -433,6 +450,151 @@ final class Plugin {
 	}
 
 	/**
+	 * Shows the outcome of an OAuth connection the user has just come back from.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	private function render_connect_notice(): void {
+		$notice = current_user_can( self::CAP_MANAGE_SETTINGS ) ? OAuthCallback::take_notice( get_current_user_id() ) : null;
+		if ( null === $notice ) {
+			return;
+		}
+		// The message can hold a platform's own words, which are untrusted (threat 11).
+		printf(
+			'<div class="notice notice-%s inline"><p>%s</p></div>',
+			esc_attr( $notice['type'] ),
+			esc_html( $notice['message'] )
+		);
+	}
+
+	/**
+	 * Runs a send job (section 5).
+	 *
+	 * The handler and its services are built only when a job actually runs.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $target_id The target ID.
+	 * @return void
+	 */
+	public function run_send_job( $target_id ): void {
+		$this->send_job()->send( $target_id );
+	}
+
+	/**
+	 * Runs a poll job (section 5).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $target_id The target ID.
+	 * @param mixed $attempt   Which check this is.
+	 * @return void
+	 */
+	public function run_poll_job( $target_id, $attempt = 1 ): void {
+		$this->send_job()->poll( $target_id, $attempt );
+	}
+
+	/**
+	 * Receives the user back from a platform's OAuth screen.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function handle_oauth_callback(): void {
+		( new OAuthCallback( $this->connect_service(), $this->resolver() ) )->handle();
+	}
+
+	/**
+	 * The platform adapters.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return Registry The service.
+	 */
+	public function registry(): Registry {
+		return $this->service( Registry::class, fn (): Registry => new Registry( $this->core_adapters() ) );
+	}
+
+	/**
+	 * Resolves a target's content for an adapter.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return ContentBuilder The service.
+	 */
+	public function content_builder(): ContentBuilder {
+		return $this->service( ContentBuilder::class, static fn (): ContentBuilder => new ContentBuilder( new EffectiveContent() ) );
+	}
+
+	/**
+	 * App credentials of the OAuth platforms.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return AppCredentials The service.
+	 */
+	public function app_credentials(): AppCredentials {
+		return $this->service( AppCredentials::class, fn (): AppCredentials => new AppCredentials( $this->cipher() ) );
+	}
+
+	/**
+	 * Connect and reconnect flows.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return ConnectService The service.
+	 */
+	public function connect_service(): ConnectService {
+		return $this->service( ConnectService::class, fn (): ConnectService => new ConnectService( $this->registry(), $this->accounts(), $this->audit() ) );
+	}
+
+	/**
+	 * The send and poll job handler.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return SendJob The service.
+	 */
+	public function send_job(): SendJob {
+		return $this->service(
+			SendJob::class,
+			fn (): SendJob => new SendJob(
+				$this->workflow(),
+				$this->targets(),
+				$this->accounts(),
+				$this->registry(),
+				$this->content_builder(),
+				new ActionSchedulerQueue(),
+				$this->audit(),
+				new SystemClock()
+			)
+		);
+	}
+
+	/**
+	 * The plugin's own adapters, before the `socdis_register_adapters` filter.
+	 *
+	 * Each adapter gets a client bound to its own hosts (section 8). The mock
+	 * platform is listed only where Support\MockPlatform turns it on.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array<string, callable(): Adapter> Slug to factory.
+	 */
+	private function core_adapters(): array {
+		$adapters = array(
+			DiscordAdapter::SLUG => static fn (): Adapter => new DiscordAdapter( Client::for_hosts( DiscordAdapter::HOSTS ) ),
+		);
+		if ( MockPlatform::enabled() ) {
+			$adapters[ MockAdapter::SLUG ] = static fn (): Adapter => new MockAdapter();
+		}
+		return $adapters;
+	}
+
+	/**
 	 * Orphans a deleted user's targets and removes their user grants (Example 17).
 	 *
 	 * @since 0.2.0
@@ -474,7 +636,7 @@ final class Plugin {
 				$this->authorizer(),
 				$this->audit(),
 				new ActionSchedulerQueue(),
-				new EffectiveContent(),
+				new ContentValidator( new EffectiveContent(), $this->content_builder(), $this->accounts(), $this->registry() ),
 				new SystemClock(),
 				new TransitionHooks()
 			)

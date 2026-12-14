@@ -1,0 +1,470 @@
+<?php
+/**
+ * Security tests for connecting accounts.
+ *
+ * @package SocialDispatch\Tests
+ * @since   0.2.0
+ */
+
+declare( strict_types = 1 );
+
+namespace SocialDispatch\Tests\Security;
+
+use SocialDispatch\Accounts\Account;
+use SocialDispatch\Accounts\ConnectService;
+use SocialDispatch\Adapters\AppCredentials;
+use SocialDispatch\Adapters\ConnectException;
+use SocialDispatch\Adapters\Data;
+use SocialDispatch\Adapters\Discord\DiscordAdapter;
+use SocialDispatch\Adapters\Mock\MockAdapter;
+use SocialDispatch\Crypto\Secret;
+use SocialDispatch\Database\Schema;
+use SocialDispatch\Plugin;
+use SocialDispatch\Support\RateLimiter;
+use SocialDispatch\Tests\Integration\Adapters\FakeOAuthAdapter;
+use SocialDispatch\Tests\Integration\Adapters\FakeRequester;
+use SocialDispatch\Tests\Integration\IntegrationTestCase;
+
+/**
+ * Protects threats 10 (OAuth callback), 15 (secrets in responses) and 18 (flooding), and section 9's connect routes.
+ *
+ * @since 0.2.0
+ * @group security
+ * @covers \SocialDispatch\Accounts\ConnectService
+ * @covers \SocialDispatch\Rest\ConnectController
+ * @covers \SocialDispatch\Adapters\AppCredentials
+ * @covers \SocialDispatch\Admin\OAuthCallback
+ */
+final class ConnectTest extends IntegrationTestCase {
+
+	/**
+	 * A webhook token shaped like Discord's.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	private const TOKEN = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_xyz';
+
+	/**
+	 * The scripted transport the Discord adapter uses in these tests.
+	 *
+	 * @since 0.2.0
+	 * @var FakeRequester
+	 */
+	private static FakeRequester $http;
+
+	/**
+	 * An administrator.
+	 *
+	 * @since 0.2.0
+	 * @var int
+	 */
+	private int $admin = 0;
+
+	/**
+	 * Registers test adapters and serves admin URLs over HTTPS.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function set_up(): void {
+		parent::set_up();
+		self::$http = new FakeRequester();
+		add_filter( 'socdis_register_adapters', array( self::class, 'adapters' ) );
+		add_filter( 'admin_url', array( self::class, 'https' ) );
+		Plugin::instance()->registry()->flush();
+		$this->admin                 = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		FakeOAuthAdapter::$completed = null;
+	}
+
+	/**
+	 * Removes the test adapters.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function tear_down(): void {
+		remove_filter( 'socdis_register_adapters', array( self::class, 'adapters' ) );
+		remove_filter( 'admin_url', array( self::class, 'https' ) );
+		Plugin::instance()->registry()->flush();
+		Plugin::instance()->app_credentials()->forget( 'fakeapp' );
+		delete_transient( 'socdis_rl_' . RateLimiter::CONNECT . '_' . $this->admin );
+		parent::tear_down();
+	}
+
+	/**
+	 * Swaps in a Discord adapter with a scripted transport, a fake OAuth platform and the mock platform.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array<string, mixed> $adapters The adapters.
+	 * @return array<string, mixed> The test set.
+	 */
+	public static function adapters( array $adapters ): array {
+		$adapters['discord']   = static fn (): DiscordAdapter => new DiscordAdapter( self::$http );
+		$adapters['fakeoauth'] = FakeOAuthAdapter::class;
+		$adapters['mock']      = MockAdapter::class;
+		return $adapters;
+	}
+
+	/**
+	 * Makes admin URLs HTTPS, as on a real site.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $url A URL.
+	 * @return string The URL over HTTPS.
+	 */
+	public static function https( string $url ): string {
+		return (string) preg_replace( '#^http://#', 'https://', $url );
+	}
+
+	/**
+	 * Reads the query arguments of a URL.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param string $url A URL.
+	 * @return array<string, string> Its arguments.
+	 */
+	private static function query( string $url ): array {
+		$out = array();
+		wp_parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $parsed );
+		foreach ( $parsed as $name => $value ) {
+			if ( is_string( $value ) ) {
+				$out[ (string) $name ] = $value;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Starts an OAuth flow as the administrator and returns the state sent to the platform.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array{state: string, nonce: string, challenge: string, redirect_uri: string} What the platform was sent.
+	 */
+	private function start_oauth(): array {
+		wp_set_current_user( $this->admin );
+		$started = Plugin::instance()->connect_service()->start( 'fakeoauth', $this->admin, array() );
+		$this->assertSame( array(), $started['accounts'] );
+		$query = self::query( $started['redirect'] );
+		$parts = explode( '.', $query['state'] ?? '', 2 );
+		$this->assertCount( 2, $parts );
+		return array(
+			'state'        => $parts[0],
+			'nonce'        => $parts[1],
+			'challenge'    => $query['code_challenge'] ?? '',
+			'redirect_uri' => $query['redirect_uri'] ?? '',
+		);
+	}
+
+	/**
+	 * Threat 15: connecting Discord through REST stores the token encrypted and returns no secret; the platform list shows no secret either.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_connecting_through_rest_never_returns_the_credential(): void {
+		$wpdb = Schema::db();
+		self::$http->answer(
+			200,
+			array(
+				'id'   => '123456789012345678',
+				'name' => 'News hook',
+			)
+		);
+		$response = $this->rest(
+			$this->admin,
+			'POST',
+			'/accounts/connect',
+			array(
+				'platform' => 'discord',
+				'fields'   => array( 'webhook_url' => 'https://discord.com/api/webhooks/123456789012345678/' . self::TOKEN ),
+			)
+		);
+		$this->assertSame( 200, $response->get_status() );
+		$body = self::body( $response );
+		$this->assertSame( '', $body['redirect'] );
+		$account = self::rows( $body['accounts'] )[0];
+		$this->assertSame( 'discord', $account['platform'] );
+		$this->assertSame( 'News hook', $account['label'] );
+		$this->assertSame( array( 'id', 'platform', 'label', 'remote_name', 'status' ), array_keys( $account ) );
+
+		$stored = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT credentials FROM %i WHERE platform = %s', Schema::accounts(), 'discord' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test read.
+		$this->assertStringStartsWith( 'sd1:', $stored );
+
+		Plugin::instance()->app_credentials()->save( 'fakeapp', '1234567890', new Secret( 'app-secret-value-123456' ) );
+		$platforms = $this->rest( $this->admin, 'GET', '/platforms' );
+		$audit     = $wpdb->get_col( $wpdb->prepare( 'SELECT context FROM %i', Schema::audit_log() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test read.
+		$haystack  = wp_json_encode( array( $body, self::body( $platforms ), $stored, $audit, get_option( AppCredentials::option( 'fakeapp' ) ) ) );
+		$this->assertIsString( $haystack );
+		$this->assertStringNotContainsString( self::TOKEN, $haystack );
+		$this->assertStringNotContainsString( 'app-secret-value-123456', $haystack );
+		$this->assertStringContainsString( '1234567890', $haystack, 'The app ID is not a secret and is shown.' );
+	}
+
+	/**
+	 * Section 9: the platform list says how each platform connects, and for OAuth the exact callback URL to register.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_the_platform_list_describes_each_platform(): void {
+		$platforms = array();
+		foreach ( self::rows( self::body( $this->rest( $this->admin, 'GET', '/platforms' ) ) ) as $row ) {
+			$platforms[ Data::str( $row, 'slug' ) ] = $row;
+		}
+		$this->assertSame( 'form', $platforms['discord']['auth'] );
+		$this->assertNull( $platforms['discord']['app'] );
+		$this->assertSame( 'webhook_url', self::rows( $platforms['discord']['fields'] )[0]['name'] );
+		$this->assertSame( 2000, self::body_of( $platforms['discord']['capabilities'] )['text_limit'] );
+		$this->assertSame( 'oauth2', $platforms['fakeoauth']['auth'] );
+		$this->assertSame(
+			array(
+				'key'        => 'fakeapp',
+				'app_id'     => '',
+				'configured' => false,
+			),
+			$platforms['fakeoauth']['app']
+		);
+		$this->assertSame( admin_url( 'admin-post.php' ) . '?action=socdis_oauth_callback&platform=fakeoauth', $platforms['fakeoauth']['redirect_uri'] );
+		$this->assertStringStartsWith( 'https://', (string) $platforms['fakeoauth']['redirect_uri'] );
+	}
+
+	/**
+	 * Reads an array field.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param mixed $value The field.
+	 * @return array<mixed> It, or an empty array.
+	 */
+	private static function body_of( $value ): array {
+		return is_array( $value ) ? $value : array();
+	}
+
+	/**
+	 * App credentials: saved only for a known app and in a plausible shape, readable again by the plugin, and never by a user without the settings capability.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_app_credentials_are_validated_and_stored_encrypted(): void {
+		$good   = array(
+			'app'        => 'fakeapp',
+			'app_id'     => '1234567890',
+			// Made up, and built at run time so secret scanners do not mistake it for a real one.
+			'app_secret' => str_repeat( 'ab12', 8 ),
+		);
+		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
+		$this->assertSame( 403, $this->rest( $editor, 'POST', '/platforms/app', $good )->get_status() );
+		$this->assertSame( 400, $this->rest( $this->admin, 'POST', '/platforms/app', array( 'app' => 'unknown' ) + $good )->get_status() );
+		$this->assertSame( 400, $this->rest( $this->admin, 'POST', '/platforms/app', array( 'app_id' => '<script>' ) + $good )->get_status() );
+		$this->assertSame( 400, $this->rest( $this->admin, 'POST', '/platforms/app', array( 'app_secret' => 'short' ) + $good )->get_status() );
+		$this->assertFalse( Plugin::instance()->app_credentials()->has( 'fakeapp' ) );
+
+		$saved = $this->rest( $this->admin, 'POST', '/platforms/app', $good );
+		$this->assertSame( 200, $saved->get_status() );
+		$this->assertSame(
+			array(
+				'key'        => 'fakeapp',
+				'app_id'     => '1234567890',
+				'configured' => true,
+			),
+			self::body( $saved )
+		);
+		$apps = Plugin::instance()->app_credentials();
+		$this->assertTrue( $apps->has( 'fakeapp' ) );
+		$this->assertSame( '1234567890', $apps->id( 'fakeapp' ) );
+		$this->assertSame( $good['app_secret'], $apps->secret( 'fakeapp' )->reveal() );
+		$stored = get_option( AppCredentials::option( 'fakeapp' ) );
+		$this->assertIsString( $stored );
+		$this->assertStringStartsWith( 'sd1:', $stored );
+
+		// A ciphertext copied to another option does not decrypt there (section 7: bound to its location).
+		update_option( AppCredentials::option( 'other' ), $stored, false );
+		$this->assertFalse( $apps->has( 'other' ) );
+		$apps->forget( 'other' );
+	}
+
+	/**
+	 * Threat 10: the OAuth flow sends a PKCE challenge and the fixed HTTPS redirect URI, stores only a hash of the state, and completes once.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_an_oauth_flow_completes_once(): void {
+		$sent = $this->start_oauth();
+		$this->assertMatchesRegularExpression( '/\A[0-9a-f]{64}\z/', $sent['state'] );
+		$this->assertSame( ConnectService::redirect_uri( 'fakeoauth' ), $sent['redirect_uri'] );
+		$this->assertSame( 1, wp_verify_nonce( $sent['nonce'], 'socdis_oauth_callback_fakeoauth' ) );
+		$record = get_transient( 'socdis_oauth_' . $this->admin );
+		$this->assertIsArray( $record );
+		$this->assertStringNotContainsString( $sent['state'], (string) wp_json_encode( $record ), 'Only the hash of the state is stored.' );
+
+		$service = Plugin::instance()->connect_service();
+		$ids     = $service->finish( 'fakeoauth', $this->admin, $sent['state'], 'good' );
+		$this->assertCount( 2, $ids );
+		$request = FakeOAuthAdapter::$completed;
+		$this->assertNotNull( $request );
+		$this->assertSame( $sent['challenge'], $request->challenge(), 'The verifier handed to the exchange matches the challenge sent.' );
+		$this->assertSame( $sent['redirect_uri'], $request->redirect_uri );
+
+		$first = Plugin::instance()->accounts()->find( $ids[0] );
+		$this->assertNotNull( $first );
+		$this->assertSame( 'First Page', $first->label, 'Markup in a platform-supplied name is stripped (threat 11).' );
+		$this->assertSame( Account::ACTIVE, $first->status );
+		$this->assertNotNull( $first->token_expires_at );
+
+		try {
+			$service->finish( 'fakeoauth', $this->admin, $sent['state'], 'good' );
+			$this->fail( 'A replayed callback was accepted.' );
+		} catch ( ConnectException $e ) {
+			$this->assertStringContainsString( 'expired', $e->getMessage() );
+		}
+	}
+
+	/**
+	 * Threat 10: a callback with the wrong state, for another user, for another platform, or with no code is refused, and each attempt burns the stored state.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @dataProvider forged_callbacks
+	 *
+	 * @param string $what What is wrong with the callback.
+	 * @return void
+	 */
+	public function test_a_forged_callback_is_refused( string $what ): void {
+		$sent    = $this->start_oauth();
+		$other   = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$service = Plugin::instance()->connect_service();
+		try {
+			match ( $what ) {
+				'wrong state'    => $service->finish( 'fakeoauth', $this->admin, str_repeat( 'a', 64 ), 'good' ),
+				'empty state'    => $service->finish( 'fakeoauth', $this->admin, '', 'good' ),
+				'other user'     => $service->finish( 'fakeoauth', $other, $sent['state'], 'good' ),
+				'other platform' => $service->finish( 'discord', $this->admin, $sent['state'], 'good' ),
+				default          => $service->finish( 'fakeoauth', $this->admin, $sent['state'], '' ),
+			};
+			$this->fail( "Accepted: $what" );
+		} catch ( ConnectException $e ) {
+			$this->assertStringContainsString( 'expired', $e->getMessage() );
+		}
+		$this->assertNull( FakeOAuthAdapter::$completed, 'The code is never sent to the platform.' );
+		$this->assertSame( array(), Plugin::instance()->accounts()->all() );
+		if ( 'other user' !== $what ) {
+			$this->assertFalse( get_transient( 'socdis_oauth_' . $this->admin ), 'A failed attempt uses up the state.' );
+		}
+	}
+
+	/**
+	 * Ways to forge a callback.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return array<string, array{string}> Cases.
+	 */
+	public static function forged_callbacks(): array {
+		return array(
+			'wrong state'    => array( 'wrong state' ),
+			'empty state'    => array( 'empty state' ),
+			'other user'     => array( 'other user' ),
+			'other platform' => array( 'other platform' ),
+			'no code'        => array( 'no code' ),
+		);
+	}
+
+	/**
+	 * Section 9: OAuth needs HTTPS; a site on plain HTTP is told so and no state is stored.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_oauth_is_refused_without_https(): void {
+		remove_filter( 'admin_url', array( self::class, 'https' ) );
+		$response = $this->rest( $this->admin, 'POST', '/accounts/connect', array( 'platform' => 'fakeoauth' ) );
+		$this->assertSame( 422, $response->get_status() );
+		$this->assertStringContainsString( 'HTTPS', Data::str( self::body( $response ), 'message' ) );
+		$this->assertFalse( get_transient( 'socdis_oauth_' . $this->admin ) );
+	}
+
+	/**
+	 * Section 11: reconnecting a Discord account with a new webhook keeps the account ID; credentials of another account or platform are refused.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_reconnecting_in_place_keeps_the_account(): void {
+		$connect = function ( string $webhook_id, int $account_id ) {
+			self::$http->answer(
+				200,
+				array(
+					'id'   => $webhook_id,
+					'name' => 'Hook ' . $webhook_id,
+				)
+			);
+			return $this->rest(
+				$this->admin,
+				'POST',
+				'/accounts/connect',
+				array(
+					'platform'   => 'discord',
+					'account_id' => $account_id,
+					'fields'     => array( 'webhook_url' => 'https://discord.com/api/webhooks/' . $webhook_id . '/' . self::TOKEN ),
+				)
+			);
+		};
+		$first   = self::rows( self::body( $connect( '111111111111111111', 0 ) )['accounts'] )[0]['id'];
+		$second  = self::rows( self::body( $connect( '222222222222222222', 0 ) )['accounts'] )[0]['id'];
+		$this->assertNotSame( $first, $second );
+		$this->assertIsInt( $first );
+		Plugin::instance()->accounts()->set_status( $first, Account::NEEDS_RECONNECT );
+
+		$again = $connect( '333333333333333333', $first );
+		$this->assertSame( 200, $again->get_status() );
+		$this->assertSame( $first, self::rows( self::body( $again )['accounts'] )[0]['id'] );
+		$account = Plugin::instance()->accounts()->find( $first );
+		$this->assertNotNull( $account );
+		$this->assertSame( '333333333333333333', $account->remote_id );
+		$this->assertSame( Account::ACTIVE, $account->status );
+
+		$this->assertSame( 422, $connect( '222222222222222222', $first )->get_status(), 'Another account already uses that webhook.' );
+		$mock = $this->account();
+		$this->assertSame( 422, $connect( '444444444444444444', $mock )->get_status(), 'An account of another platform cannot be reconnected as Discord.' );
+		$this->assertSame( 422, $this->rest( $this->admin, 'POST', '/accounts/connect', array( 'platform' => 'nope' ) )->get_status() );
+	}
+
+	/**
+	 * Threat 18: connect attempts are limited per user, and going over is audited.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_connect_attempts_are_rate_limited(): void {
+		$limit = RateLimiter::limit( RateLimiter::CONNECT );
+		for ( $i = 0; $i < $limit; $i++ ) {
+			$this->assertSame( 422, $this->rest( $this->admin, 'POST', '/accounts/connect', array( 'platform' => 'discord' ) )->get_status() );
+		}
+		$this->assertSame( 429, $this->rest( $this->admin, 'POST', '/accounts/connect', array( 'platform' => 'discord' ) )->get_status() );
+		$this->assertSame( 429, $this->rest( $this->admin, 'POST', '/platforms/app', array( 'app' => 'fakeapp' ) )->get_status() );
+		$this->assertContains(
+			array(
+				'event'  => 'account.connect',
+				'result' => 'denied',
+			),
+			$this->audit_events()
+		);
+		$this->assertSame( array(), self::$http->requests );
+	}
+}

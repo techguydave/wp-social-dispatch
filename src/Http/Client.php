@@ -27,7 +27,7 @@ use SocialDispatch\Crypto\Scrubber;
  *
  * @since 0.2.0
  */
-final class Client {
+final class Client implements Requester {
 
 	/**
 	 * Redirects followed at most.

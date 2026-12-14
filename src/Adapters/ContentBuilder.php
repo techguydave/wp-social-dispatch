@@ -1,0 +1,110 @@
+<?php
+/**
+ * Turns a target into the content an adapter posts.
+ *
+ * @package SocialDispatch
+ * @since   0.2.0
+ */
+
+declare( strict_types = 1 );
+
+namespace SocialDispatch\Adapters;
+
+use SocialDispatch\Targets\EffectiveContent;
+use SocialDispatch\Targets\Target;
+
+/**
+ * Resolves a target's text, link and Media Library files.
+ *
+ * Media comes only from the Media Library by attachment ID, and each file's
+ * type is detected from its content, not its name (threat 16).
+ *
+ * @since 0.2.0
+ */
+final class ContentBuilder {
+
+	/**
+	 * Builds the builder.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param EffectiveContent $effective Base content merged with the target's override.
+	 */
+	public function __construct( private readonly EffectiveContent $effective ) {
+	}
+
+	/**
+	 * Builds a target's content.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Target $target The target.
+	 * @return Content Its content.
+	 */
+	public function build( Target $target ): Content {
+		$resolved = $this->effective->resolve( $target );
+		$media    = array();
+		$missing  = array();
+		foreach ( $resolved['media'] as $id ) {
+			$item = self::media( $id, $resolved['alt'][ $id ] ?? null );
+			if ( null === $item ) {
+				$missing[] = $id;
+			} else {
+				$media[] = $item;
+			}
+		}
+
+		$title       = '';
+		$description = '';
+		$post_id     = '' === $resolved['link'] ? 0 : url_to_postid( $resolved['link'] );
+		$post        = $post_id > 0 ? get_post( $post_id ) : null;
+		// Only a published post of this site describes itself here; any other link is described by its own page.
+		if ( $post instanceof \WP_Post && 'publish' === $post->post_status && '' === $post->post_password ) {
+			$title       = wp_strip_all_tags( get_the_title( $post ), true );
+			$description = wp_trim_words( wp_strip_all_tags( strip_shortcodes( '' !== $post->post_excerpt ? $post->post_excerpt : $post->post_content ), true ), 40, '…' );
+		}
+
+		return new Content(
+			$resolved['text'],
+			$resolved['link'],
+			$media,
+			$missing,
+			$title,
+			$description,
+			str_replace( '_', '-', get_locale() )
+		);
+	}
+
+	/**
+	 * Describes one attachment.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param int         $id  Attachment ID.
+	 * @param string|null $alt Alternative text set on the target; null to use the Media Library's.
+	 * @return Media|null The media item; null when the attachment or its file is gone.
+	 */
+	private static function media( int $id, ?string $alt ): ?Media {
+		$path = 'attachment' === get_post_type( $id ) ? get_attached_file( $id ) : false;
+		$url  = wp_get_attachment_url( $id );
+		if ( ! is_string( $path ) || ! is_string( $url ) || ! is_file( $path ) || ! is_readable( $path ) ) {
+			return null;
+		}
+		$checked = wp_check_filetype_and_ext( $path, basename( $path ) );
+		$mime    = is_string( $checked['type'] ) && '' !== $checked['type'] ? $checked['type'] : 'application/octet-stream';
+		$meta    = wp_get_attachment_metadata( $id );
+		// WordPress's own description of the attachment, which includes the alternative text set in the Media Library.
+		$library = wp_prepare_attachment_for_js( $id );
+		$size    = filesize( $path );
+		return new Media(
+			$id,
+			$path,
+			$url,
+			$mime,
+			false === $size ? 0 : $size,
+			is_array( $meta ) ? Data::int( $meta, 'width' ) : 0,
+			is_array( $meta ) ? Data::int( $meta, 'height' ) : 0,
+			$alt ?? ( is_array( $library ) ? Data::str( $library, 'alt' ) : '' )
+		);
+	}
+}

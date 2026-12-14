@@ -1,0 +1,89 @@
+<?php
+/**
+ * How accounts on a platform are connected.
+ *
+ * @package SocialDispatch
+ * @since   0.2.0
+ */
+
+declare( strict_types = 1 );
+
+namespace SocialDispatch\Adapters;
+
+/**
+ * A way to connect accounts (docs/ARCHITECTURE.md, section 6).
+ *
+ * Kept apart from Adapter so a platform can gain a second way to connect
+ * (Bluesky OAuth beside app passwords) without touching its publishing code.
+ *
+ * @since 0.2.0
+ */
+interface AuthStrategy {
+
+	/**
+	 * The user is sent to the platform and comes back with a code.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const OAUTH = 'oauth2';
+
+	/**
+	 * The user types credentials into a form on this site.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const FORM = 'form';
+
+	/**
+	 * Which kind of strategy this is.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return string OAUTH or FORM.
+	 */
+	public function type(): string;
+
+	/**
+	 * The form fields a FORM strategy needs.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return list<array{name: string, label: string, type: string, help: string, required: bool}> Fields; `type` is "text", "password" or "url". Empty for OAUTH.
+	 */
+	public function fields(): array;
+
+	/**
+	 * Which stored app credentials an OAUTH strategy needs.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return string The AppCredentials key, such as "meta"; empty when none are needed.
+	 */
+	public function app(): string;
+
+	/**
+	 * Where to send the user to approve access.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param ConnectRequest $request The redirect URI, state and PKCE challenge.
+	 * @return string The platform's authorisation URL; empty for FORM.
+	 *
+	 * @throws ConnectException When the flow cannot start, with a message for the user.
+	 */
+	public function authorize_url( ConnectRequest $request ): string;
+
+	/**
+	 * Finishes connecting: checks the credentials or exchanges the code.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param ConnectRequest $request The form input, or the code with the redirect URI and verifier.
+	 * @return list<ConnectedAccount> The accounts this gave access to.
+	 *
+	 * @throws ConnectException When it fails, with a message for the user.
+	 */
+	public function complete( ConnectRequest $request ): array;
+}
