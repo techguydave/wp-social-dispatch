@@ -35,6 +35,11 @@ use SocialDispatch\Targets\Target;
  * - `[retry]`: a retryable failure, every time.
  * - `[auth]`: rejected credentials, which marks the account "needs reconnect".
  * - `[async]`: pending first, then done on the first poll.
+ * - `[fail-edit]`, `[retry-edit]`: in the new text of an edit, make the edit fail for good or for now.
+ * - `[fail-delete]`, `[retry-delete]`, `[auth-delete]`: in the text of a live post, make its delete fail likewise.
+ *
+ * A health check reports a made-up daily allowance (50 posts, 10 deletes)
+ * so the quota readouts have something to show.
  *
  * @since 0.2.0
  */
@@ -55,6 +60,14 @@ final class MockAdapter implements Adapter, AuthStrategy {
 	 * @var string
 	 */
 	public const LOG_OPTION = 'socdis_mock_log';
+
+	/**
+	 * Option counting the mock deletes of each account, for the made-up delete allowance.
+	 *
+	 * @since 0.2.0
+	 * @var string
+	 */
+	public const DELETES_OPTION = 'socdis_mock_deletes';
 
 	/**
 	 * How many mock posts the log keeps.
@@ -259,46 +272,114 @@ final class MockAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * "Edits" a mock post.
+	 * "Edits" a mock post: rewrites its log line, or misbehaves as the new text asks.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @param Target     $target     The target.
 	 * @param Content    $content    The new content.
 	 * @param Connection $connection The account.
-	 * @return Result Success.
+	 * @return Result The outcome.
 	 */
 	public function edit( Target $target, Content $content, Connection $connection ): Result {
-		unset( $target );
-		self::log( $connection->account->id, $content->text_with_link(), count( $content->media ) );
+		unset( $connection );
+		$text = $content->text_with_link();
+		if ( str_contains( $text, '[fail-edit]' ) ) {
+			return Result::failed( Failure::permanent( __( 'The mock platform was told to refuse the edit.', 'social-dispatch' ) ) );
+		}
+		if ( str_contains( $text, '[retry-edit]' ) ) {
+			return Result::failed( Failure::retryable( __( 'The mock platform was told to refuse the edit for now.', 'social-dispatch' ) ) );
+		}
+		$log = self::entries();
+		foreach ( $log as $index => $entry ) {
+			if ( ( $entry['id'] ?? '' ) === $target->remote_id ) {
+				$log[ $index ]['text'] = $text;
+			}
+		}
+		update_option( self::LOG_OPTION, $log, false );
 		return Result::ok();
 	}
 
 	/**
-	 * "Deletes" a mock post.
+	 * "Deletes" a mock post: drops its log line, or misbehaves as its text asks. A post that is not in the log is already gone.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @param Target     $target     The target.
 	 * @param Connection $connection The account.
-	 * @return Result Success.
+	 * @return Result The outcome.
 	 */
 	public function delete( Target $target, Connection $connection ): Result {
-		unset( $target, $connection );
+		$kept = array();
+		foreach ( self::entries() as $entry ) {
+			if ( ( $entry['id'] ?? '' ) !== $target->remote_id ) {
+				$kept[] = $entry;
+				continue;
+			}
+			$text = is_string( $entry['text'] ?? null ) ? $entry['text'] : '';
+			if ( str_contains( $text, '[fail-delete]' ) ) {
+				return Result::failed( Failure::permanent( __( 'The mock platform was told to refuse the delete.', 'social-dispatch' ) ) );
+			}
+			if ( str_contains( $text, '[retry-delete]' ) ) {
+				return Result::failed( Failure::retryable( __( 'The mock platform was told to refuse the delete for now.', 'social-dispatch' ) ) );
+			}
+			if ( str_contains( $text, '[auth-delete]' ) ) {
+				return Result::failed( Failure::auth( __( 'The mock platform was told to reject the account.', 'social-dispatch' ) ) );
+			}
+		}
+		update_option( self::LOG_OPTION, $kept, false );
+
+		$deletes                             = get_option( self::DELETES_OPTION, array() );
+		$deletes                             = is_array( $deletes ) ? $deletes : array();
+		$used                                = $deletes[ $connection->account->id ] ?? 0;
+		$deletes[ $connection->account->id ] = ( is_int( $used ) ? $used : 0 ) + 1;
+		update_option( self::DELETES_OPTION, $deletes, false );
 		return Result::ok();
 	}
 
 	/**
-	 * A mock account is always healthy.
+	 * A mock account is always healthy, and reports a made-up daily allowance.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @param Connection $connection The account.
-	 * @return Result Success.
+	 * @return Result Success, with the quota.
 	 */
 	public function check_health( Connection $connection ): Result {
-		unset( $connection );
-		return Result::ok();
+		$posts = 0;
+		foreach ( self::entries() as $entry ) {
+			$posts += ( $entry['account_id'] ?? 0 ) === $connection->account->id ? 1 : 0;
+		}
+		$deletes = get_option( self::DELETES_OPTION, array() );
+		$used    = is_array( $deletes ) ? ( $deletes[ $connection->account->id ] ?? 0 ) : 0;
+		return Result::ok(
+			array(
+				'quota' => array(
+					'posts_used'    => $posts,
+					'posts_total'   => 50,
+					'deletes_used'  => min( 10, is_int( $used ) ? $used : 0 ),
+					'deletes_total' => 10,
+				),
+			)
+		);
+	}
+
+	/**
+	 * Reads the log.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return list<array<mixed>> The logged posts, oldest first.
+	 */
+	private static function entries(): array {
+		$stored  = get_option( self::LOG_OPTION, array() );
+		$entries = array();
+		foreach ( is_array( $stored ) ? $stored : array() as $entry ) {
+			if ( is_array( $entry ) ) {
+				$entries[] = $entry;
+			}
+		}
+		return $entries;
 	}
 
 	/**
@@ -312,10 +393,9 @@ final class MockAdapter implements Adapter, AuthStrategy {
 	 * @return string The mock post's ID.
 	 */
 	private static function log( int $account_id, string $text, int $media ): string {
-		$id     = 'mock-post-' . wp_generate_uuid4();
-		$stored = get_option( self::LOG_OPTION, array() );
-		$log    = is_array( $stored ) ? array_values( $stored ) : array();
-		$log[]  = array(
+		$id    = 'mock-post-' . wp_generate_uuid4();
+		$log   = self::entries();
+		$log[] = array(
 			'id'         => $id,
 			'account_id' => $account_id,
 			'text'       => $text,

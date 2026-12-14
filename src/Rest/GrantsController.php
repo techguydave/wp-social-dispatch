@@ -163,7 +163,8 @@ final class GrantsController extends Controller {
 		$accounts = array();
 		$grants   = array();
 		foreach ( $this->accounts->all() as $account ) {
-			$accounts[] = $account->to_public_array() + array( 'require_different_approver' => $account->requires_different_approver() );
+			// This route is for settings managers only, so it carries what they see of each account's health.
+			$accounts[] = $account->to_public_array() + array( 'require_different_approver' => $account->requires_different_approver() ) + AccountsController::quota( $account ) + AccountsController::health( $account );
 			foreach ( $this->grants->grants_for_account( $account->id ) as $row ) {
 				$grants[] = array(
 					'account_id'     => $account->id,

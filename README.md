@@ -5,7 +5,7 @@ Threads, Bluesky and Discord through each platform's official API. Every
 connected account has its own permission grants (create, send, approve, manage,
 delete), with approvals, scheduling, edit sync, deletion and an audit log.
 
-> Status: in development (Phase 5 of 7). Accounts on all five platforms can be connected and posts are sent, scheduled and retried. Editing and deleting published posts from WordPress, notifications and account health checks come in Phase 6. The platform adapters are tested against recorded answers, not yet against the live services, so treat a first post on each platform as a test.
+> Status: in development (Phase 6 of 8). Accounts on all five platforms can be connected; posts are sent, scheduled and retried; published posts can be edited (where the platform allows) and deleted from WordPress; and the plugin sends notifications and checks each account's health daily. Hardening (Phase 7) and interface improvements (Phase 8) are still to come. The platform adapters are tested against recorded answers, not yet against the live services, so treat a first post on each platform as a test.
 
 - Requires WordPress 7.1 or later and PHP 8.2 or later.
 - Licence: GPL-2.0-or-later.
@@ -39,7 +39,11 @@ Bluesky is connected with an **app password**, never with your main password. So
 1. In Bluesky, open [**Settings → Privacy and security → App passwords**](https://bsky.app/settings/app-passwords) and choose **Add App Password**. Name it (for example "WordPress"), leave "Allow access to your direct messages" off, and copy the password. It looks like `abcd-efgh-ijkl-mnop` and is shown once.
 2. In Social Dispatch, choose **Bluesky**, enter your full handle (such as `example.bsky.social`, or your own domain if you use one) and the app password, and connect.
 
-Limits: 300 characters (counted as Bluesky counts them); up to 4 images of at most 2 MB each, with alt text. Larger images are swapped automatically for the largest size WordPress has that fits. Links and hashtags in the text become clickable; a post with a link and no images gets a link card. Not supported yet: video, mentions, and accounts hosted on a server other than Bluesky's own (`bsky.social`). Posts cannot be edited on Bluesky. To revoke access, delete the app password in Bluesky.
+Limits: 300 characters (counted as Bluesky counts them); up to 4 images of at most 2 MB each, or one MP4 video of at most 50 MB, with alt text. Larger images are swapped automatically for the largest size WordPress has that fits. Links and hashtags in the text become clickable; a post with a link and no media gets a link card.
+
+Video: Bluesky processes a video before the post appears, which can take a few minutes; the post shows as "sending" meanwhile. Your Bluesky account needs a verified email address, and Bluesky limits how much video an account may post in a day.
+
+Not supported yet: mentions, and accounts hosted on a server other than Bluesky's own (`bsky.social`). Posts cannot be edited on Bluesky. To revoke access, delete the app password in Bluesky.
 
 ### Facebook Pages and Instagram: create the Meta app
 

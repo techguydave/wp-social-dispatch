@@ -16,8 +16,10 @@ namespace SocialDispatch\Rest;
 
 use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Accounts\AccountRepository;
+use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Permissions\TargetAbility;
 use SocialDispatch\Targets\EffectiveContent;
+use SocialDispatch\Targets\ItemState;
 use SocialDispatch\Targets\Target;
 
 /**
@@ -35,11 +37,13 @@ final class TargetPresenter {
 	 * @param TargetAuthorizer  $authorizer Target permission checks.
 	 * @param AccountRepository $accounts   Accounts.
 	 * @param EffectiveContent  $content    Content resolution.
+	 * @param Registry          $registry   The adapters.
 	 */
 	public function __construct(
 		private readonly TargetAuthorizer $authorizer,
 		private readonly AccountRepository $accounts,
 		private readonly EffectiveContent $content,
+		private readonly Registry $registry,
 	) {
 	}
 
@@ -77,6 +81,7 @@ final class TargetPresenter {
 			return $partial;
 		}
 
+		$adapter = null === $account ? null : $this->registry->get( $account->platform );
 		$actions = array();
 		foreach ( TargetAbility::cases() as $ability ) {
 			if ( TargetAbility::ViewContent !== $ability && $this->authorizer->can( $user_id, $ability, $target ) ) {
@@ -102,7 +107,27 @@ final class TargetPresenter {
 			'last_error'        => $target->last_error,
 			'rejection_comment' => $target->rejection_comment,
 			'actions'           => $actions,
+			// So the screen can say why a live post offers no edit, instead of just showing no button.
+			'platform_can_edit' => null !== $adapter && $adapter->capabilities()->can_edit,
+			'deletes_left'      => null === $account ? null : self::deletes_left( $account->health ),
+			'item_status'       => ItemState::of( $target->item_id ),
 		) + $partial;
+	}
+
+	/**
+	 * How many deletes a platform with a daily delete allowance has left, as of its last check.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param array<string, mixed> $health The account's stored health facts.
+	 * @return int|null The number left; null when the platform reports no such allowance.
+	 */
+	public static function deletes_left( array $health ): ?int {
+		$quota = $health['quota'] ?? null;
+		if ( ! is_array( $quota ) || ! is_int( $quota['deletes_total'] ?? null ) || ! is_int( $quota['deletes_used'] ?? null ) ) {
+			return null;
+		}
+		return max( 0, $quota['deletes_total'] - $quota['deletes_used'] );
 	}
 
 	/**

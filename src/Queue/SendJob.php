@@ -10,7 +10,6 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Queue;
 
-use SocialDispatch\Accounts\Account;
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Adapters\Adapter;
 use SocialDispatch\Adapters\Connection;
@@ -18,8 +17,9 @@ use SocialDispatch\Adapters\ContentBuilder;
 use SocialDispatch\Adapters\Failure;
 use SocialDispatch\Adapters\PublishResult;
 use SocialDispatch\Adapters\Registry;
-use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\Scrubber;
+use SocialDispatch\Health\AccountMonitor;
+use SocialDispatch\Targets\ItemState;
 use SocialDispatch\Targets\Target;
 use SocialDispatch\Workflow\Clock;
 use SocialDispatch\Workflow\State;
@@ -77,7 +77,7 @@ final class SendJob {
 	 * @param Registry             $registry The adapters.
 	 * @param ContentBuilder       $builder  Resolves a target's content.
 	 * @param ActionSchedulerQueue $queue    Schedules polls.
-	 * @param AuditLog             $audit    The audit log.
+	 * @param AccountMonitor       $monitor  Account health.
 	 * @param Clock                $clock    Time source.
 	 */
 	public function __construct(
@@ -87,7 +87,7 @@ final class SendJob {
 		private readonly Registry $registry,
 		private readonly ContentBuilder $builder,
 		private readonly ActionSchedulerQueue $queue,
-		private readonly AuditLog $audit,
+		private readonly AccountMonitor $monitor,
 		private readonly Clock $clock,
 	) {
 	}
@@ -107,6 +107,13 @@ final class SendJob {
 		$claimed = $this->workflow->begin_send( $target_id );
 		$target  = $claimed->target;
 		if ( ! $claimed->is_ok() || null === $target || State::Sending !== $target->state ) {
+			return;
+		}
+
+		// Threat 23: nothing is published from a post that has since been trashed or deleted. Restoring the post and retrying sends it.
+		$gone = ItemState::problem( $target->item_id );
+		if ( null !== $gone ) {
+			$this->fail( $target, $gone );
 			return;
 		}
 
@@ -272,8 +279,7 @@ final class SendJob {
 	 * @return void
 	 */
 	private function needs_reconnect( Target $target, string $message ): void {
-		$this->accounts->set_status( $target->account_id, Account::NEEDS_RECONNECT );
-		$this->audit->log( 'account.needs_reconnect', 'error', 0, $target->account_id, $target->id, $target->item_id, array( 'reason' => $message ) );
+		$this->monitor->needs_reconnect( $target->account_id, $message, $target );
 		$this->fail( $target, $message );
 	}
 

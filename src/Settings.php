@@ -64,6 +64,17 @@ final class Settings {
 	}
 
 	/**
+	 * Whether notifications are also sent by email (default on). Admin notices are always left.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return bool The setting.
+	 */
+	public static function email_notifications(): bool {
+		return false !== ( self::all()['email_notifications'] ?? true );
+	}
+
+	/**
 	 * The WordPress post types whose items may be shared, besides social posts (default: posts).
 	 *
 	 * @since 0.2.0

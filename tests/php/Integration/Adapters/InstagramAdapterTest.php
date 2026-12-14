@@ -321,8 +321,34 @@ final class InstagramAdapterTest extends AdapterTestCase {
 		$this->assertSame( 'DELETE ' . self::API . '18000000000000001', $http->line( 0 ) );
 		$this->assertSame( 'Bearer ' . self::TOKEN, $http->header( 0, 'Authorization' ) );
 		$this->assertNotNull( $adapter->delete( self::remote_target( '1800/../me' ), $connection )->failure );
-		$this->assertTrue( $adapter->check_health( $connection )->is_ok() );
-		$this->assertCount( 2, $http->requests );
+		$this->assertTrue( $adapter->check_health( $connection )->is_ok(), 'A quota that cannot be read does not fail the check.' );
+		$this->assertCount( 3, $http->requests );
+		$this->assertSame( 'GET ' . self::API . '1784/content_publishing_limit?fields=quota_usage%2Cconfig', $http->line( 2 ) );
+
+		$http->answer( 200, array( 'id' => '1784' ) )->answer(
+			200,
+			array(
+				'data' => array(
+					array(
+						'quota_usage' => 7,
+						'config'      => array(
+							'quota_total'    => 100,
+							'quota_duration' => 86400,
+						),
+					),
+				),
+			)
+		);
+		$this->assertSame(
+			array(
+				'quota' => array(
+					'posts_used'  => 7,
+					'posts_total' => 100,
+				),
+			),
+			$adapter->check_health( $connection )->data,
+			'The health check reads how much of the daily publishing limit is used.'
+		);
 
 		$this->assertNotSame( array(), $adapter->validate( new Content( 'Words only' ) ) );
 		$this->assertSame( array(), $adapter->validate( new Content( str_repeat( 'a', 2200 ), '', array( $this->media() ) ) ) );

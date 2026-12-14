@@ -19,9 +19,11 @@ use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\CryptoException;
 use SocialDispatch\Crypto\Secret;
+use SocialDispatch\Health\AccountMonitor;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\Plugin;
 use SocialDispatch\Support\MockPlatform;
+use SocialDispatch\Support\RateLimiter;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -42,11 +44,15 @@ final class AccountsController extends Controller {
 	 * @param AccountRepository $accounts Accounts.
 	 * @param Resolver          $resolver Effective grants.
 	 * @param AuditLog          $audit    Audit log.
+	 * @param AccountMonitor    $monitor  Account health checks.
+	 * @param RateLimiter       $limiter  Per-user limits.
 	 */
 	public function __construct(
 		private readonly AccountRepository $accounts,
 		private readonly Resolver $resolver,
 		private readonly AuditLog $audit,
+		private readonly AccountMonitor $monitor,
+		private readonly RateLimiter $limiter,
 	) {
 	}
 
@@ -90,6 +96,15 @@ final class AccountsController extends Controller {
 			)
 		);
 
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/accounts/(?P<id>\d+)/check',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'check' ),
+				'permission_callback' => array( $this, 'can_manage' ),
+			)
+		);
 		// Section 6: the mock platform exists only where a developer turned it on, or in a CI development build.
 		if ( MockPlatform::enabled() ) {
 			register_rest_route(
@@ -178,6 +193,33 @@ final class AccountsController extends Controller {
 	}
 
 	/**
+	 * Checks an account with its platform now, instead of waiting for the daily job.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error The account with its fresh health facts; the uniform denial; 429 over the rate limit.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function check( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$id      = self::int_param( $request, 'id' );
+		$user_id = get_current_user_id();
+		if ( null === $this->accounts->find( $id ) ) {
+			return self::denied();
+		}
+		// Each check is a call to a platform, so it is limited like connecting is (threat 18).
+		if ( ! $this->limiter->allow( RateLimiter::HEALTH, $user_id ) ) {
+			$this->audit->log( 'rate_limited', 'denied', $user_id, $id, null, null, array( 'bucket' => RateLimiter::HEALTH ) );
+			return self::too_many();
+		}
+		$this->monitor->check( $id );
+		$this->resolver->flush();
+		$this->audit->log( 'account.check', 'ok', $user_id, $id, null, null );
+		return $this->one( $id );
+	}
+
+	/**
 	 * Adds an account on the mock platform, for development and tests.
 	 *
 	 * @since 0.2.0
@@ -228,9 +270,56 @@ final class AccountsController extends Controller {
 		$fields = $account->to_public_array();
 		// Grants on a disconnected account are kept but ignored (section 2).
 		$fields['grants'] = $account->is_active() ? $this->resolver->effective( $user_id, $account->id )->names() : array();
+		// How much of a platform's daily allowance is left is no secret to those who post there.
+		$fields += self::quota( $account );
 		if ( $manager ) {
 			$fields['require_different_approver'] = $account->requires_different_approver();
+			$fields                              += self::health( $account );
 		}
 		return $fields;
+	}
+
+	/**
+	 * An account's quota figures, as the last health check stored them.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Account $account The account.
+	 * @return array{quota?: array<string, int>} A `quota` field, when the platform reports one.
+	 */
+	public static function quota( Account $account ): array {
+		$quota = $account->health['quota'] ?? null;
+		if ( ! is_array( $quota ) ) {
+			return array();
+		}
+		$figures = array();
+		foreach ( array( 'posts_used', 'posts_total', 'deletes_used', 'deletes_total' ) as $name ) {
+			if ( is_int( $quota[ $name ] ?? null ) ) {
+				$figures[ $name ] = $quota[ $name ];
+			}
+		}
+		return array( 'quota' => $figures );
+	}
+
+	/**
+	 * What settings managers see of an account's health: the last check and when the login expires. Never credentials (threat 15).
+	 *
+	 * @since 0.2.0
+	 *
+	 * @param Account $account The account.
+	 * @return array{health: array{checked_at: string|null, ok: bool|null, error: string|null}, token_expires_at: string|null} The fields.
+	 */
+	public static function health( Account $account ): array {
+		$checked = $account->health['checked_at'] ?? null;
+		$error   = $account->health['error'] ?? null;
+		return array(
+			// The error is the plugin's own words or a scrubbed platform message; it is still shown to managers only.
+			'health'           => array(
+				'checked_at' => TargetPresenter::date( is_int( $checked ) ? $checked : null ),
+				'ok'         => is_bool( $account->health['ok'] ?? null ) ? $account->health['ok'] : null,
+				'error'      => is_string( $error ) ? $error : null,
+			),
+			'token_expires_at' => TargetPresenter::date( $account->token_expires_at ),
+		);
 	}
 }

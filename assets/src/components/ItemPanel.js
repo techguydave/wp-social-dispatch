@@ -177,6 +177,19 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 
 	return (
 		<div className="socdis-item">
+			{ item.status && item.status !== 'present' && (
+				<Notice status="warning" isDismissible={ false }>
+					{ item.status === 'trash'
+						? __(
+								'The WordPress post these belong to is in the trash. Nothing more is sent from it until it is restored. Posts that are already live stay on their platforms unless you delete them here.',
+								'social-dispatch'
+							)
+						: __(
+								'The WordPress post these belonged to was deleted. Posts that are already live stay on their platforms unless you delete them here.',
+								'social-dispatch'
+							) }
+				</Notice>
+			) }
 			{ notice && (
 				<Notice
 					status={ notice.status }

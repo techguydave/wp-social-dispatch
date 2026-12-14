@@ -20,7 +20,7 @@ import {
 	TextareaControl,
 } from '@wordpress/components';
 import { useState } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
@@ -103,6 +103,8 @@ export function TargetCard( { target, onChange } ) {
 
 	const actions = target.actions || [];
 	const canEdit = actions.includes( 'edit_content' );
+	// A live post keeps the media it was sent with: no platform lets it be swapped, and the server ignores it.
+	const live = target.state === 'sent';
 
 	/**
 	 * Runs a request for this target and reports the outcome.
@@ -224,40 +226,61 @@ export function TargetCard( { target, onChange } ) {
 							value={ link }
 							onChange={ setLink }
 						/>
-						<p className="socdis-row">
-							<Button
-								variant="secondary"
-								onClick={ async () => {
-									const chosen = await pickMedia();
-									if ( chosen.length ) {
-										setMedia( chosen );
-									}
-								} }
-							>
-								{ __( 'Choose media', 'social-dispatch' ) }
-							</Button>
-							{ media.length > 0 && (
-								<Button
-									variant="tertiary"
-									onClick={ () => setMedia( [] ) }
-								>
-									{ __( 'Remove media', 'social-dispatch' ) }
-								</Button>
-							) }
-							<span className="socdis-muted">
-								{ sprintf(
-									/* translators: %d: number of attached media files. */
-									__( 'Media files: %d', 'social-dispatch' ),
-									media.length
+						{ live && (
+							<p className="socdis-muted">
+								{ __(
+									'This post is live. Saving changes its text on the platform; its media stays as it was sent.',
+									'social-dispatch'
 								) }
-							</span>
-						</p>
+							</p>
+						) }
+						{ ! live && (
+							<p className="socdis-row">
+								<Button
+									variant="secondary"
+									onClick={ async () => {
+										const chosen = await pickMedia();
+										if ( chosen.length ) {
+											setMedia( chosen );
+										}
+									} }
+								>
+									{ __( 'Choose media', 'social-dispatch' ) }
+								</Button>
+								{ media.length > 0 && (
+									<Button
+										variant="tertiary"
+										onClick={ () => setMedia( [] ) }
+									>
+										{ __(
+											'Remove media',
+											'social-dispatch'
+										) }
+									</Button>
+								) }
+								<span className="socdis-muted">
+									{ sprintf(
+										/* translators: %d: number of attached media files. */
+										__(
+											'Media files: %d',
+											'social-dispatch'
+										),
+										media.length
+									) }
+								</span>
+							</p>
+						) }
 						<Button
 							variant="secondary"
 							disabled={ busy }
 							onClick={ () => run( '', { override: changes() } ) }
 						>
-							{ __( 'Save changes', 'social-dispatch' ) }
+							{ live
+								? __(
+										'Save and update the live post',
+										'social-dispatch'
+									)
+								: __( 'Save changes', 'social-dispatch' ) }
 						</Button>
 					</>
 				) : (
@@ -272,7 +295,30 @@ export function TargetCard( { target, onChange } ) {
 						) }
 					</>
 				) }
+				{ live && ! canEdit && target.platform_can_edit === false && (
+					<p className="socdis-muted">
+						{ __(
+							'This platform cannot change a post once it is live. To change it, delete it and send it again.',
+							'social-dispatch'
+						) }
+					</p>
+				) }
 				<ul className="socdis-facts">
+					{ Number.isInteger( target.deletes_left ) &&
+						actions.includes( 'delete' ) && (
+							<li>
+								{ sprintf(
+									/* translators: %d: number of deletes. */
+									_n(
+										'This platform allows %d more delete today.',
+										'This platform allows %d more deletes today.',
+										target.deletes_left,
+										'social-dispatch'
+									),
+									target.deletes_left
+								) }
+							</li>
+						) }
 					{ target.author_name && (
 						<li>
 							{ sprintf(

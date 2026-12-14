@@ -17,6 +17,7 @@ namespace SocialDispatch\Rest;
 
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Audit\AuditLog;
+use SocialDispatch\Permissions\Action;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\Permissions\TargetAbility;
 use SocialDispatch\Support\RateLimiter;
@@ -239,6 +240,9 @@ final class TargetsController extends Controller {
 	/**
 	 * Changes a target's content: an edit of a draft or pending target, or T14 for a sent one.
 	 *
+	 * No platform can swap the media of a live post, so an edit of a sent
+	 * target takes the new text and link and keeps the media it was sent with.
+	 *
 	 * @since 0.2.0
 	 *
 	 * @param WP_REST_Request $request The request.
@@ -254,9 +258,32 @@ final class TargetsController extends Controller {
 		if ( null === $target ) {
 			return self::denied();
 		}
-		$outcome = State::Sent === $target->state
-			? $this->workflow->apply( $id, Transition::Edit, get_current_user_id(), array( 'override' => $override ) )
-			: $this->workflow->edit_content( $id, get_current_user_id(), $override );
+		$user_id = get_current_user_id();
+		if ( State::Sent === $target->state ) {
+			$override = array_intersect_key( $override, array_flip( array( 'text', 'link' ) ) ) + array_intersect_key( $target->override ?? array(), array_flip( array( 'media', 'alt' ) ) );
+			return $this->respond( $this->workflow->apply( $id, Transition::Edit, $user_id, array( 'override' => $override ) ) );
+		}
+
+		// Read before the edit, which the Workflow may refuse: an Approve holder's edit of a pending target is a review edit (section 4.2).
+		$review  = State::PendingApproval === $target->state && $this->resolver->holds( $user_id, $target->account_id, Action::Approve );
+		$outcome = $this->workflow->edit_content( $id, $user_id, $override );
+		if ( $outcome->is_ok() && null !== $outcome->target ) {
+			/**
+			 * Fires after the content of a draft or pending target was changed.
+			 *
+			 * The author is told about a review edit through this hook. It does not
+			 * fire for an edit of a sent post, which is a transition
+			 * (`socdis_target_transitioned` with `edit`).
+			 *
+			 * @since 0.2.0
+			 *
+			 * @param \SocialDispatch\Targets\Target $after    The target after the edit.
+			 * @param \SocialDispatch\Targets\Target $before   The target before the edit.
+			 * @param int                            $actor_id The editing user.
+			 * @param bool                           $review   True when an Approve holder edited a pending target.
+			 */
+			do_action( 'socdis_target_content_edited', $outcome->target, $target, $user_id, $review );
+		}
 		return $this->respond( $outcome );
 	}
 

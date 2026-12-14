@@ -111,3 +111,6 @@ Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
 - Tool caches go in `.cache/`, reports in `reports/`; `build/` holds only the
   built JavaScript and CSS that ship.
 - Instagram uses the 60-day user token (expiry stored with the account). Whether a non-expiring system-user token works was not tested in Phase 5: no live account was available. Adapters are tested against scripted answers (`tests/php/Integration/Adapters/FakeRequester.php`), never the network.
+- Phase 6: edit and delete jobs live in `Queue\SyncJob` and leave `Workflow` untouched. A delete whose actor lost the Delete right ends in `delete_failed`, because the state machine has no path from `deleting` back to `sent`. There is no token-refresh job; adapters renew on use and the daily health job (`Health\AccountMonitor`) uses every token once a day. Only `auth` failures change an account's status.
+- Trashing or deleting a WordPress post never deletes anything on a platform (threat 23): targets are kept, nothing is sent from a trashed post, and the user gets a warning with a link.
+- Bluesky video is capped at 50 MB by the plugin (the file is read into memory); Bluesky's own limit is higher.

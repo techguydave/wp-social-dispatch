@@ -269,6 +269,50 @@ final class ThreadsAdapterTest extends AdapterTestCase {
 	}
 
 	/**
+	 * Rule: the health check reads how much of the daily post and delete limits is used; a limit that cannot be read does not fail the check.
+	 *
+	 * @since 0.2.0
+	 *
+	 * @return void
+	 */
+	public function test_the_health_check_reads_the_quota(): void {
+		$connection = $this->connection( 'threads', '1784', self::credentials() );
+		$http       = ( new FakeRequester() )->answer( 200, array( 'id' => '1784' ) )->answer(
+			200,
+			array(
+				'data' => array(
+					array(
+						'quota_usage'        => 4,
+						'config'             => array( 'quota_total' => 250 ),
+						'delete_quota_usage' => 99,
+						'delete_config'      => array( 'quota_total' => 100 ),
+					),
+				),
+			)
+		);
+
+		$result = self::adapter( $http )->check_health( $connection );
+
+		$this->assertStringContainsString( '/1784/threads_publishing_limit?', $http->line( 1 ) );
+		$this->assertSame(
+			array(
+				'quota' => array(
+					'posts_used'    => 4,
+					'posts_total'   => 250,
+					'deletes_used'  => 99,
+					'deletes_total' => 100,
+				),
+			),
+			$result->data
+		);
+
+		$http = ( new FakeRequester() )->answer( 200, array( 'id' => '1784' ) )->answer( 500, 'Oops' );
+		$none = self::adapter( $http )->check_health( $connection );
+		$this->assertTrue( $none->is_ok() );
+		$this->assertSame( array(), $none->data );
+	}
+
+	/**
 	 * Rule: media is given as public URLs with alt text; several items become a carousel, continued by a later poll.
 	 *
 	 * @since 0.2.0

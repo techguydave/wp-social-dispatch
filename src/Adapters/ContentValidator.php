@@ -12,6 +12,7 @@ namespace SocialDispatch\Adapters;
 
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Targets\EffectiveContent;
+use SocialDispatch\Targets\ItemState;
 use SocialDispatch\Targets\Target;
 use SocialDispatch\Workflow\ContentInspector;
 
@@ -65,7 +66,8 @@ final class ContentValidator implements ContentInspector {
 	 * @return string|null Every problem in one translated message, or null when the content is valid.
 	 */
 	public function problem( Target $target ): ?string {
-		$problem = $this->effective->problem( $target );
+		// Threat 23: nothing is submitted, approved or sent from a post that is in the trash or gone.
+		$problem = ItemState::problem( $target->item_id ) ?? $this->effective->problem( $target );
 		if ( null !== $problem ) {
 			return $problem;
 		}
