@@ -77,6 +77,11 @@ jobs:
           output-file: dist/social-dispatch-${{ steps.version.outputs.version }}.cdx.json
           upload-artifact: false
           upload-release-assets: false
+          config: .github/syft.yaml
+      - name: Check the SBOM lists every bundled package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bin/check-sbom.sh "dist/social-dispatch-${VERSION}.cdx.json" dist/check/social-dispatch
       - name: Checksums and release notes
         env:
           VERSION: ${{ steps.version.outputs.version }}

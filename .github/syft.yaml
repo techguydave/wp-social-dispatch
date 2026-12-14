@@ -1,0 +1,8 @@
+# Syft settings for the SBOM written by release.yml and the CI package job.
+#
+# A directory scan uses only lockfile catalogers by default, and the ZIP ships
+# no composer.lock, so the SBOM came out empty. The installed cataloger reads
+# vendor/composer/installed.json, which lists exactly the packages that ship.
+check-for-app-update: false
+select-catalogers:
+  - "+php-composer-installed-cataloger"
