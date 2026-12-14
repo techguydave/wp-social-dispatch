@@ -1,7 +1,9 @@
 // Mutation testing for the rule-bearing code. Thresholds were agreed in the Phase 1 review:
 // 85% mutation score overall, 90% for mutants on covered lines.
+// Infection is installed in tools/infection because it needs PHP 8.3 or later; it runs the
+// plugin's own PHPUnit so the tests run against the plugin's dependencies.
 {
-	"$schema": "vendor/infection/infection/resources/schema.json",
+	"$schema": "tools/infection/vendor/infection/infection/resources/schema.json",
 	"source": {
 		"directories": [
 			"src/Permissions",
@@ -9,7 +11,8 @@
 		]
 	},
 	"phpUnit": {
-		"configDir": "."
+		"configDir": ".",
+		"customPath": "vendor/bin/phpunit"
 	},
 	"testFrameworkOptions": "--testsuite=unit",
 	"tmpDir": ".cache/infection",

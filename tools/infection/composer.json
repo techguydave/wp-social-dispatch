@@ -1,0 +1,14 @@
+{
+	"name": "techguydave/social-dispatch-tools-infection",
+	"description": "Isolated install of Infection for mutation testing. Infection needs PHP 8.3 or later, so it is kept apart from the plugin's dependencies, which must install on PHP 8.2.",
+	"license": "GPL-2.0-or-later",
+	"require": {
+		"infection/infection": "0.35.16"
+	},
+	"config": {
+		"allow-plugins": {
+			"infection/extension-installer": false
+		},
+		"sort-packages": true
+	}
+}

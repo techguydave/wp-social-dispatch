@@ -13,7 +13,7 @@ All workflows follow the same rules:
 - the release job uses no dependency caches.
 
 Dependabot (`.github/dependabot.yml`) proposes weekly updates for Composer
-(the plugin and `tools/psalm`), npm and GitHub Actions. Pinned tool downloads
+(the plugin, `tools/psalm` and `tools/infection`), npm and GitHub Actions. Pinned tool downloads
 in `.github/scripts/install-tool.sh` (gitleaks, actionlint) are updated by hand,
 together with their SHA-256.
 
@@ -21,14 +21,18 @@ together with their SHA-256.
 
 ### `ci.yml`: every push to `main`, every pull request, nightly
 
+Lint, PHPStan, unit tests and the release build run on PHP 8.2, the plugin's
+minimum, so newer-only syntax or functions fail early. Psalm runs on PHP 8.4
+because Psalm itself needs 8.3.16 or later.
+
 | Job | What it runs | What it protects |
 |---|---|---|
-| Lint and version check | `php -l`, `composer validate --strict`, PHPCS (WordPress, WordPress-Docs, PHPCompatibilityWP for PHP 8.3+), `bin/version.php check`, ESLint (with required JSDoc), Stylelint, `npm run build` | Coding and documentation standards; the version is valid SemVer and matches everywhere |
+| Lint and version check | `php -l`, `composer validate --strict`, PHPCS (WordPress, WordPress-Docs, PHPCompatibilityWP for PHP 8.2+), `bin/version.php check`, ESLint (with required JSDoc), Stylelint, `npm run build` | Coding and documentation standards; the version is valid SemVer and matches everywhere |
 | PHPStan | PHPStan at `level: max` with WordPress stubs | Type errors and wrong WordPress API use |
 | Psalm taint analysis | Psalm 7 taint analysis of the plugin, then of `tests/taint-canary` | User input reaching SQL, HTML, redirects, headers or outbound HTTP. The canary must still be detected, so a broken Psalm setup cannot pass silently |
 | Semgrep | `bin/semgrep-check.sh` (custom rules, each with fixtures that must and must not match), then the registry rule packs `p/php` and `p/javascript` | Project rules: `$wpdb->prepare()`, REST `permission_callback`, nonce and capability checks in handlers, escaped output, HTTP only through the wrapper, no `unserialize`, `eval` or shell calls, the `socdis_` prefix |
-| Unit tests, coverage and mutation testing | PHPUnit unit suite with PCOV coverage; `bin/check-coverage.php` (at least 90% line coverage for `src/Permissions` and `src/Workflow`); Infection (MSI at least 85%, covered-code MSI at least 90%) | Permission and state-machine rules are tested, and the tests fail when the code is changed |
-| Integration and security | PHPUnit integration and security suites in wp-env, for PHP 8.3, 8.4 and 8.5 against WordPress 7.1, 7.2 and trunk. Trunk is allowed to fail | Behaviour inside real WordPress, including access-control tests |
+| Unit tests, coverage and mutation testing | PHPUnit unit suite with PCOV coverage; `bin/check-coverage.php` (at least 90% line coverage for `src/Permissions` and `src/Workflow`); Infection on PHP 8.4 (MSI at least 85%, covered-code MSI at least 90%) | Permission and state-machine rules are tested, and the tests fail when the code is changed |
+| Integration and security | PHPUnit integration and security suites in wp-env, for PHP 8.2, 8.3, 8.4 and 8.5 against WordPress 7.1, 7.2 and trunk. Trunk is allowed to fail | Behaviour inside real WordPress, including access-control tests |
 | End-to-end | Playwright against wp-env | The admin UI works for administrators and is refused to others |
 | Package | Builds the ZIP stamped `X.Y.Z-dev.<run>.g<sha>`, runs gitleaks on its contents, writes and checks its SBOM, runs Plugin Check on it, and uploads it | Nothing from the development tree or no secret ships; the SBOM lists every bundled package; WordPress.org plugin checks pass |
 | Dependency audit and licences | `composer audit` (plugin and Psalm tool), `npm audit --audit-level=high`, `bin/check-licenses.php` | No known-vulnerable dependency; shipped dependencies are GPL-compatible |
@@ -99,8 +103,12 @@ log and fail the job instead of being uploaded to code scanning.
 - **Psalm lives in `tools/psalm`.** Psalm 7 needs PHP 8.3.16 or later, and its
   dependencies would otherwise constrain the plugin's. Its own `composer.json`
   keeps them apart. CI runs it on PHP 8.4.
+- **Infection lives in `tools/infection`.** Infection 0.33 and later need PHP
+  8.3, and the plugin's dependencies must install on PHP 8.2. The unit job runs
+  the tests and coverage on 8.2, then switches to 8.4 for Infection, which runs
+  the plugin's own `vendor/bin/phpunit`.
 - **PHPCompatibility 9.3.5** is the latest stable release and has no sniffs for
-  PHP 8.x features. PHPStan (with `phpVersion: 80300`) and the PHP 8.3 to 8.5
+  PHP 8.x features. PHPStan (with `phpVersion: 80200`) and the PHP 8.2 to 8.5
   test matrix catch incompatibilities instead.
 - **The `socdis_` prefix** is checked twice. WPCS's `PrefixAllGlobals` sniff
   covers global functions, constants, variables and hooks. The Semgrep rule
