@@ -394,7 +394,11 @@ export function CropDialog( { item, facts, crop, onApply, onClose } ) {
 			<div
 				className="socdis-crop"
 				ref={ area }
-				style={ { aspectRatio: `${ item.width } / ${ item.height }` } }
+				style={ {
+					aspectRatio: `${ item.width } / ${ item.height }`,
+					// The width follows the height left in the dialog (about 70% of the window, less its own rows), so a tall image keeps its shape and the buttons stay in view.
+					width: `min(100%, calc(max(200px, 70vh - 310px) * ${ item.width } / ${ item.height }))`,
+				} }
 			>
 				<img src={ item.url } alt="" draggable={ false } />
 				<div
