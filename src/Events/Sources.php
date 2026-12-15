@@ -42,7 +42,7 @@ final class Sources {
 	 */
 	public static function shared(): Sources {
 		if ( null === self::$shared ) {
-			self::$shared = new self( array( new EventsManagerSource(), new EventsCalendarSource() ) );
+			self::$shared = new self( array( new EventsManagerSource(), new EventsCalendarSource(), new DiviEventsSource() ) );
 		}
 		return self::$shared;
 	}
@@ -88,7 +88,7 @@ final class Sources {
 		 *
 		 * @since 2.0.0
 		 *
-		 * @param array<int, EventSource> $sources The sources: Events Manager and The Events Calendar.
+		 * @param array<int, EventSource> $sources The sources: Events Manager, The Events Calendar and Divi Events Extended.
 		 */
 		$listed        = apply_filters( 'socdis_event_sources', $this->core );
 		$this->sources = array();

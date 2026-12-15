@@ -4,7 +4,8 @@ A WordPress plugin that shares your content to Facebook Pages, Instagram,
 Threads, Bluesky and Discord through each platform's official API. Every
 connected account has its own permission grants (create, send, approve, manage,
 delete), with approvals, scheduling, edit sync, deletion and an audit log.
-Events of an events plugin (Events Manager, The Events Calendar) can be made
+Events of an events plugin (Events Manager, The Events Calendar, Divi Events
+Extended) can be made
 as events in a Discord server and on a Ride with GPS club account.
 
 > Status: version 1.0.0, the first stable release since 0.1.0. All eight build phases are done, the last being a security review of every endpoint and action. The platform adapters are tested against scripted answers, not yet against the live services, so treat a first post on each platform as a test. The same goes for event sync and for Discord's bot connection (both new in 2.0.0): they have not yet run against Discord, Ride with GPS or a site with a real events plugin. What could not be done or differs from the original brief is listed in [docs/SPEC-DIFFERENCES.md](docs/SPEC-DIFFERENCES.md).
@@ -193,7 +194,7 @@ Limits: 500 characters (emoji count as more than one); JPEG or PNG images up to 
 
 ## Sharing events
 
-Social Dispatch has no events of its own. It reads the events of an events plugin, [Events Manager](https://wordpress.org/plugins/events-manager/) or [The Events Calendar](https://wordpress.org/plugins/the-events-calendar/), and makes them as events on **Discord** and **Ride with GPS** accounts. It works one way: from WordPress to the platform. Facebook and Strava are not supported, because neither offers a way for a plugin to make events.
+Social Dispatch has no events of its own. It reads the events of an events plugin, [Events Manager](https://wordpress.org/plugins/events-manager/), [The Events Calendar](https://wordpress.org/plugins/the-events-calendar/) or [Divi Events Extended](https://diviextended.com/product/divi-events-extended/), and makes them as events on **Discord** and **Ride with GPS** accounts. It works one way: from WordPress to the platform. Facebook and Strava are not supported, because neither offers a way for a plugin to make events.
 
 1. Under **Social Dispatch → Settings → Content that can be shared**, tick the events plugin's content type (it is marked "events of …") and save.
 2. Edit the event in WordPress and save it. The **Share this event** button in the **Social Dispatch** box on its edit screen opens a pop-up over the event, where you add the accounts; closing it leaves you on the event. (In the block editor the sidebar panel does the same.)
@@ -205,6 +206,7 @@ Social Dispatch has no events of its own. It reads the events of an events plugi
 - **A date removed in WordPress** is removed from the platform only by someone who holds Delete on the account; otherwise it stays and is marked "no longer in WordPress". Moving an event to the trash never removes anything from a platform.
 - **On Discord you choose what the event becomes**, on the account's card: **An event** (a server event, which is what happens unless you choose otherwise), **A message** (an ordinary post in the channel), or **An event and a message**. With both, the event is made first and then one message is posted in the channel, with the event's name as its text unless you write another; a repeating event gets one message, not one per date. The choice is part of what is approved, and cannot change once the share is live.
 - An event shared to any other account (Bluesky, Facebook and so on) is posted there as an ordinary post.
+- **Divi Events Extended**: its own events (DE Events) are read with their venue and repeat rule. An online event's link is never shared, because that plugin can keep it for people who booked; a time "to be announced" is shared as a day without a time; marking an event cancelled or postponed there does not cancel it on a platform. If you have it show The Events Calendar's events instead, tick The Events Calendar's content type. Its reader was written from the plugin's code (1.3.1) and has not been run with the plugin, which needs Divi.
 - Repeating events of The Events Calendar need its Pro add-on, and are untested. Another events plugin can be added by a developer through the `socdis_event_sources` filter ([docs/HOOKS.md](docs/HOOKS.md)).
 
 ## Settings

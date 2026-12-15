@@ -162,7 +162,7 @@ with GPS).
 
 | Parameter | Type | Description |
 |---|---|---|
-| `$sources` | `array<int, SocialDispatch\Events\EventSource>` | The sources: Events Manager and The Events Calendar. An entry that does not implement the interface, or whose `slug()` does not match `^[a-z][a-z0-9_]{0,31}$`, is ignored. |
+| `$sources` | `array<int, SocialDispatch\Events\EventSource>` | The sources: Events Manager, The Events Calendar and Divi Events Extended. An entry that does not implement the interface, or whose `slug()` does not match `^[a-z][a-z0-9_]{0,31}$`, is ignored. |
 
 Since 2.0.0. A source names its post types and reads one post into a
 `SocialDispatch\Events\EventDetails`: description, time zone, place, whether

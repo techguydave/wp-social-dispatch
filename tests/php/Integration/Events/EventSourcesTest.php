@@ -1,6 +1,6 @@
 <?php
 /**
- * Tests for reading events from Events Manager and The Events Calendar.
+ * Tests for reading events from Events Manager and The Events Calendar, and for the registry of sources.
  *
  * @package SocialDispatch\Tests
  * @since   2.0.0
@@ -37,12 +37,12 @@ final class EventSourcesTest extends IntegrationTestCase {
 	private const NOW = 4102444800;
 
 	/**
-	 * The post types the two plugins register.
+	 * The post types the events plugins register.
 	 *
 	 * @since 2.0.0
 	 * @var list<string>
 	 */
-	private const TYPES = array( 'event', 'event-recurring', 'location', 'tribe_events', 'tribe_venue' );
+	private const TYPES = array( 'event', 'event-recurring', 'location', 'tribe_events', 'tribe_venue', 'de_event' );
 
 	/**
 	 * Registers the plugins' post types and creates their tables, as real tables so that SHOW TABLES sees them.
@@ -593,12 +593,13 @@ final class EventSourcesTest extends IntegrationTestCase {
 		$sources = Sources::shared();
 		$sources->flush();
 
-		$this->assertSame( array( 'events_manager', 'the_events_calendar' ), array_keys( $sources->all() ) );
+		$this->assertSame( array( 'events_manager', 'the_events_calendar', 'divi_events_extended' ), array_keys( $sources->all() ) );
 		unregister_post_type( 'tribe_events' );
 		$this->assertSame(
 			array(
 				'event'           => 'Events Manager',
 				'event-recurring' => 'Events Manager',
+				'de_event'        => 'Divi Events Extended',
 			),
 			$sources->post_types()
 		);
@@ -613,7 +614,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 
 		add_filter( 'socdis_event_sources', '__return_false' );
 		$sources->flush();
-		$this->assertCount( 2, $sources->all(), 'A filter that returns no list leaves the plugin\'s own sources.' );
+		$this->assertCount( 3, $sources->all(), 'A filter that returns no list leaves the plugin\'s own sources.' );
 		remove_filter( 'socdis_event_sources', '__return_false' );
 		remove_filter( 'socdis_event_sources', $junk );
 	}
