@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.1.0-beta.1] - 2026-12-15
+
 ### Added
 
 - A **Social Dispatch** box on WordPress's own Dashboard for everyone who uses the plugin: posts by state, the next three to go out, the latest failures, and links to the plugin's screens.
