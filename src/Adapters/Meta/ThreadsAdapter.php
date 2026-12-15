@@ -202,7 +202,7 @@ final class ThreadsAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * How to set this platform up, as the README has it, for the connect form.
+	 * How to set this platform up, as docs/CONNECTING-ACCOUNTS.md has it, for the connect form.
 	 *
 	 * @since 0.2.0
 	 *

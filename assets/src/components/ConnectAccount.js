@@ -32,8 +32,8 @@ import { errorMessage, get, send } from '../api';
 import { PlatformIcon } from './PlatformIcon';
 
 /**
- * Shows a platform's setup steps: the same ones as its README section, with a
- * direct link to where its developer app or credential is created.
+ * Shows a platform's setup steps: the same ones as its section of
+ * docs/CONNECTING-ACCOUNTS.md, with a direct link to where its developer app or credential is created.
  *
  * @param {Object} props          Component props.
  * @param {Object} props.platform The platform, as `GET /platforms` lists it.
