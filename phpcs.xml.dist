@@ -25,9 +25,9 @@
 	<arg name="cache" value=".phpcs.cache"/>
 	<arg value="sp"/>
 
-	<!-- Supported versions: PHP 8.2+ and WordPress 7.1+. -->
+	<!-- Supported versions: PHP 8.2+ and WordPress 7.2+. -->
 	<config name="testVersion" value="8.2-"/>
-	<config name="minimum_wp_version" value="7.1"/>
+	<config name="minimum_wp_version" value="7.2"/>
 
 	<rule ref="WordPress"/>
 	<rule ref="WordPress-Docs"/>

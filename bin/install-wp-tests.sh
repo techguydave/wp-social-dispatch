@@ -9,7 +9,7 @@
 #
 # Usage: bin/install-wp-tests.sh <wordpress-branch> [target-dir]
 #   <wordpress-branch>  A branch of github.com/WordPress/WordPress, the built
-#                       distribution: `7.1-branch`, `7.2-branch` or `master`.
+#                       distribution: `7.2-branch` or `master`.
 #   [target-dir]        Where to put the files (default: $RUNNER_TEMP/wp-tests).
 #
 # Database settings come from the environment: WP_TESTS_DB_NAME
@@ -33,7 +33,7 @@ db_password="${WP_TESTS_DB_PASSWORD-root}"
 db_host="${WP_TESTS_DB_HOST:-127.0.0.1}"
 
 # The test library lives in wordpress-develop, whose branches are named after
-# the release (`7.1`) where the built repository says `7.1-branch`, and whose
+# the release (`7.2`) where the built repository says `7.2-branch`, and whose
 # main branch is `trunk` where the built repository says `master`.
 case "${wp_branch}" in
 	master)

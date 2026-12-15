@@ -1,7 +1,7 @@
 === Social Dispatch ===
 Contributors: techguydave
 Tags: social media, scheduling, approval workflow, bluesky, threads
-Requires at least: 7.1
+Requires at least: 7.2
 Tested up to: 7.2
 Requires PHP: 8.2
 Stable tag: 1.2.0-beta.1

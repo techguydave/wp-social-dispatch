@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - What "Publish all drafts" does is now a tooltip on the button instead of a line of text under it.
 - **Previews look like each platform**: Facebook, Instagram, Threads, Bluesky and Discord each lay out the account name, text, media and link card in their own way. They are drawn by the plugin itself: nothing is loaded from the platforms.
 - Under the post text, a counter shows the text against the shortest limit of the accounts it goes to.
+- The plugin now requires WordPress 7.2 or later (was 7.1).
 
 ## [1.2.0-beta.1] - 2026-12-15
 

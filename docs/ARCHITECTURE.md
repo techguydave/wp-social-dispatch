@@ -2,7 +2,7 @@
 
 Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 3, the REST routes and screens marked in section 9 as of Phase 4, the send and poll job handlers, the five platform adapters, the mock adapter and account connection as of Phase 5, and the edit and delete jobs, the daily health job, notifications and the trash rules (threat 23) as of Phase 6, and one record per share with the Social Posts list as of Phase 10 (1.2.0). Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
 
-**Baseline:** WordPress 7.2 is the current stable release. Plugin header: `Requires at least: 7.1`, `Requires PHP: 8.2`, `Update URI: false`. CI tests PHP 8.2 to 8.5 against WordPress 7.1, 7.2 and trunk (see [Decisions made](#12-decisions-made)).
+**Baseline:** WordPress 7.2 is the current stable release. Plugin header: `Requires at least: 7.2`, `Requires PHP: 8.2`, `Update URI: false`. CI tests PHP 8.2 to 8.5 against WordPress 7.2 and trunk (see [Decisions made](#12-decisions-made)).
 
 ## 1. Components
 
@@ -591,7 +591,7 @@ Decided on 2026-12-13 after the Phase 1 review.
 
 1. **Different-approver rule:** approvers may edit a pending target and then approve it. The setting blocks only the author and the last editor under Create rights (section 4.2).
 2. **Minimum PHP:** 8.2 (lowered from 8.3 on 2026-12-14 so the plugin runs on hosts still on 8.2). CI tests 8.2, 8.3, 8.4 and 8.5. Code must not use PHP 8.3-only features such as typed class constants, `#[\Override]`, `json_validate()` or dynamic class constant fetch.
-3. **Minimum WordPress:** 7.1. CI tests 7.1 and 7.2 as blocking, trunk as non-blocking.
+3. **Minimum WordPress:** 7.2 (raised from 7.1 on 2026-12-15: Dave's site runs 7.2, and 7.2 changed admin tab styles). CI tests 7.2 as blocking, trunk as non-blocking.
 4. **Mutation score gate:** at least 85% MSI and 90% covered-code MSI on `Permissions` and `Workflow`.
 5. **Instagram tokens:** since 2026-12-14 (Dave's decision) Instagram connects through the Instagram API with unified login and stores the Business Integration System User token it returns, with an expiry only when the app's configuration gives it one. Nothing about it has been run against Meta, and delete is documented for the older login only (PLATFORM-CAPABILITIES.md, "Items to confirm with live calls").
 6. **Send holders may reschedule, unschedule and retry;** Create-based access requires `edit_post` on the item; approved content is not edited in place (section 4.2 additions 1 to 3).
