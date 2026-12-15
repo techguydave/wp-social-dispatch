@@ -8,8 +8,10 @@
  * the browser tests, so this file stands in for both: two post types whose
  * posts are events at fixed dates (one edited in the block editor, one on the
  * classic edit screen, as most events plugins' are), and the scripted
- * platform the PHP tests use (docs/ARCHITECTURE.md, section 13). It is not
- * part of the release ZIP.
+ * platform the PHP tests use (docs/ARCHITECTURE.md, section 13). It also
+ * lets an administrator run the due jobs on request, so a browser test can
+ * have an event live without waiting for the site's own queue runner. It is
+ * not part of the release ZIP.
  *
  * @package SocialDispatch\Tests
  * @since   2.0.0
@@ -151,5 +153,25 @@ add_filter(
 			}
 		};
 		return $sources;
+	}
+);
+
+add_action(
+	'rest_api_init',
+	static function (): void {
+		register_rest_route(
+			'socdis-e2e/v1',
+			'/queue',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static function (): bool {
+					return current_user_can( 'manage_options' );
+				},
+				'callback'            => static function (): array {
+					// The same run the site's own queue runner makes, only now.
+					return array( 'ran' => class_exists( '\ActionScheduler' ) ? \ActionScheduler::runner()->run() : 0 );
+				},
+			)
+		);
 	}
 );

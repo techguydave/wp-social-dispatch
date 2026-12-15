@@ -1451,6 +1451,21 @@
 	}
 }
 
+// The warning that comes up after a save on the classic edit screen, where the block editor's own toasts do not exist.
+// Fixed to the bottom of the window so it is seen wherever the page is scrolled to; above the admin bar, below a dialog.
+.socdis-toast {
+	bottom: 24px;
+	left: 50%;
+	max-width: calc(100vw - 32px);
+	position: fixed;
+	transform: translateX(-50%);
+	z-index: 99999;
+
+	&__warning {
+		border-left: 4px solid #dba617;
+	}
+}
+
 // The item panel's own sections are white cards, so the dialog behind them is the admin's grey, as on the Social Posts page.
 .socdis-share-modal {
 	background: #f0f0f1;

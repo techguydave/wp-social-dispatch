@@ -12,7 +12,7 @@
 /**
  * WordPress dependencies
  */
-import { Button, Modal } from '@wordpress/components';
+import { Button, Modal, Snackbar } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
@@ -20,6 +20,12 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { stateLabel } from '../labels';
+import {
+	firstSight,
+	wordingAction,
+	wordingMessage,
+	wordingToReview,
+} from '../wording';
 import { ItemPanel, useItemTargets } from './ItemPanel';
 import { AccountName } from './PlatformIcon';
 
@@ -68,6 +74,8 @@ export function isPending( target ) {
  * Saving an event sends its changes to the platforms a little later, from the
  * queue. Until that has happened the box says so and looks again by itself,
  * so the person who saved sees the platforms catch up without reloading.
+ * Wording written for one account is not changed with the event; a toast
+ * says so once after the save and leads to the dialog.
  *
  * @param {Object}  props         Component props.
  * @param {number}  props.itemId  The post being edited.
@@ -81,6 +89,14 @@ export function ShareBox( { itemId, isEvent = false } ) {
 	const polls = useRef( 0 );
 	const targets = useItemTargets( itemId, false, refresh );
 	const waiting = ! open && !! targets && targets.some( isPending );
+	const [ toast, setToast ] = useState( null );
+
+	useEffect( () => {
+		const review = wordingToReview( targets );
+		if ( review && firstSight( itemId, review.token ) ) {
+			setToast( review );
+		}
+	}, [ targets, itemId ] );
 
 	useEffect( () => {
 		if ( ! waiting || polls.current >= POLL_LIMIT ) {
@@ -161,6 +177,27 @@ export function ShareBox( { itemId, isEvent = false } ) {
 					{ label }
 				</Button>
 			</p>
+			{ toast && ! open && (
+				<div className="socdis-toast">
+					<Snackbar
+						className="socdis-toast__warning"
+						politeness="assertive"
+						explicitDismiss
+						onRemove={ () => setToast( null ) }
+						actions={ [
+							{
+								label: wordingAction(),
+								onClick: () => {
+									setToast( null );
+									setOpen( true );
+								},
+							},
+						] }
+					>
+						{ wordingMessage( toast.accounts ) }
+					</Snackbar>
+				</div>
+			) }
 			{ open && (
 				<Modal
 					title={ label }

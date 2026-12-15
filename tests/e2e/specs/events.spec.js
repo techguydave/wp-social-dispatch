@@ -335,4 +335,103 @@ test.describe( 'Events', () => {
 			'Not shared to any account yet.'
 		);
 	} );
+
+	test( 'saving a live event warns once about wording written for one account', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		// The event of the test before has a description of its own on the events account; now it goes live.
+		await requestUtils.rest( {
+			method: 'POST',
+			path: `/social-dispatch/v1/items/${ classicId }/publish`,
+		} );
+		await requestUtils.rest( {
+			method: 'POST',
+			path: '/socdis-e2e/v1/queue',
+		} );
+
+		await admin.visitAdminPage(
+			'post.php',
+			`post=${ classicId }&action=edit`
+		);
+		const box = page.locator( '#socdis-share' );
+		await expect( box ).toContainText( 'Sent' );
+		const toast = page.locator( '.socdis-toast' );
+		await expect( toast ).toHaveCount( 0 );
+
+		// Changing the event is never held back: it saves as usual, and the toast says what was left as it is.
+		await page
+			.locator( '#title' )
+			.fill( `Night ride, new start ${ Date.now() }` );
+		await page.locator( '#publish' ).click();
+		await expect( page.locator( '#message' ) ).toContainText( 'updated' );
+		await expect( toast ).toContainText(
+			`The wording written for ${ label } was kept as it is: update it with the new details.`
+		);
+
+		// The toast leads to the wording, in the dialog over the event.
+		await toast
+			.getByRole( 'button', { name: 'Review the wording' } )
+			.click();
+		const dialog = page.getByRole( 'dialog', { name: 'Share this event' } );
+		await expect(
+			dialog.locator( '.socdis-target' ).getByLabel( 'Event description' )
+		).toHaveValue( 'Bring a rain jacket.' );
+		await expect( toast ).toHaveCount( 0 );
+
+		// It belongs to that save: looking at the event again does not bring it back.
+		await page.reload();
+		await expect( box ).toContainText( label );
+		await expect( toast ).toHaveCount( 0 );
+	} );
+
+	test( 'the block editor gives the same warning after a save, without a reload', async ( {
+		admin,
+		editor,
+		page,
+		requestUtils,
+	} ) => {
+		// The repeating event has a description of its own on the events account; now it goes live.
+		await requestUtils.rest( {
+			method: 'POST',
+			path: `/social-dispatch/v1/items/${ seriesId }/publish`,
+		} );
+		await requestUtils.rest( {
+			method: 'POST',
+			path: '/socdis-e2e/v1/queue',
+		} );
+
+		await admin.visitAdminPage(
+			'post.php',
+			`post=${ seriesId }&action=edit`
+		);
+		await editor.setPreferences( 'core/edit-post', {
+			welcomeGuide: false,
+		} );
+		const toast = page
+			.locator( '.components-snackbar' )
+			.filter( { hasText: 'The wording written for' } );
+		await editor.canvas
+			.getByRole( 'textbox', { name: 'Add title' } )
+			.fill( `Weekly spin, new route ${ Date.now() }` );
+		await expect( toast ).toHaveCount( 0 );
+		await page
+			.getByRole( 'region', { name: 'Editor top bar' } )
+			.getByRole( 'button', { name: 'Save', exact: true } )
+			.click();
+		await expect( toast ).toContainText(
+			`The wording written for ${ label } was kept as it is: update it with the new details.`
+		);
+
+		// It leads to the sidebar, where that wording is.
+		await toast
+			.getByRole( 'button', { name: 'Review the wording' } )
+			.click();
+		await expect(
+			page
+				.locator( '.socdis-sidebar .socdis-target' )
+				.getByLabel( 'Event description' )
+		).toHaveValue( 'Bring lights and a spare tube.' );
+	} );
 } );

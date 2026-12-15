@@ -12,6 +12,7 @@
  */
 import { Button, Notice } from '@wordpress/components';
 import { useDispatch, useSelect } from '@wordpress/data';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import {
 	PluginDocumentSettingPanel,
 	PluginPrePublishPanel,
@@ -27,6 +28,12 @@ import { registerPlugin } from '@wordpress/plugins';
 import { ItemPanel, useItemTargets } from './components/ItemPanel';
 import { AccountName } from './components/PlatformIcon';
 import { stateLabel } from './labels';
+import {
+	firstSight,
+	wordingAction,
+	wordingMessage,
+	wordingToReview,
+} from './wording';
 import './style.scss';
 
 /**
@@ -187,12 +194,73 @@ export function PrePublish() {
 }
 
 /**
+ * The ID of the editor notice about wording written for one account, so a later one replaces it.
+ */
+const WORDING_NOTICE = 'socdis-event-wording';
+
+/**
+ * Warns, after an event is saved, about accounts whose own wording did not follow the change.
+ *
+ * The editor saves without reloading, so this looks at the post's targets
+ * again each time a save ends (the post's own, and the one of the boxes an
+ * events plugin adds below it) and raises a toast when the server says such
+ * wording needs a look.
+ *
+ * @return {null} Nothing is drawn here; the editor shows the notice.
+ */
+export function WordingWatch() {
+	const { postId, isNew } = usePost();
+	const saving = useSelect( ( select ) => {
+		const editor = select( 'core/editor' );
+		const screen = select( 'core/edit-post' );
+		return (
+			( editor.isSavingPost() && ! editor.isAutosavingPost() ) ||
+			Boolean(
+				screen && screen.isSavingMetaBoxes && screen.isSavingMetaBoxes()
+			)
+		);
+	}, [] );
+	const [ refresh, setRefresh ] = useState( 0 );
+	const wasSaving = useRef( false );
+	const targets = useItemTargets( postId, isNew, refresh );
+	const { createWarningNotice } = useDispatch( 'core/notices' );
+	const { openGeneralSidebar } = useDispatch( 'core/edit-post' );
+
+	useEffect( () => {
+		if ( wasSaving.current && ! saving ) {
+			setRefresh( ( count ) => count + 1 );
+		}
+		wasSaving.current = saving;
+	}, [ saving ] );
+
+	useEffect( () => {
+		const review = wordingToReview( targets );
+		if ( ! review || ! firstSight( postId, review.token ) ) {
+			return;
+		}
+		createWarningNotice( wordingMessage( review.accounts ), {
+			id: WORDING_NOTICE,
+			type: 'snackbar',
+			explicitDismiss: true,
+			actions: [
+				{
+					label: wordingAction(),
+					onClick: () => openGeneralSidebar( SIDEBAR ),
+				},
+			],
+		} );
+	}, [ targets, postId, createWarningNotice, openGeneralSidebar ] );
+
+	return null;
+}
+
+/**
  * The sidebar's content for the post being edited.
  *
  * A post that was never saved has no stable content to share yet, so the
  * panel waits for the first save.
  *
- * @return {Element} The sidebar, with the summary and the pre-publish reminder.
+ * @return {Element} The sidebar, with the summary, the pre-publish reminder and the watch for wording that a change left behind.
  */
 export function Sidebar() {
 	const { postId, isNew } = usePost();
@@ -222,6 +290,7 @@ export function Sidebar() {
 			</PluginSidebar>
 			<Summary />
 			<PrePublish />
+			<WordingWatch />
 		</>
 	);
 }

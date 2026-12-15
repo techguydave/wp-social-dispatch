@@ -23,6 +23,7 @@ use SocialDispatch\Adapters\Result;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\Scrubber;
 use SocialDispatch\Permissions\Action;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\Settings;
 use SocialDispatch\Targets\EffectiveContent;
 use SocialDispatch\Targets\ItemState;
@@ -332,7 +333,7 @@ final class EventSync {
 	 * @since 2.0.0
 	 *
 	 * @param Target $target The target.
-	 * @return array{series: bool, all_day: bool, timezone: string, location: string, description: string, routes: bool, window: int, out_of_date: bool, choice: bool, as: string, message_url: string, dates: list<array{key: string, start: string, end: string, status: string, url: string}>}|null The summary; null when the target could not make an event. `choice` says the account also posts messages; `as` is what the author chose there ("event", "message" or "both"); `message_url` is the address of the message live beside the event, or empty.
+	 * @return array{series: bool, all_day: bool, timezone: string, location: string, description: string, routes: bool, window: int, out_of_date: bool, wording: list<string>, review: int, choice: bool, as: string, message_url: string, dates: list<array{key: string, start: string, end: string, status: string, url: string}>}|null The summary; null when the target could not make an event. `wording` lists what was written for this account and so does not follow the event ("name", "description", "message"); `review` is set when the event changed a moment ago, or the platform is behind, while the target is live with such wording: the time of the change, or 1 when only the platform's state tells. `choice` says the account also posts messages; `as` is what the author chose there ("event", "message" or "both"); `message_url` is the address of the message live beside the event, or empty.
 	 */
 	public function summary( Target $target ): ?array {
 		$now  = $this->clock->now();
@@ -358,7 +359,11 @@ final class EventSync {
 			}
 		}
 		usort( $dates, static fn ( array $a, array $b ): int => strcmp( $a['start'], $b['start'] ) );
-		$link = $this->effective->resolve( $target->with_override( null ) )['link'];
+		$link    = $this->effective->resolve( $target->with_override( null ) )['link'];
+		$behind  = $this->needs_update( $target );
+		$wording = $this->events->own_wording( $target );
+		// Wording of the account's own stays as written when the event changes, so its author is asked to look at it.
+		$review = State::Sent === $target->state && array() !== $wording ? max( RecentChange::at( Records::content_post( $target->item_id ) ), $behind ? 1 : 0 ) : 0;
 		return array(
 			'series'      => $details->series,
 			'all_day'     => $details->all_day,
@@ -368,7 +373,9 @@ final class EventSync {
 			'description' => EventContent::fit( $details->description, $caps->event_description, $link ),
 			'routes'      => $caps->event_routes,
 			'window'      => Settings::event_window(),
-			'out_of_date' => $this->needs_update( $target ),
+			'out_of_date' => $behind,
+			'wording'     => $wording,
+			'review'      => $review,
 			'choice'      => $choice,
 			'as'          => $this->events->mode( $target ),
 			'message_url' => null !== $message && $message->is_live() ? (string) $message->remote_url : '',

@@ -12,6 +12,7 @@ namespace SocialDispatch\Events;
 
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Adapters\Capabilities;
+use SocialDispatch\Adapters\Embed;
 use SocialDispatch\Adapters\Event;
 use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Adapters\TextMeter;
@@ -199,6 +200,43 @@ final class EventContent {
 			return null;
 		}
 		return self::settings( ( $target->override ?? array() )['event'] ?? null )['announcement'] ?? $name;
+	}
+
+	/**
+	 * The parts of an event's wording that were written for a target's account.
+	 *
+	 * Such wording does not follow the event in WordPress: when the event
+	 * changes, its date, time and place are updated on the platform and the
+	 * wording stays as its author wrote it. The screens use this to say so.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Target $target The target.
+	 * @return list<'name'|'description'|'message'> The parts, in that order; empty when everything follows the event, or the account's platform makes no events.
+	 */
+	public function own_wording( Target $target ): array {
+		$mode = $this->mode( $target );
+		if ( '' === $mode ) {
+			return array();
+		}
+		$override = $target->override ?? array();
+		$own      = self::settings( $override['event'] ?? null );
+		$embed    = Embed::settings( $override['embed'] ?? null );
+		$event    = self::AS_MESSAGE !== $mode;
+		$message  = self::AS_EVENT !== $mode;
+		$text     = is_string( $override['text'] ?? null );
+		$parts    = array();
+		// The text is the event's name, and where only a message goes out it is the message.
+		if ( $event && $text ) {
+			$parts[] = 'name';
+		}
+		if ( $event && isset( $own['description'] ) ) {
+			$parts[] = 'description';
+		}
+		if ( $message && ( ( ! $event && $text ) || ( $event && isset( $own['announcement'] ) ) || isset( $embed['title'] ) || isset( $embed['description'] ) ) ) {
+			$parts[] = 'message';
+		}
+		return $parts;
 	}
 
 	/**
