@@ -486,4 +486,48 @@ final class SyncJobTest extends IntegrationTestCase {
 		$this->assertSame( State::DeleteFailed, $this->target( $deleting )->state );
 		$this->assertSame( State::Deleting, $this->target( $fresh )->state, 'A job that has only just started is left alone.' );
 	}
+
+	/**
+	 * Rule (Phase 13): an author may turn the embed on or change it on a sent post; the files and how each image was prepared stay as sent, whatever the request asks.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @return void
+	 */
+	public function test_a_live_edit_may_change_the_embed_but_not_the_files(): void {
+		$id    = $this->sent( 'Sale' );
+		$image = self::factory()->attachment->create_upload_object( DIR_TESTDATA . '/images/canola.jpg' );
+		$this->assertIsInt( $image );
+		$kept = array(
+			'text'  => 'Sale',
+			'media' => array( $image ),
+			'edits' => array( (string) $image => array( 'crop' => array( 0, 0, 1, 0.9 ) ) ),
+		);
+		$wpdb = Schema::db();
+		$wpdb->update( Schema::targets(), array( 'override' => (string) wp_json_encode( $kept ) ), array( 'id' => $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- the test stands in for a post sent with files.
+
+		$response = $this->rest(
+			$this->user,
+			'POST',
+			'/targets/' . $id,
+			array(
+				'override' => array(
+					'text'  => 'Sale, now on',
+					'embed' => array( 'title' => 'Spring sale' ),
+					'media' => array(),
+					'edits' => array(),
+				),
+			)
+		);
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$this->assertSame(
+			array(
+				'text'  => 'Sale, now on',
+				'embed' => array( 'title' => 'Spring sale' ),
+				'media' => array( $image ),
+				'edits' => array( (string) $image => array( 'crop' => array( 0, 0, 1, 0.9 ) ) ),
+			),
+			$this->target( $id )->override
+		);
+	}
 }

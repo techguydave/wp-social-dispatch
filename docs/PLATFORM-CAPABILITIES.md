@@ -176,7 +176,7 @@ All rows are **[P]**, read from the `discord/discord-api-docs` repository, unles
 | Accepted hosts | `discord.com`, `discordapp.com`, `ptb.discord.com`, `canary.discord.com` on HTTPS, path `/api/webhooks/{numeric id}/{token}`. Requests are always sent to `discord.com`. [U: host list is from long-standing practice, not a doc statement] |
 | Publish | `POST /webhooks/{id}/{token}?wait=true` returns the message object including its ID. Without `wait`, the call returns 204 and "a message that is not saved does not return an error". |
 | Content | "the message contents (up to 2000 characters)". At least one of content, embeds, files or poll is required. |
-| Embeds | Up to 10. Title 256, description 4,096, field value 1,024, footer 2,048 characters; all embeds together at most 6,000 characters. |
+| Embeds | Up to 10. Title 256, description 4,096, field value 1,024, footer 2,048 characters; all embeds together at most 6,000 characters. Leading and trailing whitespace is trimmed before counting. An embed's `image.url` may be `attachment://{filename}`, naming a file uploaded with the message. The plugin sends one embed (since 1.5.0): title, description, URL, colour and image; 256 + 4,096 stays under the 6,000 total. |
 | Files | Default limit 20 MiB per file. Alt text is the attachment `description`, up to 1,024 characters. |
 | Mentions | `allowed_mentions` is always sent with an empty `parse` list so post text cannot ping `@everyone`. |
 | Forum channels | Need `thread_id` or `thread_name`. v1 stores an optional thread ID per account. |
@@ -188,7 +188,9 @@ All rows are **[P]**, read from the `discord/discord-api-docs` repository, unles
 
 - If someone deletes the webhook in Discord, every call returns 404. The account is marked "needs reconnect".
 - A webhook can only edit and delete its own messages, which is all the plugin needs.
-- Discord auto-embeds the first URLs in the content; the plugin does not build link cards for Discord.
+- Discord auto-embeds the first URLs in the content. Without "Send as an embed" the plugin builds no card and leaves that to Discord. With it (since 1.5.0), the link the embed's title opens is left out of the text, so Discord does not draw a second card for it.
+- The embed's image is the message's first image, uploaded as a file and named through `attachment://`. Discord replaces some characters in uploaded file names, so that file is sent under a name of letters, digits, dots, hyphens and underscores only, which the reference repeats exactly.
+- An edit sends `embeds` every time: the embed again, or an empty list to take one away. Leaving the key out would keep the old embed.
 
 ---
 
@@ -208,3 +210,4 @@ Phases 5 and 6 were built and tested against recorded answers shaped like the do
 10. Bluesky video (Phase 6): that `getSession` names the account's server in `didDoc` for an app-password session; that `uploadVideo` accepts the `getServiceAuth` token described in the video tutorial; the shape of its answer for a video it has seen before; the daily video limits.
 11. Instagram and Threads (Phase 6): that `content_publishing_limit` and `threads_publishing_limit` answer with the stored token and the fields the health check asks for.
 12. Facebook and Discord (Phase 6): editing a live post's text with the token or webhook the plugin holds. All five platforms: deleting.
+13. Discord embeds (Phase 13): that an `attachment://` image reference in an edit, which sends no files, still finds the file already on the message; that an edit with an empty `embeds` list lets Discord draw its own link card again for a link in the text.

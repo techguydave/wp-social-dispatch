@@ -73,14 +73,19 @@ final class ContentBuilder {
 			$media[] = $item;
 		}
 
-		$title       = '';
-		$description = '';
-		$post_id     = '' === $resolved['link'] ? 0 : url_to_postid( $resolved['link'] );
-		$post        = $post_id > 0 ? get_post( $post_id ) : null;
-		// Only a published post of this site describes itself here; any other link is described by its own page.
-		if ( $post instanceof \WP_Post && 'publish' === $post->post_status && '' === $post->post_password ) {
-			$title       = wp_strip_all_tags( get_the_title( $post ), true );
-			$description = wp_trim_words( wp_strip_all_tags( strip_shortcodes( '' !== $post->post_excerpt ? $post->post_excerpt : $post->post_content ), true ), 40, '…' );
+		$card  = self::link_card( $resolved['link'] );
+		$embed = null;
+		if ( isset( $resolved['embed'] ) ) {
+			$settings = $resolved['embed'];
+			$images   = array_values( array_filter( $media, static fn ( Media $item ): bool => $item->is_image() ) );
+			// Fields the author left alone follow the shared post; the link and the image are the account's own.
+			$embed = new Embed(
+				$settings['title'] ?? $card['title'],
+				$settings['description'] ?? $card['description'],
+				$resolved['link'],
+				$settings['color'] ?? null,
+				$images[0] ?? null
+			);
 		}
 
 		return new Content(
@@ -88,10 +93,35 @@ final class ContentBuilder {
 			$resolved['link'],
 			$media,
 			$missing,
-			$title,
-			$description,
+			$card['title'],
+			$card['description'],
 			str_replace( '_', '-', get_locale() ),
-			$problems
+			$problems,
+			$embed
+		);
+	}
+
+	/**
+	 * Describes a link for a link card or an embed.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param string $link The link.
+	 * @return array{title: string, description: string} The title and a short description; empty strings when the link is not a published post of this site.
+	 */
+	public static function link_card( string $link ): array {
+		$post_id = '' === $link ? 0 : url_to_postid( $link );
+		$post    = $post_id > 0 ? get_post( $post_id ) : null;
+		// Only a published post of this site describes itself here; any other link is described by its own page.
+		if ( ! $post instanceof \WP_Post || 'publish' !== $post->post_status || '' !== $post->post_password ) {
+			return array(
+				'title'       => '',
+				'description' => '',
+			);
+		}
+		return array(
+			'title'       => wp_strip_all_tags( get_the_title( $post ), true ),
+			'description' => wp_trim_words( wp_strip_all_tags( strip_shortcodes( '' !== $post->post_excerpt ? $post->post_excerpt : $post->post_content ), true ), 40, '…' ),
 		);
 	}
 

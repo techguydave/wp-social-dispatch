@@ -22,6 +22,7 @@ import { __, _n, sprintf } from '@wordpress/i18n';
  */
 import { get, platformFacts, send } from '../api';
 import { Counter } from './Counter';
+import { EmbedFields, embedOverride, storedEmbed } from './EmbedFields';
 import { MediaEdits } from './MediaEdits';
 import { Preview } from './Preview';
 
@@ -125,7 +126,7 @@ export async function pickMedia() {
  * `null` for a field means the target uses the item's own content there.
  *
  * @param {Object} target The target, as the API returned it.
- * @return {{text: ?string, link: ?string, media: ?number[], edits: Object}} The overridden fields, and how images are converted or cropped for this account, by attachment ID.
+ * @return {{text: ?string, link: ?string, media: ?number[], edits: Object, embed: ?Object}} The overridden fields, how images are converted or cropped for this account (by attachment ID), and the embed (null when off).
  */
 export function storedEdit( target ) {
 	const override = target.override || {};
@@ -139,6 +140,7 @@ export function storedEdit( target ) {
 			! Array.isArray( override.edits )
 				? override.edits
 				: {},
+		embed: storedEmbed( override.embed ),
 	};
 }
 
@@ -165,6 +167,9 @@ export function overrideFor( target, edit ) {
 	if ( edit.edits && Object.keys( edit.edits ).length ) {
 		override.edits = edit.edits;
 	}
+	if ( edit.embed ) {
+		override.embed = embedOverride( edit.embed );
+	}
 	return override;
 }
 
@@ -176,22 +181,37 @@ export function overrideFor( target, edit ) {
  * @param {Object}  edit      The fields overridden for this account, as `storedEdit()` shapes them.
  * @param {?string} itemText  The item's text as typed so far, when it is edited on the same screen; otherwise null.
  * @param {Object}  mediaInfo What is known about attachments, by ID.
- * @return {{text: string, link: string, media: number[], mediaItems: Object[], inheritedText: string, inherited: Object}} What is posted.
+ * @return {{text: string, link: string, media: number[], mediaItems: Object[], inheritedText: string, inherited: Object, embed: ?Object}} What is posted; `embed` is the card as sent, or null.
  */
 export function contentOf( target, edit, itemText, mediaInfo ) {
 	const inherited = target.inherited || { text: '', link: '', media: [] };
 	const inheritedText = itemText ?? inherited.text;
 	const media = edit.media ?? inherited.media ?? [];
+	const link = edit.link ?? inherited.link;
+	const mediaItems = media.map( ( id ) => ( {
+		...( mediaInfo[ id ] || { id, thumb: '', title: `#${ id }` } ),
+		edit: ( edit.edits || {} )[ id ] || null,
+	} ) );
+	const defaults = target.embed_defaults || { title: '', description: '' };
 	return {
 		inherited,
 		inheritedText,
 		text: edit.text ?? inheritedText,
-		link: edit.link ?? inherited.link,
+		link,
 		media,
-		mediaItems: media.map( ( id ) => ( {
-			...( mediaInfo[ id ] || { id, thumb: '', title: `#${ id }` } ),
-			edit: ( edit.edits || {} )[ id ] || null,
-		} ) ),
+		mediaItems,
+		embed: edit.embed
+			? {
+					title: edit.embed.title ?? defaults.title,
+					description: edit.embed.description ?? defaults.description,
+					color: edit.embed.color,
+					url: link,
+					image:
+						mediaItems.find( ( item ) =>
+							String( item.mime || '' ).startsWith( 'image/' )
+						) || null,
+				}
+			: null,
 	};
 }
 
@@ -216,14 +236,15 @@ export function keepEdits( edits, ids ) {
  * Tells whether an account's version differs from the item's.
  *
  * @param {Object} edit The fields overridden for this account, as `storedEdit()` shapes them.
- * @return {boolean} True when the text, link or media is the account's own, or an image is converted or cropped for it.
+ * @return {boolean} True when the text, link or media is the account's own, an image is converted or cropped for it, or it is sent as an embed.
  */
 export function isChanged( edit ) {
 	return (
 		edit.text !== null ||
 		edit.link !== null ||
 		edit.media !== null ||
-		Object.keys( edit.edits || {} ).length > 0
+		Object.keys( edit.edits || {} ).length > 0 ||
+		Boolean( edit.embed )
 	);
 }
 
@@ -259,7 +280,7 @@ export function TargetCard( {
 	const canEdit = actions.includes( 'edit_content' );
 	// A live post keeps the media it was sent with: no platform lets it be swapped, and the server ignores it.
 	const live = target.state === 'sent';
-	const { inherited, inheritedText, text, link, media, mediaItems } =
+	const { inherited, inheritedText, text, link, media, mediaItems, embed } =
 		contentOf( target, edit, itemText, mediaInfo );
 	const dirty =
 		JSON.stringify( edit ) !== JSON.stringify( storedEdit( target ) );
@@ -347,6 +368,22 @@ export function TargetCard( {
 									</Button>
 								</span>
 							</p>
+						) }
+						{ facts.embeds && (
+							<EmbedFields
+								embed={ edit.embed }
+								defaults={
+									target.embed_defaults || {
+										title: '',
+										description: '',
+									}
+								}
+								hasLink={ Boolean( link ) }
+								hasImage={ Boolean( embed && embed.image ) }
+								onChange={ ( value ) =>
+									onEdit( { embed: value } )
+								}
+							/>
 						) }
 					</>
 				) : (
@@ -494,6 +531,7 @@ export function TargetCard( {
 					link={ link }
 					media={ mediaItems }
 					title={ itemTitle }
+					embed={ embed }
 					counter={ ! canEdit }
 				/>
 			</div>

@@ -14,6 +14,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Rest;
 
+use SocialDispatch\Adapters\ContentBuilder;
 use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Adapters\Registry;
@@ -118,6 +119,8 @@ final class TargetPresenter {
 			// So the screen can say why a live post offers no edit, instead of just showing no button.
 			'platform_can_edit' => null !== $adapter && $adapter->capabilities()->can_edit,
 			'deletes_left'      => null === $account ? null : self::deletes_left( $account->health ),
+			// Since 1.5.0: what an embed's title and description show when the author leaves them alone.
+			'embed_defaults'    => null !== $adapter && $adapter->capabilities()->embeds ? ContentBuilder::link_card( $content['link'] ) : null,
 			'item_status'       => ItemState::of( $target->item_id ),
 		) + $partial;
 	}

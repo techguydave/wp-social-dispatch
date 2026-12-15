@@ -14,7 +14,9 @@ use SocialDispatch\Adapters\ConnectException;
 use SocialDispatch\Adapters\ConnectRequest;
 use SocialDispatch\Adapters\Content;
 use SocialDispatch\Adapters\Discord\DiscordAdapter;
+use SocialDispatch\Adapters\Embed;
 use SocialDispatch\Adapters\Failure;
+use SocialDispatch\Adapters\Media;
 
 /**
  * Protects the Discord section of docs/PLATFORM-CAPABILITIES.md, threat 13 (webhook URLs) and threat 17 (mentions).
@@ -23,6 +25,7 @@ use SocialDispatch\Adapters\Failure;
  * @covers \SocialDispatch\Adapters\Discord\DiscordAdapter
  * @covers \SocialDispatch\Adapters\Api
  * @covers \SocialDispatch\Adapters\Validator
+ * @covers \SocialDispatch\Adapters\Embed
  */
 final class DiscordAdapterTest extends AdapterTestCase {
 
@@ -367,5 +370,94 @@ final class DiscordAdapterTest extends AdapterTestCase {
 		$this->assertSame( 'discord', $adapter->slug() );
 		$this->assertTrue( $adapter->capabilities()->can_edit );
 		$this->assertNotNull( $adapter->poll_status( self::remote_target( null ), $this->connection( 'discord', '1', array() ) )->failure );
+	}
+
+	/**
+	 * Rule (Phase 13): an embed is sent as one embed object with only its filled fields; its image is the uploaded file, named through `attachment://` with a name Discord keeps, and the link it carries is not repeated in the text.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @return void
+	 */
+	public function test_an_embed_is_sent_with_its_image_as_an_attachment(): void {
+		$path = get_temp_dir() . 'socdis Spring sale (1).png';
+		file_put_contents( $path, 'FILE-BYTES-png' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- a test's own temporary file.
+		$this->files[] = $path;
+		$image         = new Media( 12, $path, 'https://example.org/uploads/a.png', 'image/png', 14, 1200, 800, 'A sale sign' );
+		$other         = $this->media( 'image/png', 'Second' );
+		$http          = ( new FakeRequester() )->answer( 200, array( 'id' => '444444444444444444' ) );
+		$link          = 'https://example.org/sale/';
+		$embed         = new Embed( ' Spring sale ', '', $link, 0x5865F2, $image );
+
+		$result = ( new DiscordAdapter( $http ) )->publish(
+			new Content( 'Our sale starts today', $link, array( $image, $other ), embed: $embed ),
+			$this->connection( 'discord', self::ID, array( 'token' => self::TOKEN ) )
+		);
+
+		$this->assertTrue( $result->is_done() );
+		$body = $http->body( 0 );
+		$this->assertStringContainsString( 'name="files[0]"; filename="socdis_Spring_sale_1_.png"', $body );
+		$this->assertStringContainsString( 'name="files[1]"; filename="' . $other->filename() . '"', $body, 'Only the embed image is renamed.' );
+		$this->assertMatchesRegularExpression( '/name="payload_json"\r\n(?:[^\r\n]+\r\n)*\r\n(\{.*\})\r\n/', $body );
+		preg_match( '/name="payload_json"\r\n(?:[^\r\n]+\r\n)*\r\n(\{.*\})\r\n/', $body, $match );
+		$payload = json_decode( $match[1] ?? '', true );
+		$this->assertIsArray( $payload );
+		$this->assertSame( 'Our sale starts today', $payload['content'], 'The embed carries the link.' );
+		$this->assertSame(
+			array(
+				array(
+					'title' => 'Spring sale',
+					'url'   => $link,
+					'color' => 0x5865F2,
+					'image' => array( 'url' => 'attachment://socdis_Spring_sale_1_.png' ),
+				),
+			),
+			$payload['embeds']
+		);
+	}
+
+	/**
+	 * Rule (Phase 13): an edit sends the embed again, and an edit without one takes the old embed away rather than leaving it on the message.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @return void
+	 */
+	public function test_an_edit_replaces_or_removes_the_embed(): void {
+		$connection = $this->connection( 'discord', self::ID, array( 'token' => self::TOKEN ) );
+		$target     = self::remote_target( '444444444444444444' );
+		$http       = ( new FakeRequester() )
+			->answer( 200, array( 'id' => '444444444444444444' ) )
+			->answer( 200, array( 'id' => '444444444444444444' ) );
+		$adapter    = new DiscordAdapter( $http );
+
+		$this->assertTrue( $adapter->edit( $target, new Content( 'New text', embed: new Embed( 'Title', 'Words' ) ), $connection )->is_ok() );
+		$this->assertSame(
+			array(
+				array(
+					'title'       => 'Title',
+					'description' => 'Words',
+				),
+			),
+			$http->json( 0 )['embeds']
+		);
+		$this->assertTrue( $adapter->edit( $target, new Content( 'New text' ), $connection )->is_ok() );
+		$this->assertSame( array(), $http->json( 1 )['embeds'] );
+	}
+
+	/**
+	 * Rule (Phase 13): Discord takes embeds, an empty or too long embed is refused, and the link an embed carries does not count towards the text limit.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @return void
+	 */
+	public function test_validation_checks_the_embed(): void {
+		$adapter = new DiscordAdapter( new FakeRequester() );
+		$this->assertTrue( $adapter->capabilities()->embeds );
+		$this->assertSame( array(), $adapter->validate( new Content( 'Hi', embed: new Embed( 'Title' ) ) ) );
+		$this->assertCount( 1, $adapter->validate( new Content( 'Hi', embed: new Embed() ) ) );
+		$this->assertCount( 1, $adapter->validate( new Content( 'Hi', embed: new Embed( str_repeat( 'a', 257 ) ) ) ) );
+		$this->assertSame( array(), $adapter->validate( new Content( str_repeat( 'a', 1995 ), 'https://example.org/', embed: new Embed( 'T', '', 'https://example.org/' ) ) ), 'A link the embed carries does not count towards the text.' );
 	}
 }

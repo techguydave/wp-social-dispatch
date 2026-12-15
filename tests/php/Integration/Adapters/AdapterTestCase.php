@@ -42,7 +42,7 @@ abstract class AdapterTestCase extends IntegrationTestCase {
 	 * @since 0.2.0
 	 * @var list<string>
 	 */
-	private array $files = array();
+	protected array $files = array();
 
 	/**
 	 * Forgets recorded credentials.

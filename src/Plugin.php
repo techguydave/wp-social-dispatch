@@ -710,6 +710,8 @@ final class Plugin {
 				'image_bytes'    => $caps->image_bytes,
 				'ratio_min'      => $caps->image_ratio_min,
 				'ratio_max'      => $caps->image_ratio_max,
+				// Since 1.5.0, for the "Send as an embed" switch.
+				'embeds'         => $caps->embeds,
 			);
 		}
 		return $facts;

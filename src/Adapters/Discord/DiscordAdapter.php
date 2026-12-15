@@ -20,7 +20,9 @@ use SocialDispatch\Adapters\Connection;
 use SocialDispatch\Adapters\ConnectRequest;
 use SocialDispatch\Adapters\Content;
 use SocialDispatch\Adapters\Data;
+use SocialDispatch\Adapters\Embed;
 use SocialDispatch\Adapters\Failure;
+use SocialDispatch\Adapters\Media;
 use SocialDispatch\Adapters\Multipart;
 use SocialDispatch\Adapters\PublishResult;
 use SocialDispatch\Adapters\Result;
@@ -139,6 +141,7 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 			alt_limit: 1024,
 			can_edit: true,
 			can_delete: true,
+			embeds: true,
 		);
 	}
 
@@ -301,7 +304,7 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	 * @return list<string> Problems.
 	 */
 	public function validate( Content $content ): array {
-		return Validator::problems( $content, $this->capabilities(), $content->text_with_link() );
+		return Validator::problems( $content, $this->capabilities(), $content->message_text() );
 	}
 
 	/**
@@ -332,13 +335,14 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 					/* translators: %s: file name. */
 					return PublishResult::failed( Failure::permanent( sprintf( __( '%s could not be read from the Media Library.', 'social-dispatch' ), $item->filename() ) ) );
 				}
+				$name                     = self::file_name( $item, $content->embed );
 				$attachments[]            = array(
 					'id'          => $index,
-					'filename'    => $item->filename(),
+					'filename'    => $name,
 					'description' => $item->alt,
 				);
 				$files[ "files[$index]" ] = array(
-					'filename' => $item->filename(),
+					'filename' => $name,
 					'mime'     => $item->mime,
 					'bytes'    => $bytes,
 				);
@@ -385,7 +389,7 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * Changes a message's text. Its files stay as they are.
+	 * Changes a message's text and embed. Its files stay as they are.
 	 *
 	 * @since 0.2.0
 	 *
@@ -395,7 +399,7 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	 * @return Result Success or failure.
 	 */
 	public function edit( Target $target, Content $content, Connection $connection ): Result {
-		$response = $this->api->json( 'PATCH', $this->message_url( $target, $connection ), self::payload( $content ) );
+		$response = $this->api->json( 'PATCH', $this->message_url( $target, $connection ), self::payload( $content, true ) );
 		if ( $response instanceof Failure ) {
 			return Result::failed( $response );
 		}
@@ -442,14 +446,85 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	 * @since 0.2.0
 	 *
 	 * @param Content $content The content.
+	 * @param bool    $edit    Whether the body replaces a sent message (since 1.5.0).
 	 * @return array<string, mixed> The JSON payload.
 	 */
-	private static function payload( Content $content ): array {
-		return array(
-			'content'          => $content->text_with_link(),
+	private static function payload( Content $content, bool $edit = false ): array {
+		$payload = array(
+			'content'          => $content->message_text(),
 			// Threat 17: nothing in the text may ping anyone, so no mention type is allowed.
 			'allowed_mentions' => array( 'parse' => array() ),
 		);
+		if ( null !== $content->embed ) {
+			$payload['embeds'] = array( self::embed( $content->embed ) );
+		} elseif ( $edit ) {
+			// An edit that leaves `embeds` out keeps the old one: an empty list takes it away.
+			$payload['embeds'] = array();
+		}
+		return $payload;
+	}
+
+	/**
+	 * An embed as Discord takes it (since 1.5.0).
+	 *
+	 * Empty fields are left out. The image is one of the message's own files,
+	 * named with `attachment://`, so Discord shows it inside the card and the
+	 * site's address is never needed. On an edit the files are not sent again;
+	 * the name then refers to the file already on the message.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param Embed $embed The embed.
+	 * @return array<string, mixed> The embed object.
+	 */
+	private static function embed( Embed $embed ): array {
+		$out = array();
+		if ( '' !== trim( $embed->title ) ) {
+			$out['title'] = trim( $embed->title );
+		}
+		if ( '' !== trim( $embed->description ) ) {
+			$out['description'] = trim( $embed->description );
+		}
+		if ( '' !== $embed->url ) {
+			$out['url'] = $embed->url;
+		}
+		if ( null !== $embed->color ) {
+			$out['color'] = $embed->color;
+		}
+		if ( null !== $embed->image ) {
+			$out['image'] = array( 'url' => 'attachment://' . self::safe_name( $embed->image->filename() ) );
+		}
+		return $out;
+	}
+
+	/**
+	 * The name a file is uploaded under.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param Media      $item  The file.
+	 * @param Embed|null $embed The message's embed, if any.
+	 * @return string The file's own name; for the embed's image, a name `attachment://` can refer to.
+	 */
+	private static function file_name( Media $item, ?Embed $embed ): string {
+		$is_image = null !== $embed && null !== $embed->image && $embed->image->id === $item->id && $embed->image->path === $item->path;
+		return $is_image ? self::safe_name( $item->filename() ) : $item->filename();
+	}
+
+	/**
+	 * A file name made only of letters, digits, dots, hyphens and underscores.
+	 *
+	 * Discord changes other characters in uploaded names, and an
+	 * `attachment://` reference must match the name it ends up with.
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param string $name The file name.
+	 * @return string The safe name; "image" when nothing is left.
+	 */
+	private static function safe_name( string $name ): string {
+		$safe = trim( (string) preg_replace( '/[^A-Za-z0-9._-]+/', '_', $name ), '._' );
+		return '' === $safe ? 'image' : $safe;
 	}
 
 	/**
