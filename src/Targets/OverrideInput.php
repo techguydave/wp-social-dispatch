@@ -14,6 +14,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Targets;
 
+use SocialDispatch\Adapters\Embed;
 use SocialDispatch\Media\ImageEdit;
 
 /**
@@ -37,7 +38,7 @@ final class OverrideInput {
 	 * @since 0.2.0
 	 *
 	 * @param array<mixed> $input The submitted override.
-	 * @return array<string, mixed> The override to store: any of `text`, `link`, `media`, `alt` and `edits`.
+	 * @return array<string, mixed> The override to store: any of `text`, `link`, `media`, `alt`, `edits` and `embed`.
 	 */
 	public static function sanitize( array $input ): array {
 		$clean = array();
@@ -82,6 +83,18 @@ final class OverrideInput {
 					$clean['edits'][ (string) $id ] = $edit->to_array();
 				}
 			}
+		}
+
+		// Since 1.5.0: send the message as an embed, with its own title, description and colour where given.
+		if ( is_array( $input['embed'] ?? null ) ) {
+			$embed = $input['embed'];
+			if ( is_string( $embed['title'] ?? null ) ) {
+				$embed['title'] = sanitize_text_field( $embed['title'] );
+			}
+			if ( is_string( $embed['description'] ?? null ) ) {
+				$embed['description'] = sanitize_textarea_field( $embed['description'] );
+			}
+			$clean['embed'] = Embed::settings( $embed ) ?? array();
 		}
 
 		return $clean;

@@ -34,17 +34,18 @@ The platform-by-platform detail is in [PLATFORM-CAPABILITIES.md, "Differences fr
 20. **One pull request per phase**, not one per adapter, because each build session could push to a single branch.
 21. **Prepared images are kept for 30 days after their last use**, not deleted as soon as a post is sent. Instagram and Threads fetch the file from the site after the request, retries and "delete and repost" need it again, and an unchanged edit reuses the same file. They are removed at uninstall with the rest.
 22. **The media collection is a filter in the Media Library's list view only.** WordPress's grid view has no hook for an extra filter without replacing its script. In the plugin's own picker the collection is the first tab; a file uploaded there joins the collection once it is chosen.
+23. **A Discord embed has no link or image fields of its own.** It opens the account's link and shows the account's first image, so a post cannot point the card somewhere other than the text, and one image is not uploaded twice. One embed per message; no fields, footer, author or thumbnail (the owner chose an automatic card with editable fields, not an embed builder).
 
 ## CI and release
 
-23. **Build provenance attestation is skipped** because the repository is private; releases carry the ZIP, a checksum and an SBOM instead. CodeQL is replaced by ESLint, Semgrep and zizmor for the same reason ([CI.md](CI.md)).
-24. **The v0.1.0 release has an empty SBOM.** It was fixed for later releases; the published file cannot be replaced without re-tagging.
-25. **Sessions cannot push tags or start workflows.** A release is published by merging its version-bump pull request, which the owner does.
+24. **Build provenance attestation is skipped** because the repository is private; releases carry the ZIP, a checksum and an SBOM instead. CodeQL is replaced by ESLint, Semgrep and zizmor for the same reason ([CI.md](CI.md)).
+25. **The v0.1.0 release has an empty SBOM.** It was fixed for later releases; the published file cannot be replaced without re-tagging.
+26. **Sessions cannot push tags or start workflows.** A release is published by merging its version-bump pull request, which the owner does.
 
 ## Left open
 
-26. **Privacy tools.** The plugin does not register a personal-data exporter or eraser with WordPress. The audit log holds user IDs, login names and a hashed address, pruned after the retention period (30 days to 10 years, default 90).
-27. **Leftover Action Scheduler rows after uninstall** when no other plugin has Action Scheduler loaded at that moment. Nothing runs them.
-28. **A logged-in user with no rights who sends malformed arguments gets WordPress's `400`** instead of the uniform `403`. It reveals only argument names, which are documented.
-29. **Multisite is supported but lightly tested.** Tables, options and settings are per site and one key serves the network; the test suites run on a single site.
-30. **Translations.** Every string is translation-ready, but no translation ships.
+27. **Privacy tools.** The plugin does not register a personal-data exporter or eraser with WordPress. The audit log holds user IDs, login names and a hashed address, pruned after the retention period (30 days to 10 years, default 90).
+28. **Leftover Action Scheduler rows after uninstall** when no other plugin has Action Scheduler loaded at that moment. Nothing runs them.
+29. **A logged-in user with no rights who sends malformed arguments gets WordPress's `400`** instead of the uniform `403`. It reveals only argument names, which are documented.
+30. **Multisite is supported but lightly tested.** Tables, options and settings are per site and one key serves the network; the test suites run on a single site.
+31. **Translations.** Every string is translation-ready, but no translation ships.

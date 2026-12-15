@@ -67,6 +67,7 @@ final class Capabilities {
 	 * @param bool     $needs_public_media Whether the platform fetches media from the site's public URLs.
 	 * @param float    $image_ratio_min    Narrowest image the platform takes, as width divided by height; 0 for no limit. Since 1.4.0.
 	 * @param float    $image_ratio_max    Widest image the platform takes, as width divided by height; 0 for no limit. Since 1.4.0.
+	 * @param bool     $embeds             Whether a message can carry an embed (a card with title, description, link and image). Since 1.5.0.
 	 */
 	public function __construct(
 		public readonly int $text_limit,
@@ -87,6 +88,7 @@ final class Capabilities {
 		public readonly bool $needs_public_media = false,
 		public readonly float $image_ratio_min = 0.0,
 		public readonly float $image_ratio_max = 0.0,
+		public readonly bool $embeds = false,
 	) {
 	}
 
@@ -117,6 +119,7 @@ final class Capabilities {
 			'needs_public_media' => $this->needs_public_media,
 			'image_ratio_min'    => $this->image_ratio_min,
 			'image_ratio_max'    => $this->image_ratio_max,
+			'embeds'             => $this->embeds,
 		);
 	}
 }

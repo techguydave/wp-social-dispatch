@@ -13,6 +13,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Targets;
 
+use SocialDispatch\Adapters\Embed;
 use SocialDispatch\Database\Schema;
 use SocialDispatch\Media\ImageEdit;
 use SocialDispatch\PostTypes\Records;
@@ -35,7 +36,7 @@ final class EffectiveContent implements ContentInspector {
 	 * @since 0.2.0
 	 *
 	 * @param Target $target The target.
-	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>} The content; `edits` only when an image is converted or cropped.
+	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>, embed?: array{title?: string, description?: string, color?: int}} The content; `edits` only when an image is converted or cropped, `embed` only when the message is sent as an embed.
 	 */
 	public function resolve( Target $target ): array {
 		$base     = self::base( $target->item_id );
@@ -73,6 +74,11 @@ final class EffectiveContent implements ContentInspector {
 		$edits = self::edits( $override['edits'] ?? null, $media );
 		if ( array() !== $edits ) {
 			$resolved['edits'] = $edits;
+		}
+		// Since 1.5.0, likewise only when the embed is on: its settings are part of what is approved.
+		$embed = Embed::settings( $override['embed'] ?? null );
+		if ( null !== $embed ) {
+			$resolved['embed'] = $embed;
 		}
 		return $resolved;
 	}

@@ -1184,6 +1184,70 @@
 	&--discord &__host {
 		color: #b5bac1;
 	}
+
+	// Since 1.5.0: an embed, with the edge in the chosen colour. Neutral by default, in Discord's colours in its layout.
+	&__embed {
+		background: #f6f7f7;
+		border-inline-start: 4px solid #dcdcde;
+		border-radius: 4px;
+		display: grid;
+		gap: 6px;
+		margin-top: 6px;
+		max-width: 432px;
+		padding: 10px 14px 12px 12px;
+	}
+
+	&--discord &__embed {
+		background: #2b2d31;
+		border-inline-start-color: #1e1f22;
+	}
+
+	&__embed-title {
+		overflow-wrap: anywhere;
+
+		&--link {
+			color: #2271b1;
+		}
+	}
+
+	&--discord &__embed-title {
+		color: #f2f3f5;
+	}
+
+	&--discord &__embed-title--link {
+		color: #00a8fc;
+	}
+
+	&__embed-text {
+		margin: 0;
+		overflow-wrap: anywhere;
+		white-space: pre-wrap;
+	}
+
+	&__embed &__media {
+		margin-top: 4px;
+	}
+}
+
+.socdis-embed-fields {
+	border-top: 1px solid #e0e0e0;
+	display: grid;
+	gap: 8px;
+	margin-top: 16px;
+	padding-top: 16px;
+
+	&__color {
+		border: 0;
+		display: grid;
+		gap: 8px;
+		margin: 0;
+		padding: 0;
+	}
+
+	&__custom input[type="color"] {
+		padding: 2px;
+		width: 64px;
+	}
 }
 
 .socdis-sidebar {

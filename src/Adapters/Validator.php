@@ -73,6 +73,43 @@ final class Validator {
 				$problems[] = $problem;
 			}
 		}
+
+		if ( null !== $content->embed ) {
+			foreach ( self::embed_problems( $content->embed, $caps ) as $problem ) {
+				$problems[] = $problem;
+			}
+		}
+		return $problems;
+	}
+
+	/**
+	 * Checks an embed against Discord's limits (docs/PLATFORM-CAPABILITIES.md).
+	 *
+	 * @since 1.5.0
+	 *
+	 * @param Embed        $embed The embed.
+	 * @param Capabilities $caps  The platform's limits.
+	 * @return list<string> Problems, translated.
+	 */
+	private static function embed_problems( Embed $embed, Capabilities $caps ): array {
+		if ( ! $caps->embeds ) {
+			return array( __( 'This platform cannot send an embed.', 'social-dispatch' ) );
+		}
+		if ( $embed->is_empty() ) {
+			return array( __( 'The embed is empty: give it a title, a description, a link or an image.', 'social-dispatch' ) );
+		}
+		$problems = array();
+		// The platform trims spaces at both ends before it counts.
+		$title = TextMeter::characters( trim( $embed->title ) );
+		if ( $title > Embed::TITLE_LIMIT ) {
+			/* translators: 1: length of the title, 2: longest title allowed. */
+			$problems[] = sprintf( __( 'The embed title is too long: %1$d of %2$d characters.', 'social-dispatch' ), $title, Embed::TITLE_LIMIT );
+		}
+		$description = TextMeter::characters( trim( $embed->description ) );
+		if ( $description > Embed::DESCRIPTION_LIMIT ) {
+			/* translators: 1: length of the description, 2: longest description allowed. */
+			$problems[] = sprintf( __( 'The embed description is too long: %1$d of %2$d characters.', 'social-dispatch' ), $description, Embed::DESCRIPTION_LIMIT );
+		}
 		return $problems;
 	}
 
