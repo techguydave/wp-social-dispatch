@@ -534,14 +534,25 @@ export function EventMessageFields( { platform, name, value, onChange } ) {
 /**
  * Tells the author that the live event no longer matches WordPress.
  *
- * @param {Object}     props          Component props.
- * @param {boolean}    props.series   Whether the event repeats.
- * @param {boolean}    props.canEdit  Whether the user may update it.
- * @param {boolean}    props.busy     Whether a request is running.
- * @param {() => void} props.onUpdate Called to update the platform.
+ * When the change was made by someone who may not update the platform, it
+ * waits for approval (since 2.0.0): the notice says so, and for a person who
+ * may update the platform the button is that approval.
+ *
+ * @param {Object}                    props           Component props.
+ * @param {boolean}                   props.series    Whether the event repeats.
+ * @param {?{by: string, at: string}} props.requested The request that waits for approval, as the API gives it; null for none.
+ * @param {boolean}                   props.canEdit   Whether the user may update it.
+ * @param {boolean}                   props.busy      Whether a request is running.
+ * @param {() => void}                props.onUpdate  Called to update the platform.
  * @return {Element} The notice.
  */
-export function EventOutOfDate( { series, canEdit, busy, onUpdate } ) {
+export function EventOutOfDate( {
+	series,
+	requested = null,
+	canEdit,
+	busy,
+	onUpdate,
+} ) {
 	return (
 		<Notice status="warning" isDismissible={ false }>
 			<p>
@@ -555,17 +566,46 @@ export function EventOutOfDate( { series, canEdit, busy, onUpdate } ) {
 							'social-dispatch'
 						) }
 			</p>
+			{ requested && <p>{ waitingText( requested.by, canEdit ) }</p> }
 			{ canEdit && (
 				<Button
 					variant="secondary"
 					disabled={ busy }
 					onClick={ onUpdate }
 				>
-					{ __( 'Update it on the platform', 'social-dispatch' ) }
+					{ requested
+						? __( 'Approve the update', 'social-dispatch' )
+						: __( 'Update it on the platform', 'social-dispatch' ) }
 				</Button>
 			) }
 		</Notice>
 	);
+}
+
+/**
+ * Says that a change of the event waits for approval, to the person who can give it or to anyone else.
+ *
+ * @param {string}  by      The display name of whoever changed the event; empty when unknown.
+ * @param {boolean} canEdit Whether the reader may update the live event.
+ * @return {string} One sentence.
+ */
+export function waitingText( by, canEdit ) {
+	if ( ! canEdit ) {
+		return __(
+			'The update is waiting for approval by someone who holds Manage on this account.',
+			'social-dispatch'
+		);
+	}
+	return by
+		? sprintf(
+				/* translators: %s: a user's display name. */
+				__(
+					'%s made the change and may not update the platform. The update is waiting for your approval.',
+					'social-dispatch'
+				),
+				by
+			)
+		: __( 'The update is waiting for your approval.', 'social-dispatch' );
 }
 
 /**

@@ -949,7 +949,7 @@ final class Plugin {
 	public function event_watcher(): EventWatcher {
 		return $this->service(
 			EventWatcher::class,
-			fn (): EventWatcher => new EventWatcher( $this->event_content(), $this->event_sync(), $this->targets(), $this->authorizer(), $this->workflow(), new ActionSchedulerQueue() )
+			fn (): EventWatcher => new EventWatcher( $this->event_content(), $this->event_sync(), $this->targets(), $this->authorizer(), $this->workflow(), new ActionSchedulerQueue(), $this->notifier(), $this->audit() )
 		);
 	}
 

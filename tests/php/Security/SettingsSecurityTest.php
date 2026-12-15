@@ -20,6 +20,7 @@ use SocialDispatch\Crypto\Secret;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\Database\Migrator;
 use SocialDispatch\Database\Schema;
+use SocialDispatch\Events\UpdateRequests;
 use SocialDispatch\Plugin;
 use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
@@ -363,6 +364,8 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		update_option( Migrator::LOCK_OPTION, '1' );
 		// A kind left on a post that is not a record, such as one whose type was changed by hand.
 		update_post_meta( $other, Records::KIND_META, Records::ATTACHED );
+		// Since 2.0.0: an event's update that was waiting for approval, likewise left on such a post.
+		update_post_meta( $other, UpdateRequests::META, '{"1":{"by":1,"at":1}}' );
 		// Since 1.4.0: the media collection and the prepared files.
 		$picked = self::factory()->attachment->create( array( 'post_mime_type' => 'image/jpeg' ) );
 		( new Collection() )->add( array( $picked ) );
@@ -412,6 +415,7 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		$this->assertNotNull( get_post( $other ) );
 		$this->assertNull( get_post( $attached ), 'Attached records go with the standalone ones.' );
 		$this->assertSame( '', get_post_meta( $other, Records::KIND_META, true ) );
+		$this->assertSame( '', get_post_meta( $other, UpdateRequests::META, true ) );
 		$this->assertFalse( self::administrators()->has_cap( Plugin::CAP_MANAGE_SETTINGS ) );
 		$this->assertFileDoesNotExist( $prepared );
 		$this->assertFileExists( $theirs, 'Only files the plugin names itself are deleted.' );

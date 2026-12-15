@@ -162,10 +162,15 @@ export function ShareBox( { itemId, isEvent = false } ) {
 							</span>
 							{ isBehind( target ) && (
 								<span className="socdis-share-box__behind">
-									{ __(
-										'Your latest changes are not on the platform yet.',
-										'social-dispatch'
-									) }
+									{ target.event.requested
+										? __(
+												'The latest changes are waiting for approval before they go to the platform.',
+												'social-dispatch'
+											)
+										: __(
+												'Your latest changes are not on the platform yet.',
+												'social-dispatch'
+											) }
 								</span>
 							) }
 						</li>

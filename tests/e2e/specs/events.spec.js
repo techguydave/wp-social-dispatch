@@ -434,4 +434,72 @@ test.describe( 'Events', () => {
 				.getByLabel( 'Event description' )
 		).toHaveValue( 'Bring lights and a spare tube.' );
 	} );
+
+	test( 'a change by someone who may not manage the account waits for approval', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		// An event of its own, live on the events account, that follows the event in everything.
+		const ride = await requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/socdis_e2e_classic',
+			data: {
+				title: `Sunday social ride ${ Date.now() }`,
+				content: 'Easy pace, cafe stop.',
+				status: 'publish',
+			},
+		} );
+		await requestUtils.rest( {
+			method: 'POST',
+			path: `/social-dispatch/v1/items/${ ride.id }/targets`,
+			data: { account_id: accountId },
+		} );
+		await requestUtils.rest( {
+			method: 'POST',
+			path: `/social-dispatch/v1/items/${ ride.id }/publish`,
+		} );
+		await requestUtils.rest( {
+			method: 'POST',
+			path: '/socdis-e2e/v1/queue',
+		} );
+
+		// An editor, who holds no right on the account, changes the event.
+		await requestUtils.rest( {
+			method: 'POST',
+			path: '/socdis-e2e/v1/editor-saves',
+			data: { post: ride.id, title: 'Sunday social ride, now at ten' },
+		} );
+
+		// The platform is not touched: the box says the change waits, and the card says who made it.
+		await admin.visitAdminPage(
+			'post.php',
+			`post=${ ride.id }&action=edit`
+		);
+		const box = page.locator( '#socdis-share' );
+		await expect( box ).toContainText(
+			'The latest changes are waiting for approval before they go to the platform.'
+		);
+		await box.getByRole( 'button', { name: 'Share this event' } ).click();
+		const dialog = page.getByRole( 'dialog', { name: 'Share this event' } );
+		const card = dialog.locator( '.socdis-target' );
+		await expect( card ).toContainText(
+			'Erin Editor made the change and may not update the platform. The update is waiting for your approval.'
+		);
+
+		// Someone who holds Manage approves by sending the update.
+		await card
+			.getByRole( 'button', { name: 'Approve the update' } )
+			.click();
+		await expect( dialog.locator( '.components-notice' ) ).toContainText(
+			'The live post is being updated.'
+		);
+		await requestUtils.rest( {
+			method: 'POST',
+			path: '/socdis-e2e/v1/queue',
+		} );
+		await page.reload();
+		await expect( box ).toContainText( 'Sent' );
+		await expect( box ).not.toContainText( 'waiting for approval' );
+	} );
 } );

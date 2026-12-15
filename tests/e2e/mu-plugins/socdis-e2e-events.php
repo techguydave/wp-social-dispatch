@@ -173,5 +173,52 @@ add_action(
 				},
 			)
 		);
+		register_rest_route(
+			'socdis-e2e/v1',
+			'/editor-saves',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => static function (): bool {
+					return current_user_can( 'manage_options' );
+				},
+				'args'                => array(
+					'post'  => array(
+						'type'     => 'integer',
+						'required' => true,
+					),
+					'title' => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+				),
+				'callback'            => static function ( \WP_REST_Request $request ): array {
+					// An editor holds no right on any account, so their change to a live event has to wait for approval.
+					$editor = username_exists( 'socdis_e2e_editor' );
+					if ( ! $editor ) {
+						$editor = wp_insert_user(
+							array(
+								'user_login'   => 'socdis_e2e_editor',
+								'user_pass'    => wp_generate_password( 32 ),
+								'role'         => 'editor',
+								'display_name' => 'Erin Editor',
+							)
+						);
+					}
+					$post  = absint( $request['post'] );
+					$admin = get_current_user_id();
+					wp_set_current_user( absint( $editor ) );
+					wp_update_post(
+						array(
+							'ID'         => $post,
+							'post_title' => sanitize_text_field( $request['title'] ),
+						)
+					);
+					// The job the save queued, run now and for that editor, as the queue would 20 seconds later.
+					do_action( 'socdis_job_events', $post, absint( $editor ) );
+					wp_set_current_user( $admin );
+					return array( 'editor' => absint( $editor ) );
+				},
+			)
+		);
 	}
 );
