@@ -24,6 +24,7 @@ use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\Scrubber;
 use SocialDispatch\Permissions\Action;
 use SocialDispatch\PostTypes\Records;
+use SocialDispatch\Queue\ActionSchedulerQueue;
 use SocialDispatch\Settings;
 use SocialDispatch\Targets\EffectiveContent;
 use SocialDispatch\Targets\ItemState;
@@ -332,10 +333,11 @@ final class EventSync {
 	 *
 	 * @since 2.0.0
 	 *
-	 * @param Target $target The target.
-	 * @return array{series: bool, all_day: bool, timezone: string, location: string, description: string, routes: bool, window: int, out_of_date: bool, requested: array{by: string, at: string}|null, wording: list<string>, review: int, choice: bool, as: string, message_url: string, dates: list<array{key: string, start: string, end: string, status: string, url: string}>}|null The summary; null when the target could not make an event. `requested` is set while the platform is behind and the change waits for someone who holds Manage to approve it: who changed the event (a display name, or empty) and when. `wording` lists what was written for this account and so does not follow the event ("name", "description", "message"); `review` is set when the event changed a moment ago, or the platform is behind, while the target is live with such wording: the time of the change, or 1 when only the platform's state tells. `choice` says the account also posts messages; `as` is what the author chose there ("event", "message" or "both"); `message_url` is the address of the message live beside the event, or empty.
+	 * @param Target $target    The target.
+	 * @param int    $viewer_id The user the summary is for; 0 for nobody in particular.
+	 * @return array{series: bool, all_day: bool, timezone: string, location: string, description: string, routes: bool, window: int, out_of_date: bool, sending: bool, requested: array{by: string, at: string}|null, wording: list<string>, review: int, choice: bool, as: string, message_url: string, dates: list<array{key: string, start: string, end: string, status: string, url: string}>}|null The summary; null when the target could not make an event. `sending` says that the platform is behind a change the viewer saved a moment ago and that its update is still in the queue: it goes out by itself, because the viewer holds Manage. `requested` is set while the platform is behind and the change waits for someone who holds Manage to approve it: who changed the event (a display name, or empty) and when. `wording` lists what was written for this account and so does not follow the event ("name", "description", "message"); `review` is set when the event changed a moment ago, or the platform is behind, while the target is live with such wording: the time of the change, or 1 when only the platform's state tells. `choice` says the account also posts messages; `as` is what the author chose there ("event", "message" or "both"); `message_url` is the address of the message live beside the event, or empty.
 	 */
-	public function summary( Target $target ): ?array {
+	public function summary( Target $target, int $viewer_id = 0 ): ?array {
 		$now  = $this->clock->now();
 		$caps = $this->events->event_rules( $target->account_id );
 		// Read whatever the author chose, so the screen can show what an event would be before the choice is saved.
@@ -364,6 +366,8 @@ final class EventSync {
 		$wording = $this->events->own_wording( $target );
 		$request = $behind ? UpdateRequests::find( $target ) : null;
 		$asker   = null === $request || $request['by'] <= 0 ? false : get_userdata( $request['by'] );
+		// The job a save queues sends the update for someone who holds Manage; until it has run, the screen says so instead of asking for anything.
+		$sending = $behind && $viewer_id > 0 && $this->auth->holds( $viewer_id, $target->account_id, Action::Manage ) && ActionSchedulerQueue::event_check_queued( Records::content_post( $target->item_id ), $viewer_id );
 		// Wording of the account's own stays as written when the event changes, so its author is asked to look at it.
 		$review = State::Sent === $target->state && array() !== $wording ? max( RecentChange::at( Records::content_post( $target->item_id ) ), $behind ? 1 : 0 ) : 0;
 		return array(
@@ -376,6 +380,7 @@ final class EventSync {
 			'routes'      => $caps->event_routes,
 			'window'      => Settings::event_window(),
 			'out_of_date' => $behind,
+			'sending'     => $sending,
 			'requested'   => null === $request ? null : array(
 				'by' => false === $asker ? '' : $asker->display_name,
 				'at' => gmdate( 'Y-m-d\TH:i:s\Z', $request['at'] ),

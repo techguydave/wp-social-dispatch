@@ -126,7 +126,7 @@ final class TargetPresenter {
 			'embed_defaults'    => null !== $adapter && $adapter->capabilities()->embeds ? ContentBuilder::link_card( $content['link'] ) : null,
 			'item_status'       => ItemState::of( $target->item_id ),
 			// Since 2.0.0: for a target that makes an event, its dates and whether the platform is behind; otherwise null.
-			'event'             => null === $this->events ? null : $this->events->summary( $target ),
+			'event'             => null === $this->events ? null : $this->events->summary( $target, $user_id ),
 		) + $partial;
 	}
 

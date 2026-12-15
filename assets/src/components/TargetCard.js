@@ -317,6 +317,7 @@ export function TargetCard( {
 				{ event && event.out_of_date && live && (
 					<EventOutOfDate
 						series={ event.series }
+						sending={ Boolean( event.sending ) }
 						requested={ event.requested }
 						canEdit={ canEdit }
 						busy={ busy }

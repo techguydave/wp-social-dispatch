@@ -107,6 +107,66 @@ final class EventWordingTest extends EventsTestCase {
 	}
 
 	/**
+	 * Rule (Dave 2026-12-15): what an account cannot word itself always goes out by itself for someone who holds Manage, also when the account has a name and a description of its own and the post's words changed in the same save: the new date reaches the platform, the wording is kept, and the warning is still due.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_the_date_goes_out_by_itself_although_name_and_description_are_the_accounts_own(): void {
+		$post = $this->event( array( array( self::START, self::START + 7200 ) ) );
+		$id   = $this->share( $post );
+		$this->save(
+			$id,
+			array(
+				'text'  => 'Club ride',
+				'event' => array( 'description' => 'Bring lights.' ),
+			)
+		);
+		$this->assertSame( State::Sent, $this->send( $id )->state );
+		$this->assertSame( array( 'name', 'description' ), $this->summary( $id )['wording'] );
+
+		// One save moves the event and rewrites its title and text.
+		wp_set_current_user( $this->user );
+		FakeEventSource::$dates[ $post ] = array( array( self::START + 86400, self::START + 93600 ) );
+		wp_update_post(
+			array(
+				'ID'           => $post,
+				'post_title'   => 'Spring ride, a day later',
+				'post_content' => 'Now on Sunday.',
+			)
+		);
+
+		$waiting = $this->summary( $id );
+		$this->assertTrue( $waiting['out_of_date'] );
+		$this->assertTrue( $waiting['sending'], 'The person who saved holds Manage, so the screen says the update is on its way and asks for nothing.' );
+
+		$other = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$this->grant( $this->account, 'user', (string) $other, 'create', 'manage' );
+		$theirs = self::body( $this->rest( $other, 'GET', '/targets/' . $id ) )['event'] ?? null;
+		$this->assertIsArray( $theirs );
+		$this->assertFalse( $theirs['sending'], 'Nothing is queued in the name of someone who did not save.' );
+
+		// The queue runs the job the save left, without anyone pressing a button.
+		$this->assertTrue( as_has_scheduled_action( 'socdis_job_events', array( $post, $this->user ), 'social-dispatch' ) );
+		do_action( 'socdis_job_events', $post, $this->user );
+		as_unschedule_all_actions( 'socdis_job_events', array( $post, $this->user ), 'social-dispatch' );
+		$this->assertSame( State::SyncingEdit, $this->target( $id )->state );
+		do_action( 'socdis_job_edit', $id, $this->user );
+
+		$call = self::last_call();
+		$this->assertSame( 'edit', $call['call'] ?? '' );
+		$this->assertSame( self::START + 86400, $call['start'] ?? 0, 'The new date went out.' );
+		$this->assertSame( 'Club ride', $call['name'] ?? '', 'The name written for the account was kept.' );
+		$this->assertSame( "Bring lights.\n\n" . get_permalink( $post ), $call['description'] ?? '', 'So was its description.' );
+
+		$after = $this->summary( $id );
+		$this->assertFalse( $after['out_of_date'] );
+		$this->assertFalse( $after['sending'] );
+		$this->assertSame( RecentChange::at( $post ), $after['review'], 'The warning about the wording is still due.' );
+	}
+
+	/**
 	 * Rule: an account whose event follows the post in everything is updated without a warning, and a save that changes nothing about the event marks nothing.
 	 *
 	 * @since 2.0.0

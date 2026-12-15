@@ -59,6 +59,31 @@ export function isBehind( target ) {
 }
 
 /**
+ * Says why a platform does not show the event's latest changes yet.
+ *
+ * @param {Object} event The target's event summary, as the API gives it.
+ * @return {string} One sentence: the update is on its way by itself, waits for approval, or is simply not there yet.
+ */
+export function behindText( event ) {
+	if ( event.sending ) {
+		return __(
+			'Your latest changes are on their way to the platform.',
+			'social-dispatch'
+		);
+	}
+	if ( event.requested ) {
+		return __(
+			'The latest changes are waiting for approval before they go to the platform.',
+			'social-dispatch'
+		);
+	}
+	return __(
+		'Your latest changes are not on the platform yet.',
+		'social-dispatch'
+	);
+}
+
+/**
  * Tells whether a target is expected to change by itself soon.
  *
  * @param {Object} target A target of the post.
@@ -162,15 +187,7 @@ export function ShareBox( { itemId, isEvent = false } ) {
 							</span>
 							{ isBehind( target ) && (
 								<span className="socdis-share-box__behind">
-									{ target.event.requested
-										? __(
-												'The latest changes are waiting for approval before they go to the platform.',
-												'social-dispatch'
-											)
-										: __(
-												'Your latest changes are not on the platform yet.',
-												'social-dispatch'
-											) }
+									{ behindText( target.event ) }
 								</span>
 							) }
 						</li>

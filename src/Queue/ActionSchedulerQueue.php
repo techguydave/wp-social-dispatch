@@ -112,6 +112,19 @@ final class ActionSchedulerQueue implements JobQueue {
 	}
 
 	/**
+	 * Tells whether the look at a saved event's live targets is still to come.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param int $post_id  The event post.
+	 * @param int $actor_id The user who saved it.
+	 * @return bool True while the job that user's save queued is waiting or running.
+	 */
+	public static function event_check_queued( int $post_id, int $actor_id ): bool {
+		return function_exists( 'as_has_scheduled_action' ) && as_has_scheduled_action( self::EVENTS, array( $post_id, $actor_id ), self::GROUP );
+	}
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * @since 0.2.0

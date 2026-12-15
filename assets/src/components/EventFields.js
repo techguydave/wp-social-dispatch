@@ -538,8 +538,13 @@ export function EventMessageFields( { platform, name, value, onChange } ) {
  * waits for approval (since 2.0.0): the notice says so, and for a person who
  * may update the platform the button is that approval.
  *
+ * A change saved by someone who may update the platform goes out by itself a
+ * little later, from the queue. Until then the notice says that it is on its
+ * way and asks for nothing; the button only brings it forward.
+ *
  * @param {Object}                    props           Component props.
  * @param {boolean}                   props.series    Whether the event repeats.
+ * @param {boolean}                   props.sending   Whether the update is already on its way by itself.
  * @param {?{by: string, at: string}} props.requested The request that waits for approval, as the API gives it; null for none.
  * @param {boolean}                   props.canEdit   Whether the user may update it.
  * @param {boolean}                   props.busy      Whether a request is running.
@@ -548,11 +553,33 @@ export function EventMessageFields( { platform, name, value, onChange } ) {
  */
 export function EventOutOfDate( {
 	series,
+	sending = false,
 	requested = null,
 	canEdit,
 	busy,
 	onUpdate,
 } ) {
+	if ( sending ) {
+		return (
+			<Notice status="info" isDismissible={ false }>
+				<p>
+					{ __(
+						'The event changed in WordPress. The new details are on their way to the platform and should be there within a minute; there is nothing you need to do.',
+						'social-dispatch'
+					) }
+				</p>
+				{ canEdit && (
+					<Button
+						variant="tertiary"
+						disabled={ busy }
+						onClick={ onUpdate }
+					>
+						{ __( 'Send them now', 'social-dispatch' ) }
+					</Button>
+				) }
+			</Notice>
+		);
+	}
 	return (
 		<Notice status="warning" isDismissible={ false }>
 			<p>

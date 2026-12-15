@@ -369,12 +369,19 @@ test.describe( 'Events', () => {
 		await expect( toast ).toContainText(
 			`The wording written for ${ label } was kept as it is: update it with the new details.`
 		);
+		// What follows the event goes out by itself all the same, and the box says so instead of asking for anything.
+		await expect( box ).toContainText(
+			'Your latest changes are on their way to the platform.'
+		);
 
 		// The toast leads to the wording, in the dialog over the event.
 		await toast
 			.getByRole( 'button', { name: 'Review the wording' } )
 			.click();
 		const dialog = page.getByRole( 'dialog', { name: 'Share this event' } );
+		await expect( dialog.locator( '.socdis-target' ) ).toContainText(
+			'The new details are on their way to the platform'
+		);
 		await expect(
 			dialog.locator( '.socdis-target' ).getByLabel( 'Event description' )
 		).toHaveValue( 'Bring a rain jacket.' );
