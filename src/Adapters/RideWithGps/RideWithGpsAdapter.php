@@ -3,7 +3,7 @@
  * The Ride with GPS adapter.
  *
  * @package SocialDispatch
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -39,14 +39,14 @@ use SocialDispatch\Targets\Target;
  * the API documents. An event can carry routes the club owns and one cover
  * image, sent as its banner.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 
 	/**
 	 * Platform slug.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var string
 	 */
 	public const SLUG = 'ridewithgps';
@@ -54,7 +54,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * The only host requests are sent to.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var list<string>
 	 */
 	public const HOSTS = array( 'ridewithgps.com' );
@@ -62,7 +62,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * API base URL.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var string
 	 */
 	private const BASE = 'https://ridewithgps.com/api/v1/';
@@ -70,7 +70,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Request helper.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var Api
 	 */
 	private readonly Api $api;
@@ -78,7 +78,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Builds the adapter.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Requester $http A client bound to HOSTS.
 	 */
@@ -89,7 +89,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * The platform's slug.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return string "ridewithgps".
 	 */
@@ -100,7 +100,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * The platform's name.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return string The name.
 	 */
@@ -115,7 +115,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	 * characters and the cover to 10 MiB so that a mistake is caught here
 	 * with a clear message.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return Capabilities The limits; the text is the event's name.
 	 */
@@ -135,7 +135,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * How these accounts connect: a form taking the API key and the authentication token.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return AuthStrategy This object.
 	 */
@@ -146,7 +146,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * The strategy type.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return string AuthStrategy::FORM.
 	 */
@@ -157,7 +157,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * The connect form's fields.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return list<array{name: string, label: string, type: string, help: string, required: bool}> The fields.
 	 */
@@ -183,7 +183,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * How to set this platform up, as the README has it, for the connect form.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return array{intro: string, steps: list<string>, notes: list<string>, link: array{url: string, label: string}|null} The steps, in words for the site's administrator.
 	 */
@@ -211,7 +211,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * The app credentials needed: none are stored apart from the account's own.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return string Empty.
 	 */
@@ -222,7 +222,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function app_config(): ?array {
 		return null;
@@ -231,7 +231,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Not an OAuth platform.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param ConnectRequest $request Unused.
 	 * @return string Empty.
@@ -244,7 +244,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Checks the shape of the key and the token, then asks Ride with GPS whose they are.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param ConnectRequest $request The form input.
 	 * @return list<ConnectedAccount> One account.
@@ -287,7 +287,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Checks an event against what Ride with GPS takes.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Content $content The content.
 	 * @return list<string> Problems.
@@ -299,7 +299,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Makes one event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Content    $content    The content, with the event on one of its dates.
 	 * @param Connection $connection The account.
@@ -323,7 +323,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Nothing to poll: Ride with GPS makes an event in one call.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Target     $target     The target.
 	 * @param Connection $connection The account.
@@ -341,7 +341,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	 * routes when the target names none, so a change made there by hand
 	 * survives an update from WordPress.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Target     $target     The target, pointing at the event.
 	 * @param Content    $content    The new content.
@@ -359,7 +359,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Deletes one event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Target     $target     The target, pointing at the event.
 	 * @param Connection $connection The account.
@@ -376,7 +376,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Checks that the key and the token still work.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Connection $connection The account.
 	 * @return Result Success or failure.
@@ -392,7 +392,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Sends an event, as JSON, or as a form upload when it has a cover image.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string     $method     "POST" to make the event, "PUT" to change it.
 	 * @param string     $url        The endpoint.
@@ -447,7 +447,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * The event's fields as Ride with GPS names them.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Content $content The content.
 	 * @param bool    $create  Whether the event is being made.
@@ -490,7 +490,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * The address of a target's event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Target $target The target.
 	 * @return string The URL.
@@ -502,7 +502,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * The headers that authenticate a request.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string $key   The API key.
 	 * @param string $token The authentication token.
@@ -518,7 +518,7 @@ final class RideWithGpsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Classifies an unsuccessful Ride with GPS response.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Response $response The response.
 	 * @return Failure The failure.

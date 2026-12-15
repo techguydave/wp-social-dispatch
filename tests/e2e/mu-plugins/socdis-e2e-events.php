@@ -10,7 +10,7 @@
  * (docs/ARCHITECTURE.md, section 13). It is not part of the release ZIP.
  *
  * @package SocialDispatch\Tests
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -39,14 +39,17 @@ add_action(
 add_filter(
 	'socdis_register_adapters',
 	static function ( $adapters ) {
-		// The plugin is installed without its development autoloader here, so the test platform is loaded by path, from wherever the plugin's folder is.
-		$file = defined( 'SOCDIS_PLUGIN_DIR' ) ? SOCDIS_PLUGIN_DIR . 'tests/php/Integration/Events/FakeEventsAdapter.php' : '';
-		if ( '' === $file || ! is_readable( $file ) ) {
-			return $adapters;
-		}
-		require_once $file;
-		if ( is_array( $adapters ) ) {
-			$adapters[ \SocialDispatch\Tests\Integration\Events\FakeEventsAdapter::SLUG ] = \SocialDispatch\Tests\Integration\Events\FakeEventsAdapter::class;
+		// The plugin is installed without its development autoloader here, so the test platforms are loaded by path, from wherever the plugin's folder is: one that makes events only, and one that also posts messages (since 2.0.0).
+		foreach ( array( 'FakeEventsAdapter', 'FakeDualAdapter' ) as $name ) {
+			$file  = defined( 'SOCDIS_PLUGIN_DIR' ) ? SOCDIS_PLUGIN_DIR . 'tests/php/Integration/Events/' . $name . '.php' : '';
+			$class = '\\SocialDispatch\\Tests\\Integration\\Events\\' . $name;
+			if ( '' === $file || ! is_readable( $file ) || ! is_array( $adapters ) ) {
+				continue;
+			}
+			require_once $file;
+			if ( class_exists( $class ) && defined( $class . '::SLUG' ) ) {
+				$adapters[ constant( $class . '::SLUG' ) ] = $class;
+			}
 		}
 		return $adapters;
 	}
@@ -63,7 +66,7 @@ add_filter(
 			/**
 			 * The first date of every event: Friday 2100-01-01 10:00 UTC, far enough ahead never to be the past.
 			 *
-			 * @since 1.6.0
+			 * @since 2.0.0
 			 * @var int
 			 */
 			private const START = 4102480800;
@@ -71,7 +74,7 @@ add_filter(
 			/**
 			 * {@inheritDoc}
 			 *
-			 * @since 1.6.0
+			 * @since 2.0.0
 			 */
 			public function slug(): string {
 				return 'e2e_events';
@@ -80,7 +83,7 @@ add_filter(
 			/**
 			 * {@inheritDoc}
 			 *
-			 * @since 1.6.0
+			 * @since 2.0.0
 			 */
 			public function name(): string {
 				return 'E2E Events Plugin';
@@ -89,7 +92,7 @@ add_filter(
 			/**
 			 * {@inheritDoc}
 			 *
-			 * @since 1.6.0
+			 * @since 2.0.0
 			 */
 			public function post_types(): array {
 				return array( 'socdis_e2e_event' );
@@ -98,7 +101,7 @@ add_filter(
 			/**
 			 * Reads an event: one date of two hours, or six weekly dates when the title says "weekly".
 			 *
-			 * @since 1.6.0
+			 * @since 2.0.0
 			 *
 			 * @param \WP_Post $post The event post.
 			 * @param int      $now  The current Unix time.

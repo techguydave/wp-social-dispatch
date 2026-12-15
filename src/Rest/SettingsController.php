@@ -122,7 +122,7 @@ final class SettingsController extends Controller {
 			array(
 				'settings'    => Settings::to_array(),
 				'post_types'  => $types,
-				// Since 1.6.0: which of the post types above belong to an events plugin, and to which, by post type.
+				// Since 2.0.0: which of the post types above belong to an events plugin, and to which, by post type.
 				'event_types' => (object) Sources::shared()->post_types(),
 				'limits'      => array(
 					'audit_retention_min' => Settings::RETENTION_MIN,

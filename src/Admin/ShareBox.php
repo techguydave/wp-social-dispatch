@@ -3,7 +3,7 @@
  * The "Social Dispatch" box of the classic edit screen.
  *
  * @package SocialDispatch
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -23,14 +23,14 @@ use WP_Post;
  * their events on the classic edit screen, which has no sidebar, so there
  * the box shows where the post is shared and links to its Social Posts page.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class ShareBox {
 
 	/**
 	 * Builds the box.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param SharedTo $shared_to Lists the accounts a post is shared to.
 	 */
@@ -40,7 +40,7 @@ final class ShareBox {
 	/**
 	 * Hooks the box into WordPress.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -51,7 +51,7 @@ final class ShareBox {
 	/**
 	 * Adds the box to the edit screen of a shareable post type.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param mixed $post_type The screen's post type, as WordPress passes it.
 	 * @return void
@@ -75,7 +75,7 @@ final class ShareBox {
 	/**
 	 * Draws the box.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param mixed $post The post being edited, as WordPress passes it.
 	 * @return void

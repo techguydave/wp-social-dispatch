@@ -50,9 +50,9 @@ final class MultipartTest extends TestCase {
 	}
 
 	/**
-	 * Rule: a list is sent as one part per value under `name[]`, and a form that takes plain values gets parts without a content type. Since 1.6.0.
+	 * Rule: a list is sent as one part per value under `name[]`, and a form that takes plain values gets parts without a content type. Since 2.0.0.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */

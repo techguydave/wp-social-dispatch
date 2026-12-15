@@ -3,7 +3,7 @@
  * Reads events from The Events Calendar plugin.
  *
  * @package SocialDispatch
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -21,14 +21,14 @@ use SocialDispatch\Database\Schema;
  * data as documented and has not been run against Pro itself
  * (docs/PLATFORM-CAPABILITIES.md, "Items to confirm with live calls").
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class EventsCalendarSource implements EventSource {
 
 	/**
 	 * Most dates of a series read at once.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private const MAX_DATES = 60;
@@ -36,7 +36,7 @@ final class EventsCalendarSource implements EventSource {
 	/**
 	 * Whether the occurrences table exists, once looked up.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var bool|null
 	 */
 	private ?bool $has_table = null;
@@ -44,7 +44,7 @@ final class EventsCalendarSource implements EventSource {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function slug(): string {
 		return 'the_events_calendar';
@@ -53,7 +53,7 @@ final class EventsCalendarSource implements EventSource {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function name(): string {
 		return __( 'The Events Calendar', 'social-dispatch' );
@@ -62,7 +62,7 @@ final class EventsCalendarSource implements EventSource {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function post_types(): array {
 		return array( 'tribe_events' );
@@ -71,7 +71,7 @@ final class EventsCalendarSource implements EventSource {
 	/**
 	 * Reads one event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param \WP_Post $post A `tribe_events` post.
 	 * @param int      $now  The current Unix time.
@@ -107,7 +107,7 @@ final class EventsCalendarSource implements EventSource {
 	/**
 	 * Reads the event's start or end.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int           $post_id  The event post.
 	 * @param string        $which    "Start" or "End".
@@ -127,7 +127,7 @@ final class EventsCalendarSource implements EventSource {
 	/**
 	 * What defines a series apart from its dates.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param array<mixed>  $recurrence The stored `_EventRecurrence` value.
 	 * @param int           $start      Start of the first date, as Unix time.
@@ -157,7 +157,7 @@ final class EventsCalendarSource implements EventSource {
 	/**
 	 * The dates of a series that have not started yet.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $post_id The event post.
 	 * @param int $now     The current Unix time.
@@ -187,7 +187,7 @@ final class EventsCalendarSource implements EventSource {
 	/**
 	 * Describes a venue.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $venue_id The `tribe_venue` post; 0 for none.
 	 * @return array{location: string, lat: float|null, lng: float|null} The place on one line (name, address, city) and where it is on the map.

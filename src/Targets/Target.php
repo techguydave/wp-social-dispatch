@@ -105,7 +105,7 @@ final class Target {
 	 * An event target can have several events on a platform, one per date; an
 	 * adapter is handed the target as if the date in hand were its only one.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string|null $remote_id  The platform's ID of the post or event.
 	 * @param string|null $remote_url Its address.

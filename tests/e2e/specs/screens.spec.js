@@ -188,16 +188,15 @@ test.describe( 'Social Dispatch screens', () => {
 
 		// A refusal comes back as a message, not as a broken screen.
 		await platform.selectOption( { label: 'Discord' } );
-		await page
-			.getByLabel( 'Webhook URL' )
-			.fill( 'https://example.org/not-a-webhook' );
+		await page.getByLabel( 'Bot token' ).fill( 'not-a-bot-token' );
+		await page.getByLabel( 'Channel ID' ).fill( '123456789012345678' );
 		await page
 			.getByRole( 'button', { name: 'Connect', exact: true } )
 			.click();
 		await expect(
 			page
 				.locator( '.socdis-connect' )
-				.getByText( 'not a Discord webhook URL' )
+				.getByText( 'not a Discord bot token' )
 		).toBeVisible();
 	} );
 

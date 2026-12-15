@@ -3,7 +3,7 @@
  * One event, as a platform takes it.
  *
  * @package SocialDispatch
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -14,14 +14,14 @@ namespace SocialDispatch\Adapters;
  * The event part of a target's content: one date of the event, with what an
  * events platform needs besides the name, link and image every post has.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class Event {
 
 	/**
 	 * Builds an event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string     $description The description, as plain text.
 	 * @param int        $start       Start, as Unix time; 0 when the event has no date to come.
@@ -53,7 +53,7 @@ final class Event {
 	/**
 	 * The same event on another of its dates.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string $key   The date's key.
 	 * @param int    $start Start, as Unix time.
@@ -67,7 +67,7 @@ final class Event {
 	/**
 	 * A time of the event on the clock of its own time zone.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $time Unix time.
 	 * @return \DateTimeImmutable The local date and time.

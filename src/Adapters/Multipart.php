@@ -24,7 +24,7 @@ final class Multipart {
 	 * Builds a body.
 	 *
 	 * @since 0.2.0
-	 * @since 1.6.0 A field may hold a list, sent as one part per value under `name[]`; the fields' content type can be left out.
+	 * @since 2.0.0 A field may hold a list, sent as one part per value under `name[]`; the fields' content type can be left out.
 	 *
 	 * @param array<string, string|list<string>>                                  $fields     Plain fields, by name.
 	 * @param array<string, array{filename: string, mime: string, bytes: string}> $files      Files, by field name.

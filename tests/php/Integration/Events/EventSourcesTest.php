@@ -3,7 +3,7 @@
  * Tests for reading events from Events Manager and The Events Calendar.
  *
  * @package SocialDispatch\Tests
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -20,7 +20,7 @@ use SocialDispatch\Tests\Integration\IntegrationTestCase;
 /**
  * Protects how each events plugin's stored data is understood: the post meta and tables are laid out here as those plugins write them (docs/ARCHITECTURE.md, section 13).
  *
- * @since 1.6.0
+ * @since 2.0.0
  * @covers \SocialDispatch\Events\EventsManagerSource
  * @covers \SocialDispatch\Events\EventsCalendarSource
  * @covers \SocialDispatch\Events\EventDetails
@@ -31,7 +31,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * "Now" for every read: 2100-01-01 00:00 UTC.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private const NOW = 4102444800;
@@ -39,7 +39,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * The post types the two plugins register.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var list<string>
 	 */
 	private const TYPES = array( 'event', 'event-recurring', 'location', 'tribe_events', 'tribe_venue' );
@@ -47,7 +47,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * Registers the plugins' post types and creates their tables, as real tables so that SHOW TABLES sees them.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -71,7 +71,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * Removes the tables and post types.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -87,7 +87,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * Drops the events plugins' tables.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -101,7 +101,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * Creates a post with meta.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string               $type   The post type.
 	 * @param array<string, mixed> $meta   Its meta.
@@ -129,7 +129,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * Adds an Events Manager location and returns its location ID.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param array<string, mixed> $meta The location's meta.
 	 * @return int The location ID, which is not the post ID.
@@ -151,7 +151,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * Adds one date of an Events Manager series.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int      $set    The recurrence set it belongs to.
 	 * @param string   $start  Start, UTC.
@@ -177,7 +177,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * Rule: a single Events Manager event gives its one date, its zone, and its place as "name, address, town" with its map position.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -217,7 +217,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * Rule: what Events Manager leaves out is read as its default: no end is the start, an all-day flag is kept, a place nobody put on the map has no position, an offset zone is understood, and an event without a start is not an event yet.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -268,7 +268,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * Rule: a repeating Events Manager event gives the dates of its own recurrence sets that are still to come and not cancelled, and its rule says how it repeats but not when it stops.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -366,7 +366,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * Rule: without Events Manager's tables (the plugin was removed) a series has no dates and a place no name, and nothing fails.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -392,7 +392,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * Rule: a single event of The Events Calendar gives its date from the UTC fields (or the local ones in the event's zone), its all-day flag and its venue.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -451,7 +451,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * Rule: a repeating event of The Events Calendar gives its dates to come from the occurrences table, and its rule leaves out when the series stops, so a longer series needs no new approval.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -526,7 +526,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 	/**
 	 * Rule: the registry knows an event by its post type, lists only the post types that exist on the site, and ignores whatever a filter adds that is not a source.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */

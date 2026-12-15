@@ -50,12 +50,12 @@ The platform-by-platform detail is in [PLATFORM-CAPABILITIES.md, "Differences fr
 30. **Multisite is supported but lightly tested.** Tables, options and settings are per site and one key serves the network; the test suites run on a single site.
 31. **Translations.** Every string is translation-ready, but no translation ships.
 
-## Event sync (added after the brief, 1.6.0)
+## Event sync (added after the brief, 2.0.0)
 
-Event sync was not in the original brief; the owner asked for it on 2026-12-15 for Discord, Facebook, Ride with GPS and Strava. Platform detail is in [PLATFORM-CAPABILITIES.md, "Events"](PLATFORM-CAPABILITIES.md#events-since-160).
+Event sync was not in the original brief; the owner asked for it on 2026-12-15 for Discord, Facebook, Ride with GPS and Strava. Platform detail is in [PLATFORM-CAPABILITIES.md, "Events"](PLATFORM-CAPABILITIES.md#events-since-200).
 
 32. **Facebook and Strava events are not synced.** Neither has an official API that can make an event: Meta's Graph API cannot create Page events and removed its Groups API in 2024, and Strava's API has no event endpoints. Scraping or driving a browser is ruled out by the project's rules, so only Discord and Ride with GPS are built.
-33. **Discord events need a second kind of account.** A channel webhook cannot make events, so "Discord server events" is its own account, connected with a bot token and a server ID. Webhook accounts are unchanged.
+33. **Discord is connected with a bot, and webhook accounts stop working (a breaking change, the owner's decision 2026-12-15).** A channel webhook cannot make events, so a Discord account is now a bot token and a channel ID: one account posts messages in the channel and makes events in its server. The webhook code is removed. An account connected with a webhook before 2.0.0 is not migrated, because a webhook cannot be turned into a bot: it cannot post, is marked "needs reconnecting" and keeps its permissions and history once reconnected with a bot. The bot cannot edit a message a webhook posted, and deletes one only with Manage Messages. An event shared to such an account can be made as an event, posted as a message, or both (the owner's decision); with both, one message is posted beside the event, or beside a whole series, and the choice cannot change while the share is live.
 34. **A repeating event becomes one platform event per date** (the owner's decision). Ride with GPS has no repeat rule and Discord's cannot hold an end date, so neither platform's own repeat is used. The next four dates are kept on the platform (a setting, 1 to 12) and a new one is made each day as dates pass; the series is approved once.
 35. **"Club account only" on Ride with GPS is by instruction, not enforced.** The plugin does not check that the token belongs to an organization, because the endpoint that would tell returns the club's member list, which the plugin has no reason to fetch. A personal token would make personal events.
 36. **Ride with GPS events are created public**, and an update never changes the visibility or, when the share names none, the routes, so changes made on Ride with GPS survive.

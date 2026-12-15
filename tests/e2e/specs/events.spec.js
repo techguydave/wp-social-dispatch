@@ -1,5 +1,5 @@
 /**
- * End-to-end check for sharing an event (1.6.0).
+ * End-to-end check for sharing an event (2.0.0).
  *
  * Rules protected: an account that makes events shows the event's name,
  * description, dates and place instead of a post's fields; the description
@@ -11,7 +11,12 @@
  * (tests/e2e/mu-plugins/socdis-e2e-events.php): every "E2E events" post is an
  * event at Town Hall on 1 January 2100, weekly when its title says so.
  *
- * @since 1.6.0
+ * Since 2.0.0 the test site also has a made-up platform whose accounts post
+ * messages and make events, as Discord's do. Rule protected: an event shared
+ * to such an account can be an event, a message, or both, and the card shows
+ * the fields of what was chosen.
+ *
+ * @since 2.0.0
  */
 
 const { test, expect } = require( '@wordpress/e2e-test-utils-playwright' );
@@ -32,6 +37,20 @@ test.describe( 'Events', () => {
 	 * @type {number}
 	 */
 	let seriesId = 0;
+
+	/**
+	 * The label of the account that posts messages and makes events.
+	 *
+	 * @type {string}
+	 */
+	let dualLabel = '';
+
+	/**
+	 * The single event shared to that account.
+	 *
+	 * @type {number}
+	 */
+	let singleId = 0;
 
 	test.beforeAll( async ( { requestUtils } ) => {
 		await requestUtils.activatePlugin( 'social-dispatch' );
@@ -72,6 +91,28 @@ test.describe( 'Events', () => {
 			method: 'POST',
 			path: `/social-dispatch/v1/items/${ seriesId }/targets`,
 			data: { account_id: connected.accounts[ 0 ].id },
+		} );
+
+		const dual = await requestUtils.rest( {
+			method: 'POST',
+			path: '/social-dispatch/v1/accounts/connect',
+			data: { platform: 'fake_dual', fields: {} },
+		} );
+		dualLabel = dual.accounts[ 0 ].label;
+		const single = await requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/socdis_e2e_event',
+			data: {
+				title: `Club night ${ Date.now() }`,
+				content: 'Slides and soup.',
+				status: 'publish',
+			},
+		} );
+		singleId = single.id;
+		await requestUtils.rest( {
+			method: 'POST',
+			path: `/social-dispatch/v1/items/${ singleId }/targets`,
+			data: { account_id: dual.accounts[ 0 ].id },
 		} );
 	} );
 
@@ -146,5 +187,71 @@ test.describe( 'Events', () => {
 				name: 'Use the event’s description again',
 			} )
 		).toBeVisible();
+	} );
+
+	test( 'an event shared to an account that also posts messages can be an event, a message, or both', async ( {
+		admin,
+		page,
+	} ) => {
+		await admin.visitAdminPage(
+			'admin.php',
+			`page=social-dispatch-posts&socdis_item=${ singleId }`
+		);
+		await page.getByRole( 'tab', { name: dualLabel } ).click();
+		const card = page.locator( '.socdis-target' );
+		const choice = card.getByRole( 'radiogroup', {
+			name: 'Share this event on Fake dual as',
+		} );
+
+		// An event unless the author says otherwise: the event's fields, and no embed switch.
+		await expect(
+			choice.getByRole( 'radio', { name: 'An event', exact: true } )
+		).toBeChecked();
+		await expect( card.getByLabel( 'Event name' ) ).toHaveValue(
+			/^Club night/
+		);
+		await expect( card.getByLabel( 'Event description' ) ).toBeVisible();
+		await expect( card.getByLabel( 'Send as an embed' ) ).toHaveCount( 0 );
+		await expect( card.locator( '.socdis-event-card' ) ).toBeVisible();
+
+		// A message: the fields of an ordinary post, and no event.
+		await choice
+			.getByRole( 'radio', { name: 'A message', exact: true } )
+			.check();
+		await expect( card.getByLabel( 'Text for this account' ) ).toHaveValue(
+			/^Club night/
+		);
+		await expect( card.getByLabel( 'Event description' ) ).toHaveCount( 0 );
+		await expect( card.getByLabel( 'Send as an embed' ) ).toBeVisible();
+		await expect( card.locator( '.socdis-event-card' ) ).toHaveCount( 0 );
+
+		// Both: the event's fields, and a text for the message beside it.
+		await choice
+			.getByRole( 'radio', { name: 'An event and a message' } )
+			.check();
+		await expect( card.getByLabel( 'Event description' ) ).toBeVisible();
+		await expect( card.getByLabel( 'Message text' ) ).toHaveValue(
+			/^Club night/
+		);
+		await card
+			.getByLabel( 'Message text' )
+			.fill( 'Join us on Thursday. Details below.' );
+		await expect( card.locator( '.socdis-event-card' ) ).toBeVisible();
+		await expect( card.locator( '.socdis-target__preview' ) ).toContainText(
+			'Join us on Thursday. Details below.'
+		);
+
+		await page.getByRole( 'button', { name: 'Save changes' } ).click();
+		await expect( page.locator( '.components-notice' ) ).toContainText(
+			'Saved.'
+		);
+		await page.reload();
+		await page.getByRole( 'tab', { name: dualLabel } ).click();
+		await expect(
+			choice.getByRole( 'radio', { name: 'An event and a message' } )
+		).toBeChecked();
+		await expect( card.getByLabel( 'Message text' ) ).toHaveValue(
+			'Join us on Thursday. Details below.'
+		);
 	} );
 } );

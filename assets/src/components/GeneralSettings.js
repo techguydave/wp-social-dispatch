@@ -75,7 +75,7 @@ export function changedSettings( stored, draft ) {
 export function pendingSettings( data, draft ) {
 	const { limits } = data;
 	const days = Number( draft.audit_retention_days );
-	// Since 1.6.0. A draft from before the server sent the setting keeps the stored value.
+	// Since 2.0.0. A draft from before the server sent the setting keeps the stored value.
 	const dates = Number( draft.event_window ?? data.settings.event_window );
 	const valid =
 		Number.isInteger( days ) &&
@@ -138,7 +138,7 @@ export function rotatedText( result ) {
 export function GeneralSettings( { data, draft, onChange, busy, onRotate } ) {
 	const { limits, encryption } = data;
 	const set = onChange;
-	// Since 1.6.0: post types that belong to an events plugin, post type to the plugin's name.
+	// Since 2.0.0: post types that belong to an events plugin, post type to the plugin's name.
 	const eventTypes = data.event_types || {};
 
 	return (

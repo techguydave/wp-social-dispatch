@@ -396,7 +396,7 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		$this->assertTrue( Uninstaller::run() );
 		remove_filter( 'query', $watch, 1 );
 		foreach ( Schema::all() as $table ) {
-			$this->assertStringContainsString( '`' . $table . '`', implode( "\n", $dropped ), 'Every table the plugin made is dropped, the event dates (since 1.6.0) included.' );
+			$this->assertStringContainsString( '`' . $table . '`', implode( "\n", $dropped ), 'Every table the plugin made is dropped, the event dates (since 2.0.0) included.' );
 		}
 		$this->assertSame( '', get_user_meta( $admin, 'socdis_notices', true ) );
 		wp_cache_flush();

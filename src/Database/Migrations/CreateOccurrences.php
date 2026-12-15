@@ -3,7 +3,7 @@
  * Migration 3: the table of event dates.
  *
  * @package SocialDispatch
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -20,14 +20,14 @@ use SocialDispatch\Database\Schema;
  * one for a single event, several for a repeating one. Each is a row here,
  * with the platform's ID of that event. Nothing existing changes.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class CreateOccurrences implements Migration {
 
 	/**
 	 * The schema version this migration brings the site to.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return int 3.
 	 */
@@ -38,7 +38,7 @@ final class CreateOccurrences implements Migration {
 	/**
 	 * Creates the table.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */

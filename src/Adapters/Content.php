@@ -31,7 +31,7 @@ final class Content {
 	 * @param string     $locale           The site's language as a BCP 47 tag, such as "en-GB".
 	 * @param string[]   $problems        Why an image could not be prepared as the author asked (converted or cropped). Since 1.4.0.
 	 * @param Embed|null $embed         The card to send with the message, on platforms that take one; null for none. Since 1.5.0.
-	 * @param Event|null $event         The event to make, when the content is an event and the account takes events; the text is then its name. Since 1.6.0.
+	 * @param Event|null $event         The event to make, when the content is an event and the account takes events; the text is then its name. Since 2.0.0.
 	 */
 	public function __construct(
 		public readonly string $text,
@@ -50,7 +50,7 @@ final class Content {
 	/**
 	 * The same content for another date of its event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Event|null $event The event on that date.
 	 * @return Content The content.
@@ -62,7 +62,7 @@ final class Content {
 	/**
 	 * An event's description as a platform shows it: the description, then the link on its own line.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return string The description; empty when the content is not an event.
 	 */

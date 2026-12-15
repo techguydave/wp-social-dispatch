@@ -3,7 +3,7 @@
  * Tests for sending, updating, deleting and topping up events.
  *
  * @package SocialDispatch\Tests
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -21,7 +21,7 @@ use SocialDispatch\Workflow\Transition;
 /**
  * Protects the rules of docs/ARCHITECTURE.md, section 13: one platform event per date, a window of dates kept live, a series approved once, and nothing deleted from a platform without the Delete right.
  *
- * @since 1.6.0
+ * @since 2.0.0
  * @covers \SocialDispatch\Events\EventSync
  * @covers \SocialDispatch\Events\EventContent
  * @covers \SocialDispatch\Events\OccurrenceRepository
@@ -33,7 +33,7 @@ final class EventSyncTest extends EventsTestCase {
 	/**
 	 * Rule: a single event becomes one event on the platform, named after the post, described by its content with the link under it, and the target points at it.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -55,7 +55,7 @@ final class EventSyncTest extends EventsTestCase {
 	/**
 	 * Rule: when and where a single event happens is part of what was approved, so moving it before it is sent sends it back for approval (T9a) and makes nothing.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -75,7 +75,7 @@ final class EventSyncTest extends EventsTestCase {
 	/**
 	 * Rule: the dates of a series are not part of what was approved but its rule, place and description are, so a new date goes out under the standing approval and a changed rule does not.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -99,7 +99,7 @@ final class EventSyncTest extends EventsTestCase {
 	/**
 	 * Rule: a series sends as many dates as the "dates to keep" setting says, earliest first, and the target points at the next one.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -128,7 +128,7 @@ final class EventSyncTest extends EventsTestCase {
 	/**
 	 * Rule: a send that fails part of the way keeps the dates already made, and the retry makes only the missing ones.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -153,7 +153,7 @@ final class EventSyncTest extends EventsTestCase {
 	/**
 	 * Rule: as a date passes, the daily run makes the next one that has entered the window, and only that one; the target then points at the next date to come.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -193,7 +193,7 @@ final class EventSyncTest extends EventsTestCase {
 	/**
 	 * Rule: the standing approval covers new dates only while it stands: not after the content changed, not after the approver lost the right, and not for a post in the trash.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -243,7 +243,7 @@ final class EventSyncTest extends EventsTestCase {
 	/**
 	 * Rule: a top-up that the platform refuses is recorded and tried again by the next run; the dates already live are untouched.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -270,7 +270,7 @@ final class EventSyncTest extends EventsTestCase {
 	/**
 	 * Rule: a date removed in WordPress is never deleted from the platform by the daily run; it is marked as left there (threat 23 in spirit).
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -294,7 +294,7 @@ final class EventSyncTest extends EventsTestCase {
 	/**
 	 * Rule: updating a live series changes the dates that differ, makes the ones that are new, and deletes a date gone from WordPress only when the person updating holds Delete; otherwise that date is left and marked.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -336,7 +336,7 @@ final class EventSyncTest extends EventsTestCase {
 	/**
 	 * Rule: a new description for the account reaches every date to come, and a failed update puts the old description back (T14).
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -371,7 +371,7 @@ final class EventSyncTest extends EventsTestCase {
 	/**
 	 * Rule: deleting a shared single event deletes its event; deleting a series deletes the dates not yet over and leaves history alone.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -404,7 +404,7 @@ final class EventSyncTest extends EventsTestCase {
 	/**
 	 * Rule: an event that stops being an event (its plugin is turned off) is never sent as something else: sending is refused, and one already approved goes back for approval.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */

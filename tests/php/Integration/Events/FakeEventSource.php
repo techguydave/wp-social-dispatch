@@ -3,7 +3,7 @@
  * A made-up events plugin for tests.
  *
  * @package SocialDispatch\Tests
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -17,14 +17,14 @@ use SocialDispatch\Events\Occurrence;
 /**
  * Says what a test told it to about each event post, so the sync can be checked without an events plugin's tables.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class FakeEventSource implements EventSource {
 
 	/**
 	 * The post type of its events.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var string
 	 */
 	public const TYPE = 'socdis_test_event';
@@ -32,7 +32,7 @@ final class FakeEventSource implements EventSource {
 	/**
 	 * Start and end of each date, by post ID.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var array<int, list<array{0: int, 1: int}>>
 	 */
 	public static array $dates = array();
@@ -40,7 +40,7 @@ final class FakeEventSource implements EventSource {
 	/**
 	 * The rule of each series, by post ID; a post without one is a single event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var array<int, array<string, mixed>>
 	 */
 	public static array $rules = array();
@@ -48,7 +48,7 @@ final class FakeEventSource implements EventSource {
 	/**
 	 * Where each event happens, by post ID.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var array<int, string>
 	 */
 	public static array $places = array();
@@ -56,7 +56,7 @@ final class FakeEventSource implements EventSource {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function slug(): string {
 		return 'fake_source';
@@ -65,7 +65,7 @@ final class FakeEventSource implements EventSource {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function name(): string {
 		return 'Fake Events Plugin';
@@ -74,7 +74,7 @@ final class FakeEventSource implements EventSource {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function post_types(): array {
 		return array( self::TYPE );
@@ -83,7 +83,7 @@ final class FakeEventSource implements EventSource {
 	/**
 	 * Reads what the test set for the post.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param \WP_Post $post The event post.
 	 * @param int      $now  The current Unix time.

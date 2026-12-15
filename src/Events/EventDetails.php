@@ -3,7 +3,7 @@
  * An event as an events plugin describes it.
  *
  * @package SocialDispatch
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -16,14 +16,14 @@ namespace SocialDispatch\Events;
  * The title, the image and the link are the post's own and are read as for
  * any shared post; this holds the rest.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class EventDetails {
 
 	/**
 	 * Builds the details.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string                 $source      Slug of the source that read the event.
 	 * @param string                 $description The event's description, as plain text.
@@ -53,7 +53,7 @@ final class EventDetails {
 	/**
 	 * The dates an account keeps live.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $window How many dates of a series are kept live at once.
 	 * @return list<Occurrence> The one date of a single event; the next dates of a series.
@@ -65,7 +65,7 @@ final class EventDetails {
 	/**
 	 * Finds a date by its key.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string $key The key.
 	 * @return Occurrence|null The date, or null when the event no longer has it.
@@ -82,7 +82,7 @@ final class EventDetails {
 	/**
 	 * Turns a post's content into a plain-text description.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param \WP_Post $post The event post.
 	 * @return string Its excerpt when it has one; otherwise its content without blocks, shortcodes or tags.
@@ -99,7 +99,7 @@ final class EventDetails {
 	/**
 	 * Reads a time zone as an events plugin stores it.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param mixed $stored An IANA name, or an offset written as "UTC+2" or "UTC-5.5".
 	 * @return \DateTimeZone The zone; the site's own when the value is empty or not a zone.

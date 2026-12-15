@@ -3,7 +3,7 @@
  * One date of an event.
  *
  * @package SocialDispatch
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -13,7 +13,7 @@ namespace SocialDispatch\Events;
 /**
  * When one date of an event starts and ends, and the name it is tracked by.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class Occurrence {
 
@@ -23,7 +23,7 @@ final class Occurrence {
 	 * It never changes, so moving the event to another day updates the event
 	 * on the platform instead of making a second one.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var string
 	 */
 	public const SINGLE = 'single';
@@ -31,7 +31,7 @@ final class Occurrence {
 	/**
 	 * Builds an occurrence.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string $key   What the date is tracked by: "single", or the local day as "d20270314", with "-2" and so on for a second date on the same day.
 	 * @param int    $start Start, as Unix time.
@@ -50,7 +50,7 @@ final class Occurrence {
 	 * The key is the local day, so a date whose time of day changes is still
 	 * the same date, and a date that moves to another day is a new one.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param list<array{0: int, 1: int}> $times    Start and end of each date, as Unix time.
 	 * @param \DateTimeZone               $timezone The event's time zone.

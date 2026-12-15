@@ -3,7 +3,7 @@
  * The contract for reading events from an events plugin.
  *
  * @package SocialDispatch
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -17,14 +17,14 @@ namespace SocialDispatch\Events;
  * plugin, and a source tells the rest of the plugin when and where it is.
  * Add a source for another plugin with the `socdis_event_sources` filter.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 interface EventSource {
 
 	/**
 	 * The source's slug.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return string Lowercase letters, digits and underscores.
 	 */
@@ -33,7 +33,7 @@ interface EventSource {
 	/**
 	 * The events plugin's name, for the screens.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return string The name.
 	 */
@@ -42,7 +42,7 @@ interface EventSource {
 	/**
 	 * The post types whose posts are this plugin's events.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return list<string> Post type names; only those registered on this site matter.
 	 */
@@ -51,7 +51,7 @@ interface EventSource {
 	/**
 	 * Reads one event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param \WP_Post $post A post of one of the source's post types.
 	 * @param int      $now  The current Unix time; dates of a series that started before it are left out.

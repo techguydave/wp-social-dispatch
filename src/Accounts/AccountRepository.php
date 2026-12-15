@@ -297,8 +297,9 @@ final class AccountRepository {
 	/**
 	 * Reconnects an account in place with credentials for a different platform-side ID.
 	 *
-	 * A new Discord webhook has a new ID, but replacing a deleted webhook is
-	 * still a reconnect: the account ID, grants and targets stay (section 11).
+	 * A Discord account moved to another channel, or from a webhook to a bot
+	 * (2.0.0), has a new ID, but it is still a reconnect: the account ID,
+	 * grants and targets stay (section 11).
 	 *
 	 * @since 0.2.0
 	 *

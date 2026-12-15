@@ -79,7 +79,7 @@ final class Settings {
 	/**
 	 * How many dates of a repeating event an account keeps live at once (default 4).
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return int Between WINDOW_MIN and WINDOW_MAX.
 	 */
@@ -124,7 +124,7 @@ final class Settings {
 	/**
 	 * Fewest dates of a repeating event kept live.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	public const WINDOW_MIN = 1;
@@ -132,7 +132,7 @@ final class Settings {
 	/**
 	 * Most dates of a repeating event kept live. Discord allows a server 100 events to come in all.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	public const WINDOW_MAX = 12;
@@ -161,7 +161,7 @@ final class Settings {
 	 * Social posts are always shareable and are not a choice, so they are not listed.
 	 *
 	 * @since 0.2.0
-	 * @since 1.6.0 Also the post types of the known events plugins, public or not: Events Manager keeps repeating events in one that is not.
+	 * @since 2.0.0 Also the post types of the known events plugins, public or not: Events Manager keeps repeating events in one that is not.
 	 *
 	 * @return array<string, string> Post type name to its label.
 	 */

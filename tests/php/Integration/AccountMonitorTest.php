@@ -38,7 +38,7 @@ final class AccountMonitorTest extends IntegrationTestCase {
 	 * @since 0.2.0
 	 * @var string
 	 */
-	private const TOKEN = 'webhook-token-that-is-secret-0123456789';
+	private const TOKEN = 'bot-token-that-is-secret-0123456789';
 
 	/**
 	 * Scripted answers of the platform.
@@ -105,13 +105,16 @@ final class AccountMonitorTest extends IntegrationTestCase {
 	 * Connects a Discord account whose requests the script answers.
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 Connected with a bot, unless asked for one still on a webhook.
 	 *
 	 * @param int|null $expires_at When its token expires, if it does.
+	 * @param bool     $bot        False for an account as versions before 2.0.0 stored it: a webhook, with no `kind`.
 	 * @return int The account ID.
 	 */
-	private function discord( ?int $expires_at = null ): int {
-		$json = wp_json_encode( array( 'token' => self::TOKEN ) );
-		return Plugin::instance()->accounts()->connect( 'discord', '1234567890', 'Announcements', 'News channel', new Secret( false === $json ? '{}' : $json ), $expires_at, $this->admin );
+	private function discord( ?int $expires_at = null, bool $bot = true ): int {
+		$json     = wp_json_encode( array( 'token' => self::TOKEN ) );
+		$settings = array( 'guild_id' => '2222222222' ) + ( $bot ? array( 'kind' => 'bot' ) : array() );
+		return Plugin::instance()->accounts()->connect( 'discord', '1234567890', 'Announcements', 'News channel', new Secret( false === $json ? '{}' : $json ), $expires_at, $this->admin, $settings );
 	}
 
 	/**
@@ -171,7 +174,7 @@ final class AccountMonitorTest extends IntegrationTestCase {
 	public function test_revoked_access_flags_the_account_and_tells_managers_once(): void {
 		$id     = $this->discord();
 		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
-		$this->http->answer( 404, array( 'code' => 10015 ) )->answer( 404, array( 'code' => 10015 ) );
+		$this->http->answer( 404, array( 'code' => 10003 ) )->answer( 404, array( 'code' => 10003 ) );
 
 		Plugin::instance()->monitor()->run();
 		Plugin::instance()->monitor()->run();
@@ -241,6 +244,27 @@ final class AccountMonitorTest extends IntegrationTestCase {
 			),
 			$this->audit_events()
 		);
+	}
+
+	/**
+	 * Rule (2.0.0): a Discord account that was connected with a webhook stops working. The daily check marks it as needing reconnection without calling Discord with its webhook token, and tells managers once to reconnect it with a bot.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_an_account_still_on_a_webhook_is_flagged_for_reconnection(): void {
+		$id = $this->discord( null, false );
+
+		Plugin::instance()->monitor()->run();
+		Plugin::instance()->monitor()->run();
+
+		$account = $this->read( $id );
+		$this->assertSame( Account::NEEDS_RECONNECT, $account->status );
+		$this->assertStringContainsString( 'connected with a webhook', Data::str( $account->health, 'error' ) );
+		$this->assertSame( array(), $this->http->requests );
+		$this->assertCount( 1, self::notices( $this->admin ) );
+		$this->assertStringContainsString( 'Reconnect it with a bot token', self::notices( $this->admin )[0] );
 	}
 
 	/**

@@ -34,7 +34,7 @@ final class EffectiveContent implements ContentInspector {
 	/**
 	 * Builds the resolver.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param EventContent|null $events Reads the event behind an item; null where events play no part.
 	 */
@@ -91,7 +91,7 @@ final class EffectiveContent implements ContentInspector {
 		if ( null !== $embed ) {
 			$resolved['embed'] = $embed;
 		}
-		// Since 1.6.0, only for an event shared to an account that makes events: when and where it is are part of what is approved.
+		// Since 2.0.0, only for an event shared to an account that makes events: when and where it is are part of what is approved.
 		$event = null === $this->events ? null : $this->events->resolve( $target, $link );
 		if ( null !== $event ) {
 			$resolved['event'] = $event;

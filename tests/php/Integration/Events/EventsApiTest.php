@@ -3,7 +3,7 @@
  * Tests for what the REST API, the watcher and the edit-screen box do with events.
  *
  * @package SocialDispatch\Tests
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -24,7 +24,7 @@ use SocialDispatch\Workflow\Transition;
 /**
  * Protects where an event part is added to a share, what a target may store about it, and how a saved event reaches the platform.
  *
- * @since 1.6.0
+ * @since 2.0.0
  * @covers \SocialDispatch\Rest\ItemsController
  * @covers \SocialDispatch\Rest\TargetPresenter
  * @covers \SocialDispatch\Rest\TargetsController
@@ -41,7 +41,7 @@ final class EventsApiTest extends EventsTestCase {
 	/**
 	 * Connects a mock account (a platform that posts messages) the user may use.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return int The account ID.
 	 */
@@ -54,7 +54,7 @@ final class EventsApiTest extends EventsTestCase {
 	/**
 	 * The meta boxes WordPress holds for a post type.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string $type The post type.
 	 * @return array<mixed> The boxes, by place and priority; empty when there are none.
@@ -67,7 +67,7 @@ final class EventsApiTest extends EventsTestCase {
 	/**
 	 * Rule: an events account is offered for an event only, and adding it to anything else is refused with a reason to someone who could have added it.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -103,7 +103,7 @@ final class EventsApiTest extends EventsTestCase {
 	/**
 	 * Rule: only a share to an events account gets an event part, so the same event announced as a post elsewhere keeps the content and hash it always had.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -148,7 +148,7 @@ final class EventsApiTest extends EventsTestCase {
 	/**
 	 * Rule: a target stores only a description and route numbers for its event; the description is sanitised as text, and an own description that is too long is refused rather than cut.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -198,7 +198,7 @@ final class EventsApiTest extends EventsTestCase {
 	/**
 	 * Rule: saving a shared event queues one check, which updates the platform when the person who saved may manage the account, and otherwise leaves the events as they are and out of date.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -247,7 +247,7 @@ final class EventsApiTest extends EventsTestCase {
 	/**
 	 * Rule: saving a series whose content did not change makes the dates that are new at once, without waiting for the daily run.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -267,7 +267,7 @@ final class EventsApiTest extends EventsTestCase {
 	/**
 	 * Rule: the post types of an events plugin can be ticked as shareable even when they are not public, the settings say which they are, and the number of dates kept is held between its limits.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -301,7 +301,7 @@ final class EventsApiTest extends EventsTestCase {
 	/**
 	 * Rule: the classic edit screen of a shareable post type gets a box that links to the share screen, for people who may use the plugin and edit the post only.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */

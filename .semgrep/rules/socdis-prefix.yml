@@ -85,7 +85,7 @@ rules:
           metavariable: $KEY
           regex: ^(?!_?socdis_)
 
-  # Reading is checked apart from writing since 1.6.0: an event source reads the
+  # Reading is checked apart from writing since 2.0.0: an event source reads the
   # meta an events plugin stored under that plugin's own keys, which is its whole
   # job, so those two files are left out here. They stay under the rule above:
   # no file may write, delete or register a key that is not the plugin's own.

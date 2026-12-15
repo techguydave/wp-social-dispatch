@@ -80,7 +80,7 @@ final class ActionSchedulerQueue implements JobQueue {
 	/**
 	 * Hook of the job that looks at a saved event's live targets.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var string
 	 */
 	public const EVENTS = 'socdis_job_events';
@@ -90,7 +90,7 @@ final class ActionSchedulerQueue implements JobQueue {
 	 *
 	 * An events plugin may still be writing its dates when the post is saved.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	public const EVENTS_DELAY = 20;
@@ -98,7 +98,7 @@ final class ActionSchedulerQueue implements JobQueue {
 	/**
 	 * Queues a look at the live targets of a saved event, once however often it is saved meanwhile.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $post_id  The event post.
 	 * @param int $actor_id The user who saved it.

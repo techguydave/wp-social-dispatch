@@ -151,6 +151,8 @@ final class Scrubber {
 			// Query parameters and JSON or form fields that carry secrets.
 			'/((?:access_token|refresh_token|client_secret|app_secret|appsecret_proof|fb_exchange_token|code_verifier|password|accessJwt|refreshJwt)["\']?\s*[=:]\s*["\']?)[^"\'&\s,}]+/i' => '$1' . $r,
 			'/(Bearer\s+)[A-Za-z0-9._~+\/=\-]+/i'   => '$1' . $r,
+			// Discord bot tokens: three runs of URL-safe characters joined by dots (since 2.0.0).
+			'/\b[A-Za-z0-9_\-]{20,40}\.[A-Za-z0-9_\-]{4,12}\.[A-Za-z0-9_\-]{20,80}/' => $r,
 			// JSON Web Tokens (Bluesky sessions).
 			'/\beyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*/' => $r,
 			// Meta user, Page and system-user tokens; Threads tokens.

@@ -85,7 +85,7 @@ final class Validator {
 	/**
 	 * Checks an event against a platform's rules.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Content      $content The content.
 	 * @param Capabilities $caps    The platform's rules; `text_limit` is the longest event name.

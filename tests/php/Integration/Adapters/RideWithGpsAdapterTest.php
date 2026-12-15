@@ -3,7 +3,7 @@
  * Tests for the Ride with GPS adapter.
  *
  * @package SocialDispatch\Tests
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -20,14 +20,14 @@ use SocialDispatch\Adapters\RideWithGps\RideWithGpsAdapter;
 /**
  * What is sent to Ride with GPS for a club event and how its answers are read.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class RideWithGpsAdapterTest extends AdapterTestCase {
 
 	/**
 	 * 2100-01-01 10:00 UTC, which is the same hour in Dublin in winter.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private const START = 4102480800;
@@ -35,7 +35,7 @@ final class RideWithGpsAdapterTest extends AdapterTestCase {
 	/**
 	 * Made-up credentials in the platform's shape.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return array{api_key: string, auth_token: string} The key and token.
 	 */
@@ -49,7 +49,7 @@ final class RideWithGpsAdapterTest extends AdapterTestCase {
 	/**
 	 * An event's content.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param array<int, int> $routes   Route numbers.
 	 * @param string          $timezone The event's time zone.
@@ -66,7 +66,7 @@ final class RideWithGpsAdapterTest extends AdapterTestCase {
 	/**
 	 * Section 8: a key or token of the wrong shape is refused before anything is requested, so neither can add a header.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @dataProvider bad_input
 	 *
@@ -95,7 +95,7 @@ final class RideWithGpsAdapterTest extends AdapterTestCase {
 	/**
 	 * Input that must be refused.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return array<string, array{0: string, 1: string}> Key and token.
 	 */
@@ -113,7 +113,7 @@ final class RideWithGpsAdapterTest extends AdapterTestCase {
 	/**
 	 * Rule: connecting asks Ride with GPS who the token belongs to, names the account after it and stores the key and token.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -143,7 +143,7 @@ final class RideWithGpsAdapterTest extends AdapterTestCase {
 	/**
 	 * Rule: a key and token Ride with GPS refuses connect nothing and say what to do.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -160,7 +160,7 @@ final class RideWithGpsAdapterTest extends AdapterTestCase {
 	/**
 	 * Rule: an event is made public, with its dates and times as the event's own time zone reads them, its place and its routes; the link goes under the description.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -205,7 +205,7 @@ final class RideWithGpsAdapterTest extends AdapterTestCase {
 	/**
 	 * Rule: times follow the event's time zone, a bare offset is not sent as a zone name, and an address that is not Ride with GPS's own is never kept as the event's link (threat 22).
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -237,7 +237,7 @@ final class RideWithGpsAdapterTest extends AdapterTestCase {
 	/**
 	 * Rule: a cover travels as the event's banner in a form, with every field named `event[...]` and each route repeated.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -261,7 +261,7 @@ final class RideWithGpsAdapterTest extends AdapterTestCase {
 	/**
 	 * Rule: an edit rewrites the event without touching who can see it, a delete of an event that is gone counts as done, and neither works without an event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -294,7 +294,7 @@ final class RideWithGpsAdapterTest extends AdapterTestCase {
 	/**
 	 * Rule: failures are classified: a refused token needs a reconnect, what the platform rejects is final and says why, a server error is retried.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -328,7 +328,7 @@ final class RideWithGpsAdapterTest extends AdapterTestCase {
 	/**
 	 * Rule: an events account never posts a message, and an event takes one image and a name within the limit.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */

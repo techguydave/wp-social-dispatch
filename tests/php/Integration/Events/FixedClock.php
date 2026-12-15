@@ -3,7 +3,7 @@
  * A clock a test sets.
  *
  * @package SocialDispatch\Tests
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -15,14 +15,14 @@ use SocialDispatch\Workflow\Clock;
 /**
  * Tells the time a test gave it, so "dates to come" can be moved without waiting.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class FixedClock implements Clock {
 
 	/**
 	 * Sets the clock.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $time The Unix time it tells.
 	 */
@@ -32,7 +32,7 @@ final class FixedClock implements Clock {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function now(): int {
 		return $this->time;

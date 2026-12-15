@@ -41,7 +41,7 @@ final class TargetPresenter {
 	 * @param AccountRepository $accounts   Accounts.
 	 * @param EffectiveContent  $content    Content resolution.
 	 * @param Registry          $registry   The adapters.
-	 * @param EventSync|null    $events     Describes a target's event and its dates; since 1.6.0.
+	 * @param EventSync|null    $events     Describes a target's event and its dates; since 2.0.0.
 	 */
 	public function __construct(
 		private readonly TargetAuthorizer $authorizer,
@@ -125,7 +125,7 @@ final class TargetPresenter {
 			// Since 1.5.0: what an embed's title and description show when the author leaves them alone.
 			'embed_defaults'    => null !== $adapter && $adapter->capabilities()->embeds ? ContentBuilder::link_card( $content['link'] ) : null,
 			'item_status'       => ItemState::of( $target->item_id ),
-			// Since 1.6.0: for a target that makes an event, its dates and whether the platform is behind; otherwise null.
+			// Since 2.0.0: for a target that makes an event, its dates and whether the platform is behind; otherwise null.
 			'event'             => null === $this->events ? null : $this->events->summary( $target ),
 		) + $partial;
 	}

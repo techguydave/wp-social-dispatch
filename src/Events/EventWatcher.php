@@ -3,7 +3,7 @@
  * Notices when an event that has live targets is saved.
  *
  * @package SocialDispatch
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -29,14 +29,14 @@ use SocialDispatch\Workflow\Workflow;
  * target is left alone and its screens say the platform is behind. Where
  * nothing changed it makes the new dates of a series.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class EventWatcher {
 
 	/**
 	 * Builds the watcher.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param EventContent         $events   Reads the event behind an item.
 	 * @param EventSync            $sync     Tells what is behind and makes new dates.
@@ -58,7 +58,7 @@ final class EventWatcher {
 	/**
 	 * Hooks the watcher into WordPress.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -71,7 +71,7 @@ final class EventWatcher {
 	/**
 	 * Queues the job when a shared event is saved.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param mixed $post_id The saved post, as WordPress passes it.
 	 * @return void
@@ -90,7 +90,7 @@ final class EventWatcher {
 	/**
 	 * Runs the job.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param mixed $post_id  The event post, as Action Scheduler stored it.
 	 * @param mixed $actor_id The user who saved it.

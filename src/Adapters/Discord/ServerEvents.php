@@ -1,23 +1,18 @@
 <?php
 /**
- * The Discord server events adapter.
+ * Discord server events.
  *
  * @package SocialDispatch
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
 
 namespace SocialDispatch\Adapters\Discord;
 
-use SocialDispatch\Adapters\Adapter;
 use SocialDispatch\Adapters\Api;
-use SocialDispatch\Adapters\AuthStrategy;
 use SocialDispatch\Adapters\Capabilities;
-use SocialDispatch\Adapters\ConnectedAccount;
-use SocialDispatch\Adapters\ConnectException;
 use SocialDispatch\Adapters\Connection;
-use SocialDispatch\Adapters\ConnectRequest;
 use SocialDispatch\Adapters\Content;
 use SocialDispatch\Adapters\Data;
 use SocialDispatch\Adapters\Failure;
@@ -25,44 +20,26 @@ use SocialDispatch\Adapters\PublishResult;
 use SocialDispatch\Adapters\Result;
 use SocialDispatch\Adapters\TextMeter;
 use SocialDispatch\Adapters\Validator;
-use SocialDispatch\Http\Requester;
 use SocialDispatch\Http\Response;
 use SocialDispatch\Targets\Target;
 
 /**
- * Makes scheduled events in a Discord server through a bot
- * (docs/PLATFORM-CAPABILITIES.md, "Discord server events").
+ * Makes, changes and deletes scheduled events in a Discord server
+ * (docs/PLATFORM-CAPABILITIES.md, "Discord").
  *
- * A channel webhook, which the Discord adapter posts with, cannot make
- * events; Discord's Guild Scheduled Event API takes a bot token. The account
- * is one server: its ID is the remote ID and the bot's token is stored
- * encrypted. Every event is an "external" one: it has a place and an end
- * time, and belongs to no voice channel.
+ * The part of the Discord adapter that deals with events. They are made by
+ * the account's bot in the server its channel belongs to. Every event is an
+ * "external" one: it has a place and an end time, and belongs to no voice
+ * channel.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
-final class DiscordEventsAdapter implements Adapter, AuthStrategy {
-
-	/**
-	 * Platform slug.
-	 *
-	 * @since 1.6.0
-	 * @var string
-	 */
-	public const SLUG = 'discord_events';
-
-	/**
-	 * The only host requests are sent to.
-	 *
-	 * @since 1.6.0
-	 * @var list<string>
-	 */
-	public const HOSTS = array( 'discord.com' );
+final class ServerEvents {
 
 	/**
 	 * API base URL.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var string
 	 */
 	private const BASE = 'https://discord.com/api/v10/guilds/';
@@ -70,7 +47,7 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Longest event name.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private const NAME_LIMIT = 100;
@@ -78,7 +55,7 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Longest event description.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private const DESCRIPTION_LIMIT = 1000;
@@ -86,7 +63,7 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Longest place name.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private const LOCATION_LIMIT = 100;
@@ -94,7 +71,7 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Discord's entity type for an event that is not in a voice or stage channel.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private const EXTERNAL = 3;
@@ -102,7 +79,7 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Discord's only privacy level for an event: the server's members.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private const GUILD_ONLY = 2;
@@ -110,7 +87,7 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Discord's error code for an event that no longer exists.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private const UNKNOWN_EVENT = 10070;
@@ -118,7 +95,7 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Discord's error code for a permission the bot lacks.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private const MISSING_PERMISSIONS = 50013;
@@ -126,60 +103,29 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Discord's error code for a server that already has its 100 events to come.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private const TOO_MANY_EVENTS = 30038;
 
 	/**
-	 * Request helper.
+	 * Builds the helper.
 	 *
-	 * @since 1.6.0
-	 * @var Api
+	 * @since 2.0.0
+	 *
+	 * @param Api $api The adapter's request helper, bound to discord.com.
 	 */
-	private readonly Api $api;
-
-	/**
-	 * Builds the adapter.
-	 *
-	 * @since 1.6.0
-	 *
-	 * @param Requester $http A client bound to HOSTS.
-	 */
-	public function __construct( Requester $http ) {
-		$this->api = new Api( $http );
+	public function __construct( private readonly Api $api ) {
 	}
 
 	/**
-	 * The platform's slug.
+	 * What Discord allows for an event.
 	 *
-	 * @since 1.6.0
-	 *
-	 * @return string "discord_events".
-	 */
-	public function slug(): string {
-		return self::SLUG;
-	}
-
-	/**
-	 * The platform's name.
-	 *
-	 * @since 1.6.0
-	 *
-	 * @return string The name.
-	 */
-	public function name(): string {
-		return __( 'Discord events', 'social-dispatch' );
-	}
-
-	/**
-	 * What Discord allows for a server event.
-	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return Capabilities The limits; the text is the event's name.
 	 */
-	public function capabilities(): Capabilities {
+	public static function rules(): Capabilities {
 		return new Capabilities(
 			text_limit: self::NAME_LIMIT,
 			max_media: 1,
@@ -194,169 +140,15 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * How these accounts connect: a form taking the bot token and the server's ID.
-	 *
-	 * @since 1.6.0
-	 *
-	 * @return AuthStrategy This object.
-	 */
-	public function auth(): AuthStrategy {
-		return $this;
-	}
-
-	/**
-	 * The strategy type.
-	 *
-	 * @since 1.6.0
-	 *
-	 * @return string AuthStrategy::FORM.
-	 */
-	public function type(): string {
-		return AuthStrategy::FORM;
-	}
-
-	/**
-	 * The connect form's fields.
-	 *
-	 * @since 1.6.0
-	 *
-	 * @return list<array{name: string, label: string, type: string, help: string, required: bool}> The fields.
-	 */
-	public function fields(): array {
-		return array(
-			array(
-				'name'     => 'bot_token',
-				'label'    => __( 'Bot token', 'social-dispatch' ),
-				'type'     => 'password',
-				'help'     => __( 'From the Bot page of your application in the Discord Developer Portal. Treat it like a password.', 'social-dispatch' ),
-				'required' => true,
-			),
-			array(
-				'name'     => 'guild_id',
-				'label'    => __( 'Server ID', 'social-dispatch' ),
-				'type'     => 'text',
-				'help'     => __( 'Turn on Developer Mode in Discord (User Settings, Advanced), then right-click the server and choose Copy Server ID.', 'social-dispatch' ),
-				'required' => true,
-			),
-		);
-	}
-
-	/**
-	 * How to set this platform up, as the README has it, for the connect form.
-	 *
-	 * @since 1.6.0
-	 *
-	 * @return array{intro: string, steps: list<string>, notes: list<string>, link: array{url: string, label: string}|null} The steps, in words for the site's administrator.
-	 */
-	public function setup(): array {
-		return array(
-			'intro' => __( 'Events in a Discord server are made by a bot, which a webhook cannot do. You create the bot yourself, invite it to your server, and paste its token here. It needs no permission other than events.', 'social-dispatch' ),
-			'steps' => array(
-				__( 'In the Discord Developer Portal, choose New Application and give it a name. Open Bot, choose Reset Token and copy the token.', 'social-dispatch' ),
-				__( 'Open OAuth2, URL Generator. Tick the "bot" scope, then the permissions Create Events and Manage Events. Open the generated URL and add the bot to your server (you need the Manage Server permission there).', 'social-dispatch' ),
-				__( 'In Discord, turn on Developer Mode (User Settings, Advanced), right-click the server and choose Copy Server ID.', 'social-dispatch' ),
-				__( 'Paste the token and the server ID below and connect.', 'social-dispatch' ),
-			),
-			'notes' => array(
-				__( 'This account makes events only, from the events of an events plugin such as Events Manager or The Events Calendar. To post messages to a channel, connect a Discord webhook as well.', 'social-dispatch' ),
-				__( 'Limits: name up to 100 characters, description up to 1,000, place up to 100; one cover image (JPEG, PNG or GIF). An event needs a start in the future, and a server holds at most 100 events to come.', 'social-dispatch' ),
-				__( 'To disconnect for good, also remove the bot from the server or reset its token.', 'social-dispatch' ),
-			),
-			'link'  => array(
-				'url'   => 'https://discord.com/developers/applications',
-				'label' => __( 'Discord Developer Portal', 'social-dispatch' ),
-			),
-		);
-	}
-
-	/**
-	 * The app credentials needed: none are stored apart from the account's own token.
-	 *
-	 * @since 1.6.0
-	 *
-	 * @return string Empty.
-	 */
-	public function app(): string {
-		return '';
-	}
-
-	/**
-	 * {@inheritDoc}
-	 *
-	 * @since 1.6.0
-	 */
-	public function app_config(): ?array {
-		return null;
-	}
-
-	/**
-	 * Not an OAuth platform.
-	 *
-	 * @since 1.6.0
-	 *
-	 * @param ConnectRequest $request Unused.
-	 * @return string Empty.
-	 */
-	public function authorize_url( ConnectRequest $request ): string {
-		unset( $request );
-		return '';
-	}
-
-	/**
-	 * Checks the token's and the ID's shape, then asks Discord for the server as the bot.
-	 *
-	 * @since 1.6.0
-	 *
-	 * @param ConnectRequest $request The form input.
-	 * @return list<ConnectedAccount> One account: the server.
-	 *
-	 * @throws ConnectException With a message for the user.
-	 */
-	public function complete( ConnectRequest $request ): array {
-		$token = $request->input( 'bot_token' );
-		$guild = $request->input( 'guild_id' );
-		// Section 8: both are checked before anything is requested or stored. A bot token is three dot-separated runs of URL-safe characters.
-		if ( 1 !== preg_match( '/\A[A-Za-z0-9_\-]{10,40}\.[A-Za-z0-9_\-]{4,12}\.[A-Za-z0-9_\-]{20,80}\z/', $token ) ) {
-			throw new ConnectException( esc_html__( 'That is not a Discord bot token. Copy it again from the Bot page of your application: it is a long line of letters and digits with two dots in it.', 'social-dispatch' ) );
-		}
-		if ( 1 !== preg_match( '/\A\d{5,25}\z/', $guild ) ) {
-			throw new ConnectException( esc_html__( 'A server ID is a number. Copy it from Discord with Developer Mode on.', 'social-dispatch' ) );
-		}
-
-		$response = $this->api->send( 'GET', self::BASE . $guild, array( 'headers' => self::headers( $token ) ) );
-		if ( $response instanceof Failure ) {
-			// The message is escaped where it is shown.
-			$error = ConnectException::from( $response );
-			throw $error;
-		}
-		if ( 401 === $response->status ) {
-			throw new ConnectException( esc_html__( 'Discord does not accept that bot token. Reset the token in the Developer Portal and paste the new one.', 'social-dispatch' ) );
-		}
-		$server = $response->json();
-		if ( ! $response->ok() || Data::str( $server, 'id' ) !== $guild ) {
-			throw new ConnectException( esc_html__( 'The bot cannot see that server. Invite the bot to the server first, and check the server ID.', 'social-dispatch' ) );
-		}
-
-		$name = Data::str( $server, 'name' );
-		return array(
-			new ConnectedAccount(
-				$guild,
-				'' === $name ? __( 'Discord server', 'social-dispatch' ) : $name,
-				array( 'token' => $token )
-			),
-		);
-	}
-
-	/**
 	 * Checks an event against Discord's rules.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Content $content The content.
 	 * @return list<string> Problems.
 	 */
 	public function validate( Content $content ): array {
-		$problems = Validator::event_problems( $content, $this->capabilities() );
+		$problems = Validator::event_problems( $content, self::rules() );
 		$event    = $content->event;
 		if ( null === $event ) {
 			return $problems;
@@ -373,7 +165,7 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Makes one event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Content    $content    The content, with the event on one of its dates.
 	 * @param Connection $connection The account.
@@ -392,27 +184,13 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 		if ( ! $response->ok() || 1 !== preg_match( '/\A\d{5,25}\z/', $id ) ) {
 			return PublishResult::failed( self::failure( $response ) );
 		}
-		return PublishResult::done( $id, 'https://discord.com/events/' . rawurlencode( $connection->account->remote_id ) . '/' . $id );
-	}
-
-	/**
-	 * Nothing to poll: Discord makes an event in one call.
-	 *
-	 * @since 1.6.0
-	 *
-	 * @param Target     $target     The target.
-	 * @param Connection $connection The account.
-	 * @return PublishResult A permanent failure.
-	 */
-	public function poll_status( Target $target, Connection $connection ): PublishResult {
-		unset( $target, $connection );
-		return PublishResult::failed( Failure::permanent( __( 'Discord has no pending events to check.', 'social-dispatch' ) ) );
+		return PublishResult::done( $id, 'https://discord.com/events/' . rawurlencode( $connection->setting( 'guild_id' ) ) . '/' . $id );
 	}
 
 	/**
 	 * Changes one event: its name, description, place, times and cover.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Target     $target     The target, pointing at the event.
 	 * @param Content    $content    The new content.
@@ -434,7 +212,7 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Deletes one event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Target     $target     The target, pointing at the event.
 	 * @param Connection $connection The account.
@@ -450,25 +228,9 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * Checks that the bot still sees the server.
-	 *
-	 * @since 1.6.0
-	 *
-	 * @param Connection $connection The account.
-	 * @return Result Success or failure.
-	 */
-	public function check_health( Connection $connection ): Result {
-		$response = $this->api->send( 'GET', self::BASE . rawurlencode( $connection->account->remote_id ), array( 'headers' => self::headers( $connection->credential( 'token' ) ) ) );
-		if ( $response instanceof Failure ) {
-			return Result::failed( $response );
-		}
-		return $response->ok() ? Result::ok() : Result::failed( self::failure( $response ) );
-	}
-
-	/**
 	 * Where an event is said to happen: its place, or failing that its link.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Content $content The content.
 	 * @return string The place, cut to Discord's limit; empty when there is neither a place nor a link short enough.
@@ -485,7 +247,7 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * The event as Discord takes it, for both making and changing one.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Content $content The content.
 	 * @return array<string, mixed>|Failure The JSON payload, or why the cover could not be read.
@@ -493,7 +255,7 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	private static function payload( Content $content ): array|Failure {
 		$event = $content->event;
 		if ( null === $event ) {
-			return Failure::permanent( __( 'This account makes events only.', 'social-dispatch' ) );
+			return Failure::permanent( __( 'There is no event to make.', 'social-dispatch' ) );
 		}
 		$payload = array(
 			'name'                 => trim( $content->text ),
@@ -520,24 +282,24 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * The server's events endpoint, always on discord.com.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Connection $connection The account.
 	 * @return string The URL.
 	 */
 	private function events_url( Connection $connection ): string {
-		return self::BASE . rawurlencode( $connection->account->remote_id ) . '/scheduled-events';
+		return self::BASE . rawurlencode( $connection->setting( 'guild_id' ) ) . '/scheduled-events';
 	}
 
 	/**
 	 * The headers of a request made as the bot.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string $token The bot token.
 	 * @return array<string, string> Headers.
 	 */
-	private static function headers( #[\SensitiveParameter] string $token ): array {
+	public static function headers( #[\SensitiveParameter] string $token ): array {
 		// The client names the plugin and its version in User-Agent, as for every platform; nothing about the site is sent.
 		return array( 'Authorization' => 'Bot ' . $token );
 	}
@@ -545,7 +307,7 @@ final class DiscordEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Classifies an unsuccessful Discord response.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Response $response The response.
 	 * @return Failure The failure.

@@ -115,7 +115,7 @@ add_action( 'socdis_account_token_expiring', static function ( $account, int $da
 Queued with Action Scheduler in the `social-dispatch` group
 (`src/Queue/ActionSchedulerQueue.php`). They are hooks too, so their names and
 arguments follow the same versioning rules. All of them have handlers: send and poll since Phase 5; edit,
-delete and health since Phase 6; the event check since 1.6.0.
+delete and health since Phase 6; the event check since 2.0.0.
 
 | Hook | Arguments | Since |
 |---|---|---|
@@ -125,7 +125,7 @@ delete and health since Phase 6; the event check since 1.6.0.
 | `socdis_job_delete` | target ID, deleting user ID, repost flag | 0.2.0 |
 | `socdis_job_health` | none (daily) | 0.2.0 |
 | `socdis_job_prune_audit` | none (daily) | 0.2.0 |
-| `socdis_job_events` | event post ID, ID of the user who saved it (queued 20 seconds after a shared event is saved; brings its live events up to date or makes new dates) | 1.6.0 |
+| `socdis_job_events` | event post ID, ID of the user who saved it (queued 20 seconds after a shared event is saved; brings its live events up to date or makes new dates) | 2.0.0 |
 
 ## Filters
 
@@ -138,9 +138,9 @@ support another platform, or remove one to hide a platform on this site.
 |---|---|---|
 | `$factories` | `array<string, callable\|string>` | Platform slug to a callable returning an object that implements `SocialDispatch\Adapters\Adapter`, or the name of such a class whose constructor needs no arguments. The key must equal the adapter's `slug()` and match `^[a-z][a-z0-9_]{0,31}$`; other entries are ignored. |
 
-Since 0.2.0. The core entries are `discord`, `discord_events` and
-`ridewithgps` (both since 1.6.0), `bluesky`, `facebook`, `instagram` and
-`threads`, plus `mock` when the mock platform is on.
+Since 0.2.0. The core entries are `discord`, `ridewithgps` (since 2.0.0),
+`bluesky`, `facebook`, `instagram` and `threads`, plus `mock` when the mock
+platform is on.
 
 ```php
 add_filter( 'socdis_register_adapters', function ( array $factories ): array {
@@ -164,7 +164,7 @@ with GPS).
 |---|---|---|
 | `$sources` | `array<int, SocialDispatch\Events\EventSource>` | The sources: Events Manager and The Events Calendar. An entry that does not implement the interface, or whose `slug()` does not match `^[a-z][a-z0-9_]{0,31}$`, is ignored. |
 
-Since 1.6.0. A source names its post types and reads one post into a
+Since 2.0.0. A source names its post types and reads one post into a
 `SocialDispatch\Events\EventDetails`: description, time zone, place, whether
 it repeats, the rule of the series (everything about it except its dates) and
 its dates to come. It must only read: Social Dispatch never writes to an

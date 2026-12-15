@@ -1388,7 +1388,7 @@
 	}
 }
 
-// An event as an events account lists it, and the dates of an event with what became of each. Since 1.6.0.
+// An event as an events account lists it, and the dates of an event with what became of each. Since 2.0.0.
 .socdis-event-card {
 	background: #fff;
 	border: 1px solid #dcdcde;
@@ -1431,6 +1431,11 @@
 		overflow-wrap: anywhere;
 		white-space: pre-wrap;
 	}
+}
+
+// What an event becomes on an account that also posts messages (since 2.0.0).
+.socdis-event-choice {
+	margin-bottom: 16px;
 }
 
 .socdis-event-dates {

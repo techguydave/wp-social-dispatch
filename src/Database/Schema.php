@@ -66,7 +66,7 @@ final class Schema {
 	/**
 	 * The table of event dates made on platforms.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return string Prefixed name.
 	 */

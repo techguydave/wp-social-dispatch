@@ -3,7 +3,7 @@
  * Shared setup for tests of event sync.
  *
  * @package SocialDispatch\Tests
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -27,14 +27,14 @@ use SocialDispatch\Workflow\Transition;
 /**
  * Gives each test a made-up events plugin, a made-up events platform, an account on it and a user who may do everything there.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 abstract class EventsTestCase extends IntegrationTestCase {
 
 	/**
 	 * A start far enough ahead that it never becomes the past: Friday 2100-01-01 10:00 UTC.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	protected const START = 4102480800;
@@ -42,7 +42,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * One week in seconds.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	protected const WEEK = 604800;
@@ -50,7 +50,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * The events account.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	protected int $account = 0;
@@ -58,7 +58,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * A user with every right on the account.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	protected int $user = 0;
@@ -66,7 +66,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * Registers the fakes and connects the account.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -84,6 +84,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 		Plugin::instance()->registry()->flush();
 		Sources::shared()->flush();
 		FakeEventsAdapter::reset();
+		FakeDualAdapter::reset();
 		FakeEventSource::$dates  = array();
 		FakeEventSource::$rules  = array();
 		FakeEventSource::$places = array();
@@ -99,7 +100,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * Takes the fakes away again.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -116,13 +117,14 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * Adds the fake events platform and the mock platform.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param array<string, mixed> $adapters Adapter factories by slug.
 	 * @return array<string, mixed> With the two test platforms.
 	 */
 	public static function with_adapters( array $adapters ): array {
 		$adapters[ FakeEventsAdapter::SLUG ] = FakeEventsAdapter::class;
+		$adapters[ FakeDualAdapter::SLUG ]   = FakeDualAdapter::class;
 		$adapters[ MockAdapter::SLUG ]       = MockAdapter::class;
 		return $adapters;
 	}
@@ -130,7 +132,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * Adds the fake events plugin.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param array<int, mixed> $sources The sources.
 	 * @return array<int, mixed> With the fake one.
@@ -143,7 +145,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * Creates a published event post.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param list<array{0: int, 1: int}> $dates   Start and end of each date.
 	 * @param array<string, mixed>|null   $rule    The rule of a series; null for a single event.
@@ -172,7 +174,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * Weekly dates of two hours each, from START.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $count How many.
 	 * @return list<array{0: int, 1: int}> Start and end of each.
@@ -188,7 +190,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * Shares an event to an account through the REST API, as the edit screen does.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int      $post    The event post.
 	 * @param int|null $account The account; null for the events account.
@@ -209,7 +211,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * Sends a target now and runs its job.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $target_id The target.
 	 * @return Target The target after the job.
@@ -223,7 +225,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * Shares an event and sends it.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $post The event post.
 	 * @return int The target ID, sent.
@@ -238,7 +240,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * Reads a target.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $id The target ID.
 	 * @return Target The target.
@@ -252,7 +254,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * Reads a target's dates as "key: status remote_id".
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $target_id The target.
 	 * @return list<string> One line per date, earliest first.
@@ -269,7 +271,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * Builds the sync with a clock the test sets; everything else is the plugin's own.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param FixedClock $clock The clock.
 	 * @return EventSync The sync.
@@ -282,7 +284,7 @@ abstract class EventsTestCase extends IntegrationTestCase {
 	/**
 	 * Takes a right away from the user.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string $action The action's name.
 	 * @return void

@@ -93,6 +93,20 @@ export function platformFacts( slug ) {
 }
 
 /**
+ * Returns a platform's limits on an event.
+ *
+ * On a platform whose accounts post messages and make events (Discord), an
+ * event has limits of its own, which replace the message's.
+ *
+ * @param {string} slug The platform slug, such as "discord".
+ * @return {Object} The facts, as `platformFacts()` gives them, for an event.
+ */
+export function eventFacts( slug ) {
+	const facts = platformFacts( slug );
+	return facts.event ? { ...facts, ...facts.event, event: null } : facts;
+}
+
+/**
  * Builds the address of an item on the Social Queue screen.
  *
  * @param {number} itemId The WordPress post ID of the item.

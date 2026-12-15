@@ -3,7 +3,7 @@
  * Keeps a target's events on its platform in step with WordPress.
  *
  * @package SocialDispatch
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -12,6 +12,7 @@ namespace SocialDispatch\Events;
 
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Adapters\Adapter;
+use SocialDispatch\Adapters\AlsoMakesEvents;
 use SocialDispatch\Adapters\Connection;
 use SocialDispatch\Adapters\Content;
 use SocialDispatch\Adapters\ContentBuilder;
@@ -45,14 +46,14 @@ use SocialDispatch\Workflow\State;
  * Delete right; a date that is gone from WordPress is otherwise only marked
  * (threat 23).
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class EventSync {
 
 	/**
 	 * Builds the service.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param OccurrenceRepository $rows      The dates made on platforms.
 	 * @param EventContent         $events    Reads the event behind a target.
@@ -82,13 +83,13 @@ final class EventSync {
 	/**
 	 * Tells whether a target has ever made an event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $target_id The target.
 	 * @return bool True when dates are recorded for it.
 	 */
 	public function tracks( int $target_id ): bool {
-		return array() !== $this->rows->for_target( $target_id );
+		return array() !== $this->rows->for_target( $target_id ) || null !== $this->rows->message( $target_id );
 	}
 
 	/**
@@ -97,7 +98,7 @@ final class EventSync {
 	 * Safe to repeat. A date already live is left alone, so a retry after a
 	 * failure half-way carries on with the dates still missing.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Adapter    $adapter    The adapter.
 	 * @param Target     $target     The target, in `sending`.
@@ -119,6 +120,11 @@ final class EventSync {
 		if ( null === $first ) {
 			return PublishResult::failed( Failure::permanent( __( 'This repeating event has no dates to come.', 'social-dispatch' ) ) );
 		}
+		// The events come first, so a message is never left announcing an event that could not be made.
+		$failure = $this->announce( $adapter, $target, $connection, $now );
+		if ( null !== $failure ) {
+			return PublishResult::failed( $failure );
+		}
 		return PublishResult::done( (string) $first->remote_id, (string) $first->remote_url );
 	}
 
@@ -129,7 +135,7 @@ final class EventSync {
 	 * that is gone from WordPress is deleted when the acting user may delete
 	 * on the account, and otherwise marked as no longer in WordPress.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Adapter    $adapter    The adapter.
 	 * @param Target     $target     The target, in `syncing_edit`.
@@ -148,6 +154,10 @@ final class EventSync {
 		if ( null !== $failure ) {
 			return Result::failed( $failure );
 		}
+		$failure = $this->announce( $adapter, $target, $connection, $now );
+		if ( null !== $failure ) {
+			return Result::failed( $failure );
+		}
 		$this->point_at_first( $target, $now );
 		return Result::ok();
 	}
@@ -158,7 +168,7 @@ final class EventSync {
 	 * Dates of a series that are already over are left as they are: they are
 	 * the platform's record of what took place.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Adapter    $adapter    The adapter.
 	 * @param Target     $target     The target, in `deleting`.
@@ -171,11 +181,20 @@ final class EventSync {
 			if ( ! self::exists( $row ) || ( Occurrence::SINGLE !== $row->key && $row->end <= $now ) ) {
 				continue;
 			}
-			$result = $adapter->delete( $target->with_remote( $row->remote_id, $row->remote_url ), $connection );
+			$result = self::remove( $adapter, $target->with_remote( $row->remote_id, $row->remote_url ), $connection );
 			if ( null !== $result->failure ) {
 				return $result;
 			}
 			$this->rows->set_status( $row->id, OccurrenceRow::DELETED );
+		}
+		// The message that went out beside the event goes with it.
+		$message = $this->rows->message( $target->id );
+		if ( null !== $message && self::exists( $message ) ) {
+			$result = $adapter->delete( $target->with_remote( $message->remote_id, $message->remote_url ), $connection );
+			if ( null !== $result->failure ) {
+				return $result;
+			}
+			$this->rows->set_status( $message->id, OccurrenceRow::DELETED );
 		}
 		return Result::ok();
 	}
@@ -183,7 +202,7 @@ final class EventSync {
 	/**
 	 * Tells whether the platform shows something else than WordPress now holds.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Target $target The target.
 	 * @return bool True when a live event differs from its date in WordPress, or its date is gone.
@@ -210,7 +229,7 @@ final class EventSync {
 	/**
 	 * The daily job: gives every live repeating event its next dates.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return int How many events were made.
 	 */
@@ -233,7 +252,7 @@ final class EventSync {
 	 * and whoever authorised it still holds the right (as the send job checks
 	 * for a post, threat 7). Nothing is changed or deleted here.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Target $target The target.
 	 * @return int How many events were made.
@@ -310,20 +329,23 @@ final class EventSync {
 	/**
 	 * What a screen shows about a target's event: its dates, and whether the platform is behind.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Target $target The target.
-	 * @return array{series: bool, all_day: bool, timezone: string, location: string, description: string, routes: bool, window: int, out_of_date: bool, dates: list<array{key: string, start: string, end: string, status: string, url: string}>}|null The summary; null when the target posts a message.
+	 * @return array{series: bool, all_day: bool, timezone: string, location: string, description: string, routes: bool, window: int, out_of_date: bool, choice: bool, as: string, message_url: string, dates: list<array{key: string, start: string, end: string, status: string, url: string}>}|null The summary; null when the target could not make an event. `choice` says the account also posts messages; `as` is what the author chose there ("event", "message" or "both"); `message_url` is the address of the message live beside the event, or empty.
 	 */
 	public function summary( Target $target ): ?array {
-		$now     = $this->clock->now();
-		$caps    = $this->events->event_rules( $target->account_id );
-		$details = null === $caps ? null : $this->events->details( $target, $now );
+		$now  = $this->clock->now();
+		$caps = $this->events->event_rules( $target->account_id );
+		// Read whatever the author chose, so the screen can show what an event would be before the choice is saved.
+		$details = null === $caps ? null : $this->events->details( $target, $now, true );
 		if ( null === $caps || null === $details ) {
 			return null;
 		}
-		$rows  = $this->rows->for_target( $target->id );
-		$dates = array();
+		$choice  = $this->events->has_choice( $target );
+		$message = $this->rows->message( $target->id );
+		$rows    = $this->rows->for_target( $target->id );
+		$dates   = array();
 		foreach ( $details->window( Settings::event_window() ) as $occurrence ) {
 			$row                       = $rows[ $occurrence->key ] ?? null;
 			$dates[ $occurrence->key ] = self::date( $occurrence->key, $occurrence->start, $occurrence->end, null !== $row && self::exists( $row ) ? $row : null );
@@ -347,14 +369,79 @@ final class EventSync {
 			'routes'      => $caps->event_routes,
 			'window'      => Settings::event_window(),
 			'out_of_date' => $this->needs_update( $target ),
+			'choice'      => $choice,
+			'as'          => $this->events->mode( $target ),
+			'message_url' => null !== $message && $message->is_live() ? (string) $message->remote_url : '',
 			'dates'       => $dates,
 		);
 	}
 
 	/**
+	 * Posts the message that goes out beside a target's event, or brings the one already posted in line.
+	 *
+	 * Only where the author chose both an event and a message. One message
+	 * stands for the whole event, also when it repeats: it is posted with the
+	 * first dates and not again when later dates are made. Safe to repeat: a
+	 * message that is live with the content last sent is left alone.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Adapter    $adapter    The adapter.
+	 * @param Target     $target     The target.
+	 * @param Connection $connection The account.
+	 * @param int        $now        The current Unix time.
+	 * @return Failure|null Why it failed; null when there is nothing to post or it is in step.
+	 */
+	private function announce( Adapter $adapter, Target $target, Connection $connection, int $now ): ?Failure {
+		$content = $this->builder->announcement( $target, $adapter->capabilities() );
+		if ( null === $content ) {
+			return null;
+		}
+		$hash   = $this->effective->hash( $target );
+		$row    = $this->rows->message( $target->id );
+		$posted = new Occurrence( OccurrenceRow::MESSAGE, $now, $now );
+		if ( null === $row || ! self::exists( $row ) ) {
+			// A message deleted on purpose is not posted again by a later edit of the event.
+			if ( null !== $row ) {
+				return null;
+			}
+			$result = $adapter->publish( $content, $connection );
+			if ( ! $result->is_done() ) {
+				return $result->failure ?? Failure::permanent( __( 'The platform did not confirm the message.', 'social-dispatch' ) );
+			}
+			$this->rows->save_live( $target->id, $posted, $result->remote_id, $result->remote_url, $hash );
+			return null;
+		}
+		if ( $row->hash === $hash ) {
+			return null;
+		}
+		$failure = $adapter->edit( $target->with_remote( $row->remote_id, $row->remote_url ), $content, $connection )->failure;
+		if ( null !== $failure ) {
+			return $failure;
+		}
+		$this->rows->save_live( $target->id, new Occurrence( OccurrenceRow::MESSAGE, $row->start, $row->end ), $row->remote_id, $row->remote_url, $hash );
+		return null;
+	}
+
+	/**
+	 * Deletes one event from its platform.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Adapter    $adapter    The adapter.
+	 * @param Target     $target     The target, pointing at the event.
+	 * @param Connection $connection The account.
+	 * @return Result Success or failure.
+	 */
+	private static function remove( Adapter $adapter, Target $target, Connection $connection ): Result {
+		// An adapter that also posts messages has a call of its own for events; elsewhere everything it deletes is one.
+		return $adapter instanceof AlsoMakesEvents ? $adapter->delete_event( $target, $connection ) : $adapter->delete( $target, $connection );
+	}
+
+	/**
 	 * Updates the live events that differ from WordPress and makes the missing ones.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Adapter      $adapter    The adapter.
 	 * @param Target       $target     The target.
@@ -384,7 +471,7 @@ final class EventSync {
 					$this->rows->set_status( $row->id, OccurrenceRow::ORPHANED );
 					continue;
 				}
-				$failure = $adapter->delete( $remote, $connection )->failure;
+				$failure = self::remove( $adapter, $remote, $connection )->failure;
 				if ( null !== $failure ) {
 					return $failure;
 				}
@@ -415,7 +502,7 @@ final class EventSync {
 	/**
 	 * Makes one date's event on the platform and records it.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Adapter    $adapter    The adapter.
 	 * @param Target     $target     The target.
@@ -441,7 +528,7 @@ final class EventSync {
 	/**
 	 * Points a sent target at its first event to come, which is where its "View" link leads.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Target $target The target.
 	 * @param int    $now    The current Unix time.
@@ -465,7 +552,7 @@ final class EventSync {
 	/**
 	 * The live event that comes first: the next one to start, or failing that the latest one.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param array<string, OccurrenceRow> $rows The target's rows, earliest first.
 	 * @param int                          $now  The current Unix time.
@@ -488,7 +575,7 @@ final class EventSync {
 	/**
 	 * Tells whether a row's event is on the platform, live or left there after its date went from WordPress.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param OccurrenceRow $row The row.
 	 * @return bool True when the platform still has the event.
@@ -500,7 +587,7 @@ final class EventSync {
 	/**
 	 * One date as a screen lists it.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string             $key   The date's key.
 	 * @param int                $start Start, as Unix time.

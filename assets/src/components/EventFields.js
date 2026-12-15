@@ -2,7 +2,7 @@
  * What an account that makes events (a Discord server, a Ride with GPS club)
  * needs beyond a post's text, link and image: the event's description, the
  * routes of a ride, and the list of dates with what became of each. Since
- * 1.6.0.
+ * 2.0.0.
  *
  * When and where the event happens comes from the events plugin and is never
  * edited here (docs/ARCHITECTURE.md, section 11).
@@ -14,6 +14,7 @@
 import {
 	Button,
 	Notice,
+	RadioControl,
 	TextControl,
 	TextareaControl,
 } from '@wordpress/components';
@@ -23,7 +24,8 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { platformFacts } from '../api';
+import { eventFacts, platformFacts } from '../api';
+import { Counter } from './Counter';
 
 /**
  * The most routes one event takes; the server keeps to the same number.
@@ -34,7 +36,7 @@ export const MAX_ROUTES = 10;
  * Reads the event settings stored in a target's override.
  *
  * @param {Object|Array|null|undefined} stored The override's `event`.
- * @return {{description: ?string, routes: number[]}} The account's own description, null where it follows the event; and its routes.
+ * @return {{description: ?string, routes: number[], as: string, announcement: ?string}} The account's own description, null where it follows the event; its routes; what the event goes out as on an account that also posts messages ("event", "message" or "both"); and the text of the message beside the event, null where it follows the event's name.
  */
 export function storedEvent( stored ) {
 	const event =
@@ -47,6 +49,9 @@ export function storedEvent( stored ) {
 		routes: Array.isArray( event.routes )
 			? event.routes.filter( ( id ) => Number.isInteger( id ) && id > 0 )
 			: [],
+		as: event.as === 'message' || event.as === 'both' ? event.as : 'event',
+		announcement:
+			typeof event.announcement === 'string' ? event.announcement : null,
 	};
 }
 
@@ -63,6 +68,12 @@ export function eventOverride( event ) {
 	}
 	if ( event.routes && event.routes.length ) {
 		out.routes = event.routes;
+	}
+	if ( event.as === 'message' || event.as === 'both' ) {
+		out.as = event.as;
+	}
+	if ( event.announcement !== null && event.announcement !== undefined ) {
+		out.announcement = event.announcement;
 	}
 	return Object.keys( out ).length ? out : null;
 }
@@ -300,7 +311,7 @@ export function EventDates( { event } ) {
  * @return {Element} The fields.
  */
 export function EventFields( { platform, event, value, onChange } ) {
-	const facts = platformFacts( platform );
+	const facts = eventFacts( platform );
 	const description = value.description ?? event.description ?? '';
 	const used = Array.from( description ).length;
 	const limit = facts.event_limit || 0;
@@ -388,6 +399,134 @@ export function EventFields( { platform, event, value, onChange } ) {
 					onBlur={ () => setTypedRoutes( null ) }
 				/>
 			) }
+		</>
+	);
+}
+
+/**
+ * What each choice is called.
+ *
+ * @return {Array<{value: string, label: string}>} The choices, in the order shown.
+ */
+function choices() {
+	return [
+		{ value: 'event', label: __( 'An event', 'social-dispatch' ) },
+		{ value: 'message', label: __( 'A message', 'social-dispatch' ) },
+		{
+			value: 'both',
+			label: __( 'An event and a message', 'social-dispatch' ),
+		},
+	];
+}
+
+/**
+ * Lets the author choose what an event becomes on an account that posts
+ * messages and makes events: an event, a message, or both.
+ *
+ * What is live stays what it is, so once the target is sent the choice is
+ * only shown.
+ *
+ * @param {Object}                  props          Component props.
+ * @param {string}                  props.platform The platform slug.
+ * @param {Object}                  props.value    The account's own settings, as `storedEvent()` shapes them.
+ * @param {boolean}                 props.live     Whether the target is live.
+ * @param {(value: Object) => void} props.onChange Called with the new settings.
+ * @return {Element} The choice.
+ */
+export function EventChoice( { platform, value, live, onChange } ) {
+	const name = platformFacts( platform ).name;
+	if ( live ) {
+		const chosen = choices().find( ( one ) => one.value === value.as );
+		return (
+			<p className="socdis-muted socdis-event-choice">
+				{ sprintf(
+					/* translators: 1: platform name, 2: what the event was shared as, such as "An event and a message". */
+					__(
+						'Shared on %1$s as: %2$s. This cannot change while it is live.',
+						'social-dispatch'
+					),
+					name,
+					chosen ? chosen.label : ''
+				) }
+			</p>
+		);
+	}
+	return (
+		<RadioControl
+			className="socdis-event-choice"
+			label={ sprintf(
+				/* translators: %s: platform name. */
+				__( 'Share this event on %s as', 'social-dispatch' ),
+				name
+			) }
+			help={
+				value.as === 'both'
+					? __(
+							'The event is made first, then one message is posted in the channel.',
+							'social-dispatch'
+						)
+					: undefined
+			}
+			selected={ value.as }
+			options={ choices() }
+			onChange={ ( as ) => onChange( { ...value, as } ) }
+		/>
+	);
+}
+
+/**
+ * The text of the message that goes out beside an event.
+ *
+ * @param {Object}                  props          Component props.
+ * @param {string}                  props.platform The platform slug.
+ * @param {string}                  props.name     The event's name, which the message says unless it has a text of its own.
+ * @param {Object}                  props.value    The account's own settings, as `storedEvent()` shapes them.
+ * @param {(value: Object) => void} props.onChange Called with the new settings.
+ * @return {Element} The field.
+ */
+export function EventMessageFields( { platform, name, value, onChange } ) {
+	const text = value.announcement ?? name;
+	return (
+		<>
+			<TextareaControl
+				__nextHasNoMarginBottom
+				label={ __( 'Message text', 'social-dispatch' ) }
+				value={ text }
+				onChange={ ( typed ) =>
+					onChange( {
+						...value,
+						announcement: typed === name ? null : typed,
+					} )
+				}
+				rows={ 3 }
+			/>
+			<p className="socdis-under">
+				<span className="socdis-muted">
+					{ value.announcement === null
+						? __(
+								'Follows the event’s name. The link is added under it.',
+								'social-dispatch'
+							)
+						: __(
+								'Written for this message.',
+								'social-dispatch'
+							) }{ ' ' }
+					{ value.announcement !== null && (
+						<Button
+							variant="link"
+							onClick={ () =>
+								onChange( { ...value, announcement: null } )
+							}
+						>
+							{ __(
+								'Use the event’s name again',
+								'social-dispatch'
+							) }
+						</Button>
+					) }
+				</span>
+				<Counter platform={ platform } text={ text } />
+			</p>
 		</>
 	);
 }

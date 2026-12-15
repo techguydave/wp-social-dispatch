@@ -3,7 +3,7 @@
  * Reads events from the Events Manager plugin.
  *
  * @package SocialDispatch
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -22,14 +22,14 @@ use SocialDispatch\Database\Schema;
  * Either way every date is a row of `em_events` that points at one of the
  * series' rows in `em_event_recurrences`.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class EventsManagerSource implements EventSource {
 
 	/**
 	 * Most dates of a series read at once: far more than any account keeps live.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private const MAX_DATES = 60;
@@ -37,7 +37,7 @@ final class EventsManagerSource implements EventSource {
 	/**
 	 * Whether each of Events Manager's tables exists, once looked up.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var array<string, bool>
 	 */
 	private array $tables = array();
@@ -45,7 +45,7 @@ final class EventsManagerSource implements EventSource {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function slug(): string {
 		return 'events_manager';
@@ -54,7 +54,7 @@ final class EventsManagerSource implements EventSource {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function name(): string {
 		return __( 'Events Manager', 'social-dispatch' );
@@ -63,7 +63,7 @@ final class EventsManagerSource implements EventSource {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function post_types(): array {
 		return array( 'event', 'event-recurring' );
@@ -72,7 +72,7 @@ final class EventsManagerSource implements EventSource {
 	/**
 	 * Reads one event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param \WP_Post $post An `event` or `event-recurring` post.
 	 * @param int      $now  The current Unix time.
@@ -116,7 +116,7 @@ final class EventsManagerSource implements EventSource {
 	 * The first and last day and any hand-picked dates are left out, so
 	 * making a series longer does not change what was approved.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $event_id The series' Events Manager event ID.
 	 * @return array<string, mixed> Each pattern of the series: how often, on which days, at what time and for how long.
@@ -143,7 +143,7 @@ final class EventsManagerSource implements EventSource {
 	/**
 	 * The dates of a series that have not started yet.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int  $event_id  The series' Events Manager event ID.
 	 * @param bool $published Whether the series is published; then only its published dates count.
@@ -192,7 +192,7 @@ final class EventsManagerSource implements EventSource {
 	/**
 	 * Describes an Events Manager location.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $location_id Events Manager's location ID (not a post ID); 0 for none.
 	 * @return array{location: string, lat: float|null, lng: float|null} The place on one line (name, address, town) and where it is on the map.
@@ -233,7 +233,7 @@ final class EventsManagerSource implements EventSource {
 	/**
 	 * Tells whether one of Events Manager's tables exists.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string $table The table name, with its prefix.
 	 * @return bool True when it exists.

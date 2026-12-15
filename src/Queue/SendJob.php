@@ -80,7 +80,7 @@ final class SendJob {
 	 * @param ActionSchedulerQueue $queue    Schedules polls.
 	 * @param AccountMonitor       $monitor  Account health.
 	 * @param Clock                $clock    Time source.
-	 * @param EventSync|null       $events   Makes the events of an event target, one per date; since 1.6.0.
+	 * @param EventSync|null       $events   Makes the events of an event target, one per date; since 2.0.0.
 	 */
 	public function __construct(
 		private readonly Workflow $workflow,

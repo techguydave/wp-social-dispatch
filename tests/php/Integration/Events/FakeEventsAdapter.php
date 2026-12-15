@@ -3,7 +3,7 @@
  * A scripted events platform for tests.
  *
  * @package SocialDispatch\Tests
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -26,14 +26,14 @@ use SocialDispatch\Targets\Target;
 /**
  * Makes, changes and deletes events in memory and records every call, so the sync can be checked without a platform.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class FakeEventsAdapter implements Adapter, AuthStrategy {
 
 	/**
 	 * The platform's slug.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var string
 	 */
 	public const SLUG = 'fake_events';
@@ -41,7 +41,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Calls seen, in order: what was done, to which event, and what it was given.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var list<array{call: string, id: string, key: string, start: int, end: int, name: string, description: string, routes: list<int>}>
 	 */
 	public static array $calls = array();
@@ -49,7 +49,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Failures still to give, by call name, each used once in order.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var array<string, list<Failure>>
 	 */
 	public static array $failures = array();
@@ -57,7 +57,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * When above 0, every publish from this one on (counted from 1 since the last reset) fails permanently.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	public static int $fail_from = 0;
@@ -65,7 +65,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * How many times publish was called.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private static int $asked = 0;
@@ -73,7 +73,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * How many events were made, for their IDs.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var int
 	 */
 	private static int $made = 0;
@@ -81,7 +81,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Forgets calls, failures and IDs.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -96,7 +96,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Lists the calls of one kind as "id@start" (or "key@start" for an event being made).
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string $call "publish", "edit" or "delete".
 	 * @return list<string> The calls, in order.
@@ -114,7 +114,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function slug(): string {
 		return self::SLUG;
@@ -123,7 +123,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function name(): string {
 		return 'Fake events';
@@ -132,7 +132,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function capabilities(): Capabilities {
 		return new Capabilities(
@@ -150,7 +150,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function auth(): AuthStrategy {
 		return $this;
@@ -159,7 +159,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function type(): string {
 		return AuthStrategy::FORM;
@@ -168,7 +168,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function fields(): array {
 		return array();
@@ -177,7 +177,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function setup(): array {
 		return array(
@@ -191,7 +191,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function app(): string {
 		return '';
@@ -200,7 +200,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * {@inheritDoc}
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 */
 	public function app_config(): ?array {
 		return null;
@@ -209,7 +209,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Not used: the fake connects through a form.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param ConnectRequest $request The request.
 	 * @return string Empty.
@@ -222,7 +222,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Connects one made-up account.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param ConnectRequest $request The request.
 	 * @return list<ConnectedAccount> The account.
@@ -235,7 +235,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Applies the rules every events platform shares.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Content $content The content.
 	 * @return list<string> The problems.
@@ -247,7 +247,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Makes an event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Content    $content    The content.
 	 * @param Connection $connection The account.
@@ -269,7 +269,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Not used: events are made at once.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Target     $target     The target.
 	 * @param Connection $connection The account.
@@ -283,7 +283,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Changes an event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Target     $target     The target, pointing at the event.
 	 * @param Content    $content    The content.
@@ -303,7 +303,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Deletes an event.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Target     $target     The target, pointing at the event.
 	 * @param Connection $connection The account.
@@ -322,7 +322,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Always healthy.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param Connection $connection The account.
 	 * @return Result Success.
@@ -335,7 +335,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Takes the next scripted failure of a call.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string $call The call's name.
 	 * @return Failure|null The failure; null to succeed.
@@ -350,7 +350,7 @@ final class FakeEventsAdapter implements Adapter, AuthStrategy {
 	/**
 	 * Records a call.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param string       $call    The call's name.
 	 * @param string       $id      The event's ID.

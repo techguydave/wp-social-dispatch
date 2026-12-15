@@ -3,7 +3,7 @@
  * Unit tests for an account's own event settings.
  *
  * @package SocialDispatch\Tests
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -17,7 +17,7 @@ use SocialDispatch\Events\EventContent;
 /**
  * Protects what a target may store about an event and how a description is fitted to a platform.
  *
- * @since 1.6.0
+ * @since 2.0.0
  * @covers \SocialDispatch\Events\EventContent
  */
 final class EventContentTest extends TestCase {
@@ -25,7 +25,7 @@ final class EventContentTest extends TestCase {
 	/**
 	 * Rule: only a description and a short list of route numbers are kept; a route may be pasted as its address, and anything else is dropped.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -53,7 +53,7 @@ final class EventContentTest extends TestCase {
 	/**
 	 * Rule: a description that fits is left alone; a longer one is cut at a word with an ellipsis, leaving room for the link and the blank line before it.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */

@@ -20,12 +20,14 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { get, platformFacts, send } from '../api';
+import { eventFacts, get, platformFacts, send } from '../api';
 import { Counter } from './Counter';
 import { EmbedFields, embedOverride, storedEmbed } from './EmbedFields';
 import {
+	EventChoice,
 	EventDates,
 	EventFields,
+	EventMessageFields,
 	EventOutOfDate,
 	EventPreview,
 	eventOverride,
@@ -289,7 +291,7 @@ export function TargetCard( {
 	onMedia,
 	onSaveLive,
 } ) {
-	const facts = platformFacts( target.platform );
+	const messageFacts = platformFacts( target.platform );
 	const actions = target.actions || [];
 	const canEdit = actions.includes( 'edit_content' );
 	// A live post keeps the media it was sent with: no platform lets it be swapped, and the server ignores it.
@@ -298,9 +300,16 @@ export function TargetCard( {
 		contentOf( target, edit, itemText, mediaInfo );
 	const dirty =
 		JSON.stringify( edit ) !== JSON.stringify( storedEdit( target ) );
-	// Set only when this account makes an event of the post, not a message (since 1.6.0).
-	const event = target.event || null;
+	// Set when the post is an event and the account can make one (since 2.0.0).
+	const possible = target.event || null;
 	const eventEdit = edit.event || storedEvent( null );
+	// An account that also posts messages lets the author choose: an event, a message, or both (since 2.0.0).
+	const as = possible && possible.choice ? eventEdit.as : 'event';
+	// Set only when this account makes an event of the post; the fields below are then the event's.
+	const event = possible && as !== 'message' ? possible : null;
+	const withMessage = Boolean( event ) && as === 'both';
+	const facts = event ? eventFacts( target.platform ) : messageFacts;
+	const announcement = eventEdit.announcement ?? text;
 
 	return (
 		<div className="socdis-target">
@@ -311,6 +320,14 @@ export function TargetCard( {
 						canEdit={ canEdit }
 						busy={ busy }
 						onUpdate={ onSaveLive }
+					/>
+				) }
+				{ canEdit && possible && possible.choice && (
+					<EventChoice
+						platform={ target.platform }
+						value={ eventEdit }
+						live={ live }
+						onChange={ ( value ) => onEdit( { event: value } ) }
 					/>
 				) }
 				{ canEdit ? (
@@ -373,6 +390,7 @@ export function TargetCard( {
 							<Counter
 								platform={ target.platform }
 								text={ text }
+								event={ Boolean( event ) }
 							/>
 						</p>
 						<TextControl
@@ -427,7 +445,19 @@ export function TargetCard( {
 								}
 							/>
 						) }
-						{ facts.embeds && (
+						{ withMessage && (
+							<EventMessageFields
+								platform={ target.platform }
+								name={ text }
+								value={ eventEdit }
+								onChange={ ( value ) =>
+									onEdit( { event: value } )
+								}
+							/>
+						) }
+						{ ( withMessage
+							? messageFacts.embeds
+							: facts.embeds ) && (
 							<EmbedFields
 								embed={ edit.embed }
 								defaults={
@@ -585,6 +615,20 @@ export function TargetCard( {
 					</>
 				) }
 				{ event && <EventDates event={ event } /> }
+				{ event && event.message_url && (
+					<p className="socdis-muted">
+						<a
+							href={ event.message_url }
+							target="_blank"
+							rel="noreferrer"
+						>
+							{ __(
+								'View the message posted with this event',
+								'social-dispatch'
+							) }
+						</a>
+					</p>
+				) }
 				{ live && ! canEdit && target.platform_can_edit === false && (
 					<p className="socdis-muted">
 						{ __(
@@ -595,6 +639,18 @@ export function TargetCard( {
 				) }
 			</div>
 			<div className="socdis-target__preview">
+				{ withMessage && (
+					<Preview
+						platform={ target.platform }
+						label={ target.account_label }
+						text={ announcement }
+						link={ link }
+						media={ mediaItems }
+						title={ itemTitle }
+						embed={ embed }
+						counter={ ! canEdit }
+					/>
+				) }
 				{ event ? (
 					<EventPreview
 						platform={ target.platform }

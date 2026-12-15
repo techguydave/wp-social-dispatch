@@ -25,10 +25,10 @@ use SocialDispatch\Accounts\ConnectService;
 use SocialDispatch\Adapters\Adapter;
 use SocialDispatch\Adapters\AppCredentials;
 use SocialDispatch\Adapters\Bluesky\BlueskyAdapter;
+use SocialDispatch\Adapters\Capabilities;
 use SocialDispatch\Adapters\ContentBuilder;
 use SocialDispatch\Adapters\ContentValidator;
 use SocialDispatch\Adapters\Discord\DiscordAdapter;
-use SocialDispatch\Adapters\Discord\DiscordEventsAdapter;
 use SocialDispatch\Adapters\Meta\FacebookAdapter;
 use SocialDispatch\Adapters\Meta\Graph;
 use SocialDispatch\Adapters\Meta\InstagramAdapter;
@@ -707,28 +707,41 @@ final class Plugin {
 		$facts = array();
 		foreach ( $this->registry()->all() as $slug => $adapter ) {
 			$caps           = $adapter->capabilities();
-			$facts[ $slug ] = array(
-				'name'           => $adapter->name(),
-				'text_limit'     => $caps->text_limit,
-				'text_unit'      => $caps->text_unit,
-				'text_bytes'     => $caps->text_bytes,
-				'max_media'      => $caps->max_media,
-				'requires_media' => $caps->requires_media,
-				'can_edit'       => $caps->can_edit,
-				// Since 1.4.0, for the edit screen's Convert and Crop controls.
-				'image_types'    => $caps->image_types,
-				'image_bytes'    => $caps->image_bytes,
-				'ratio_min'      => $caps->image_ratio_min,
-				'ratio_max'      => $caps->image_ratio_max,
-				// Since 1.5.0, for the "Send as an embed" switch.
-				'embeds'         => $caps->embeds,
-				// Since 1.6.0, for an account that makes events: the text is the event's name.
-				'events'         => $caps->events,
-				'event_limit'    => $caps->event_description,
-				'event_routes'   => $caps->event_routes,
-			);
+			$facts[ $slug ] = array( 'name' => $adapter->name() ) + self::facts( $caps );
+			// Since 2.0.0, where one account posts messages and makes events: an event's own limits, which replace the message's while a target makes an event.
+			$facts[ $slug ]['event'] = null === $caps->event_rules ? null : self::facts( $caps->event_rules );
 		}
 		return $facts;
+	}
+
+	/**
+	 * The limits of one kind of post, as the screens read them.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Capabilities $caps The platform's rules for a message, or for an event.
+	 * @return array<string, mixed> The facts.
+	 */
+	private static function facts( Capabilities $caps ): array {
+		return array(
+			'text_limit'     => $caps->text_limit,
+			'text_unit'      => $caps->text_unit,
+			'text_bytes'     => $caps->text_bytes,
+			'max_media'      => $caps->max_media,
+			'requires_media' => $caps->requires_media,
+			'can_edit'       => $caps->can_edit,
+			// Since 1.4.0, for the edit screen's Convert and Crop controls.
+			'image_types'    => $caps->image_types,
+			'image_bytes'    => $caps->image_bytes,
+			'ratio_min'      => $caps->image_ratio_min,
+			'ratio_max'      => $caps->image_ratio_max,
+			// Since 1.5.0, for the "Send as an embed" switch.
+			'embeds'         => $caps->embeds,
+			// Since 2.0.0, for an account that makes events: the text is the event's name.
+			'events'         => $caps->events,
+			'event_limit'    => $caps->event_description,
+			'event_routes'   => $caps->event_routes,
+		);
 	}
 
 	/**
@@ -852,7 +865,7 @@ final class Plugin {
 	public function run_health_job(): void {
 		$this->monitor()->run();
 		$this->sync_job()->release_stuck();
-		// Since 1.6.0: repeating events get the dates that have entered their window.
+		// Since 2.0.0: repeating events get the dates that have entered their window.
 		$this->event_sync()->top_up_all();
 	}
 
@@ -881,7 +894,7 @@ final class Plugin {
 	/**
 	 * Works out what a target posts, with the event behind it where there is one.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return EffectiveContent The service.
 	 */
@@ -892,7 +905,7 @@ final class Plugin {
 	/**
 	 * Reads the event behind a target.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return EventContent The service.
 	 */
@@ -903,7 +916,7 @@ final class Plugin {
 	/**
 	 * Keeps a target's events on its platform in step with WordPress.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return EventSync The service.
 	 */
@@ -928,7 +941,7 @@ final class Plugin {
 	/**
 	 * Carries a change of a WordPress event to the platforms it is live on.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return EventWatcher The service.
 	 */
@@ -1067,13 +1080,12 @@ final class Plugin {
 	 */
 	private function core_adapters(): array {
 		$adapters = array(
-			DiscordAdapter::SLUG       => static fn (): Adapter => new DiscordAdapter( Client::for_hosts( DiscordAdapter::HOSTS ) ),
-			DiscordEventsAdapter::SLUG => static fn (): Adapter => new DiscordEventsAdapter( Client::for_hosts( DiscordEventsAdapter::HOSTS ) ),
-			RideWithGpsAdapter::SLUG   => static fn (): Adapter => new RideWithGpsAdapter( Client::for_hosts( RideWithGpsAdapter::HOSTS ) ),
-			BlueskyAdapter::SLUG       => static fn (): Adapter => new BlueskyAdapter( Client::for_hosts( BlueskyAdapter::HOSTS ), Client::public_fetch() ),
-			FacebookAdapter::SLUG      => fn (): Adapter => new FacebookAdapter( $this->meta_graph(), new MetaLogin( $this->meta_graph(), $this->app_credentials() ) ),
-			InstagramAdapter::SLUG     => fn (): Adapter => new InstagramAdapter( $this->meta_graph(), new UnifiedLogin( $this->meta_graph(), $this->app_credentials() ) ),
-			ThreadsAdapter::SLUG       => fn (): Adapter => new ThreadsAdapter( new Graph( Client::for_hosts( ThreadsAdapter::HOSTS ), ThreadsAdapter::BASE, false ), new Graph( Client::for_hosts( ThreadsAdapter::HOSTS ), ThreadsAdapter::TOKEN_BASE, false ), $this->app_credentials() ),
+			DiscordAdapter::SLUG     => static fn (): Adapter => new DiscordAdapter( Client::for_hosts( DiscordAdapter::HOSTS ) ),
+			RideWithGpsAdapter::SLUG => static fn (): Adapter => new RideWithGpsAdapter( Client::for_hosts( RideWithGpsAdapter::HOSTS ) ),
+			BlueskyAdapter::SLUG     => static fn (): Adapter => new BlueskyAdapter( Client::for_hosts( BlueskyAdapter::HOSTS ), Client::public_fetch() ),
+			FacebookAdapter::SLUG    => fn (): Adapter => new FacebookAdapter( $this->meta_graph(), new MetaLogin( $this->meta_graph(), $this->app_credentials() ) ),
+			InstagramAdapter::SLUG   => fn (): Adapter => new InstagramAdapter( $this->meta_graph(), new UnifiedLogin( $this->meta_graph(), $this->app_credentials() ) ),
+			ThreadsAdapter::SLUG     => fn (): Adapter => new ThreadsAdapter( new Graph( Client::for_hosts( ThreadsAdapter::HOSTS ), ThreadsAdapter::BASE, false ), new Graph( Client::for_hosts( ThreadsAdapter::HOSTS ), ThreadsAdapter::TOKEN_BASE, false ), $this->app_credentials() ),
 		);
 		if ( MockPlatform::enabled() ) {
 			$adapters[ MockAdapter::SLUG ] = static fn (): Adapter => new MockAdapter();

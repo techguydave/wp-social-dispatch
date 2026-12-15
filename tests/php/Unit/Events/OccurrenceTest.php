@@ -3,7 +3,7 @@
  * Unit tests for the dates of an event.
  *
  * @package SocialDispatch\Tests
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -18,7 +18,7 @@ use SocialDispatch\Events\Occurrence;
 /**
  * Protects how the dates of a repeating event are told apart (docs/ARCHITECTURE.md, section 13).
  *
- * @since 1.6.0
+ * @since 2.0.0
  * @covers \SocialDispatch\Events\Occurrence
  * @covers \SocialDispatch\Events\EventDetails
  * @covers \SocialDispatch\Adapters\Event
@@ -28,7 +28,7 @@ final class OccurrenceTest extends TestCase {
 	/**
 	 * Rule: a date of a series is known by its day in the event's own time zone, so moving its hour keeps it the same date, and two dates on one day stay apart.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -54,7 +54,7 @@ final class OccurrenceTest extends TestCase {
 	/**
 	 * Rule: a single event always shows its one date; a series shows as many as are kept live, and at least one.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -75,7 +75,7 @@ final class OccurrenceTest extends TestCase {
 	/**
 	 * Rule: Events Manager's "UTC+5.5" style offsets and plain zone names are both understood.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @dataProvider zones
 	 *
@@ -90,7 +90,7 @@ final class OccurrenceTest extends TestCase {
 	/**
 	 * Stored zones and what they mean.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return array<string, array{0: string, 1: string}> Stored value and zone name.
 	 */
@@ -109,7 +109,7 @@ final class OccurrenceTest extends TestCase {
 	/**
 	 * Rule: an adapter gets each date of a series as the same event at another time, and reads its times in the event's zone.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */

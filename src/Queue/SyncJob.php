@@ -90,7 +90,7 @@ final class SyncJob {
 	 * @param AccountMonitor       $monitor  Account health.
 	 * @param AuditLog             $audit    The audit log.
 	 * @param Clock                $clock    Time source.
-	 * @param EventSync|null       $events   Changes and removes the events of an event target, one per date; since 1.6.0.
+	 * @param EventSync|null       $events   Changes and removes the events of an event target, one per date; since 2.0.0.
 	 */
 	public function __construct(
 		private readonly Workflow $workflow,

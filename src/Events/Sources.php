@@ -3,7 +3,7 @@
  * The event sources known to the plugin.
  *
  * @package SocialDispatch
- * @since   1.6.0
+ * @since   2.0.0
  */
 
 declare( strict_types = 1 );
@@ -13,14 +13,14 @@ namespace SocialDispatch\Events;
 /**
  * Finds the events plugin a post belongs to and reads its event.
  *
- * @since 1.6.0
+ * @since 2.0.0
  */
 final class Sources {
 
 	/**
 	 * The sources, once resolved.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var array<string, EventSource>|null
 	 */
 	private ?array $sources = null;
@@ -28,7 +28,7 @@ final class Sources {
 	/**
 	 * The registry every part of the plugin shares.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 * @var Sources|null
 	 */
 	private static ?Sources $shared = null;
@@ -36,7 +36,7 @@ final class Sources {
 	/**
 	 * The shared registry, with the sources that ship with the plugin.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return Sources The registry.
 	 */
@@ -50,7 +50,7 @@ final class Sources {
 	/**
 	 * Forgets the list of sources, so the next read asks the `socdis_event_sources` filter again.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return void
 	 */
@@ -61,7 +61,7 @@ final class Sources {
 	/**
 	 * Builds the registry.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param array<int, EventSource> $core The sources that ship with the plugin.
 	 */
@@ -71,7 +71,7 @@ final class Sources {
 	/**
 	 * Every source, by slug.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return array<string, EventSource> The sources.
 	 */
@@ -86,7 +86,7 @@ final class Sources {
 		 * share the events of another events plugin. Anything else in the
 		 * list is ignored.
 		 *
-		 * @since 1.6.0
+		 * @since 2.0.0
 		 *
 		 * @param array<int, EventSource> $sources The sources: Events Manager and The Events Calendar.
 		 */
@@ -103,7 +103,7 @@ final class Sources {
 	/**
 	 * The event post types registered on this site, with the name of the plugin each belongs to.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @return array<string, string> Plugin names, by post type.
 	 */
@@ -122,7 +122,7 @@ final class Sources {
 	/**
 	 * Tells whether a post is an event of a known events plugin.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $post_id The post.
 	 * @return bool True when one of the sources reads its post type.
@@ -134,7 +134,7 @@ final class Sources {
 	/**
 	 * Reads the event a post holds.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int      $post_id The post.
 	 * @param int|null $now     The current Unix time; null for the system clock.
@@ -152,7 +152,7 @@ final class Sources {
 	/**
 	 * Finds the source that reads a post.
 	 *
-	 * @since 1.6.0
+	 * @since 2.0.0
 	 *
 	 * @param int $post_id The post.
 	 * @return EventSource|null The source, or null when the post is not an event.

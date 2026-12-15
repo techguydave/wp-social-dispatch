@@ -54,7 +54,7 @@ final class SchemaTest extends WP_UnitTestCase {
 			Schema::targets()     => 'item_account',
 			Schema::accounts()    => 'platform_remote',
 			Schema::grants()      => 'grant_unique',
-			// Since 1.6.0: one row per date of an event on a target, so a date is never made twice.
+			// Since 2.0.0: one row per date of an event on a target, so a date is never made twice.
 			Schema::occurrences() => 'target_occurrence',
 		);
 		foreach ( $keys as $table => $key ) {
