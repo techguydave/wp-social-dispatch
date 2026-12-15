@@ -30,7 +30,7 @@ The platform-by-platform detail is in [PLATFORM-CAPABILITIES.md, "Differences fr
 16. **The queue is a React screen drawn with WordPress's list-table markup**, not a `WP_List_Table`, because visibility is decided per post in PHP. It has no Screen Options, and its list and counts cover the newest 2,000 posts; older ones are found by search or by account.
 17. **The audit log is for the Administrator role only** (the owner's decision), not for everyone who can manage the plugin's settings. It has no date filter and no export.
 18. **Notifications:** a published post leaves a notice inside WordPress but sends no email, to keep inboxes quiet. Notices appear on the Dashboard, post lists and the plugin's screens, not on every admin screen.
-19. **Previews are a neutral card** showing the text, link and media each account will receive, not an imitation of each network's look. Platform icons are single-colour marks, as the platforms' brand rules ask.
+19. **Previews are laid out like each platform** (since 1.3.0, at Dave's ask in Phase 11; before that they were a neutral card), but drawn from the plugin's own markup: no fonts, images, styles or link cards are loaded from the platforms, the account picture is the label's initials, and the only logos are the bundled single-colour icons, as the platforms' brand rules ask. Each preview says it is an approximation.
 20. **One pull request per phase**, not one per adapter, because each build session could push to a single branch.
 
 ## CI and release

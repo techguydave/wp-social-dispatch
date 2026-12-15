@@ -7,6 +7,11 @@
  * holds Send and submitted for approval where they hold only Create
  * (docs/ARCHITECTURE.md, Example 3).
  *
+ * Where there is room (the edit screen) it is laid out in two columns: Write
+ * and Check on the left, Send and Accounts on the right. In a narrow place
+ * (the block editor sidebar) the same sections stack, accounts first after the
+ * text.
+ *
  * Everything the user types, here and on each account's card, is held by this
  * panel and stored by one Save button. Any other action stores it first, so
  * nothing typed is lost and nothing unsaved is sent.
@@ -20,6 +25,7 @@ import {
 	Notice,
 	SelectControl,
 	Spinner,
+	TabPanel,
 	TextareaControl,
 } from '@wordpress/components';
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
@@ -32,7 +38,9 @@ import { boot, errorMessage, get, platformFacts, send } from '../api';
 import { doneLabel, toUtc } from '../labels';
 import { useFeedback } from './Feedback';
 import { SchedulePicker } from './SchedulePicker';
-import { TargetCard, overrideFor, storedEdit } from './TargetCard';
+import { AccountRow } from './AccountRow';
+import { Counter, strictestPlatform } from './Counter';
+import { TargetCard, isChanged, overrideFor, storedEdit } from './TargetCard';
 
 /**
  * The name of the event the panel fires on `window` whenever it has loaded or
@@ -102,8 +110,11 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 	const [ account, setAccount ] = useState( '' );
 	const [ when, setWhen ] = useState( '' );
 	const [ busy, setBusy ] = useState( false );
+	const [ open, setOpen ] = useState( '' );
+	const [ jump, setJump ] = useState( 0 );
 	const { element: notice, notify, clear } = useFeedback();
 	const top = useRef( null );
+	const check = useRef( null );
 
 	/**
 	 * Stores a freshly loaded item, and starts again from what it holds.
@@ -258,29 +269,59 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 				target.state !== 'sent' &&
 				( target.actions || [] ).includes( 'edit_content' )
 		);
+	const itemTitle = item.kind === 'attached' ? item.title || '' : '';
+	const strictest = strictestPlatform(
+		targets.map( ( target ) => target.platform )
+	);
+	const shown = targets.find( ( target ) => String( target.id ) === open )
+		? open
+		: String( targets[ 0 ]?.id ?? '' );
 
-	return (
-		<div className="socdis-item" ref={ top }>
-			{ item.status && item.status !== 'present' && (
-				<Notice status="warning" isDismissible={ false }>
-					{ item.status === 'trash'
-						? __(
-								'The WordPress post these belong to is in the trash. Nothing more is sent from it until it is restored. Posts that are already live stay on their platforms unless you delete them here.',
-								'social-dispatch'
-							)
-						: __(
-								'The WordPress post these belonged to was deleted. Posts that are already live stay on their platforms unless you delete them here.',
-								'social-dispatch'
-							) }
-				</Notice>
-			) }
-			{ notice }
+	/**
+	 * Shows one account's version in the Check section and moves to it.
+	 *
+	 * @param {Object} target The target.
+	 * @return {void}
+	 */
+	const openTarget = ( target ) => {
+		setOpen( String( target.id ) );
+		setJump( ( count ) => count + 1 );
+		window.setTimeout(
+			() => check.current?.scrollIntoView( { block: 'start' } ),
+			0
+		);
+	};
+
+	/**
+	 * Holds a change the user made to one account's version.
+	 *
+	 * @param {Object} target The target.
+	 * @param {Object} change The overridden fields that changed.
+	 * @return {void}
+	 */
+	const editTarget = ( target, change ) =>
+		setEdits( ( current ) => ( {
+			...current,
+			[ target.id ]: {
+				...( current[ target.id ] || storedEdit( target ) ),
+				...change,
+			},
+		} ) );
+
+	const write = (
+		<section
+			className="socdis-panel socdis-item__write"
+			aria-labelledby={ `socdis-item-${ itemId }-write` }
+		>
+			<h3 id={ `socdis-item-${ itemId }-write` }>
+				{ __( 'Write', 'social-dispatch' ) }
+			</h3>
 			{ item.kind === 'attached' && item.source_id !== item.id && (
 				<p className="socdis-item__source">
 					{ sprintf(
 						/* translators: %s: title of the post being shared. */
 						__(
-							'Shares “%s”: its title, image and link are what each account posts unless changed below.',
+							'Shares “%s”: its title, image and link are what each account posts unless changed for that account.',
 							'social-dispatch'
 						),
 						item.title || __( '(no title)', 'social-dispatch' )
@@ -296,19 +337,194 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 				</p>
 			) }
 			{ editsText && (
-				<TextareaControl
-					__nextHasNoMarginBottom
-					label={ __( 'Post text', 'social-dispatch' ) }
-					help={ __(
-						'Every account posts this text unless you change it for that account below.',
+				<>
+					<TextareaControl
+						__nextHasNoMarginBottom
+						label={ __( 'Post text', 'social-dispatch' ) }
+						help={ __(
+							'Every account posts this text unless you change it for that account.',
+							'social-dispatch'
+						) }
+						value={ text }
+						onChange={ setText }
+						rows={ 5 }
+					/>
+					{ strictest && (
+						<p className="socdis-under">
+							<span className="socdis-muted">
+								{ sprintf(
+									/* translators: %s: platform name. */
+									__(
+										'Shortest limit: %s',
+										'social-dispatch'
+									),
+									platformFacts( strictest ).name
+								) }
+							</span>
+							<Counter platform={ strictest } text={ text } />
+						</p>
+					) }
+				</>
+			) }
+			{ ! editsText && item.kind !== 'attached' && (
+				<p className="socdis-muted">
+					{ __(
+						'Each account’s text is shown under Check.',
 						'social-dispatch'
 					) }
-					value={ text }
-					onChange={ setText }
-					rows={ 5 }
+				</p>
+			) }
+		</section>
+	);
+
+	const checkSection = targets.length > 0 && (
+		<section
+			className="socdis-panel socdis-item__check"
+			aria-labelledby={ `socdis-item-${ itemId }-check` }
+			ref={ check }
+		>
+			<h3 id={ `socdis-item-${ itemId }-check` }>
+				{ __( 'Check', 'social-dispatch' ) }
+			</h3>
+			<TabPanel
+				key={ jump }
+				className="socdis-tabs"
+				initialTabName={ shown }
+				onSelect={ setOpen }
+				tabs={ targets.map( ( target ) => ( {
+					name: String( target.id ),
+					title: target.account_label,
+				} ) ) }
+			>
+				{ ( tab ) => {
+					const target = targets.find(
+						( one ) => String( one.id ) === tab.name
+					);
+					return (
+						target && (
+							<TargetCard
+								target={ target }
+								edit={
+									edits[ target.id ] || storedEdit( target )
+								}
+								itemText={ editsText ? text : null }
+								itemTitle={ itemTitle }
+								mediaInfo={ mediaInfo }
+								busy={ busy }
+								onEdit={ ( change ) =>
+									editTarget( target, change )
+								}
+								onMedia={ ( items ) =>
+									setMediaInfo( ( current ) => ( {
+										...current,
+										...Object.fromEntries(
+											items.map( ( media ) => [
+												media.id,
+												media,
+											] )
+										),
+									} ) )
+								}
+								onSaveLive={ () =>
+									run(
+										() =>
+											send( `/targets/${ target.id }`, {
+												override: overrideFor(
+													target,
+													edits[ target.id ]
+												),
+											} ),
+										() =>
+											__(
+												'Saved. The live post is being updated.',
+												'social-dispatch'
+											)
+									)
+								}
+							/>
+						)
+					);
+				} }
+			</TabPanel>
+		</section>
+	);
+
+	const sendBox = ( canSave || hasDrafts ) && (
+		<section
+			className="socdis-panel socdis-item__send"
+			aria-labelledby={ `socdis-item-${ itemId }-send` }
+		>
+			<h3 id={ `socdis-item-${ itemId }-send` }>
+				{ __( 'Send', 'social-dispatch' ) }
+			</h3>
+			<p className="socdis-muted" aria-live="polite">
+				{ dirty
+					? __( 'You have unsaved changes.', 'social-dispatch' )
+					: __( 'Everything is saved.', 'social-dispatch' ) }
+			</p>
+			{ hasDrafts && (
+				<SchedulePicker
+					id={ `socdis-item-${ itemId }-when` }
+					value={ when }
+					onChange={ setWhen }
 				/>
 			) }
-			<h3>{ __( 'Accounts', 'social-dispatch' ) }</h3>
+			<div className="socdis-row socdis-row--tight">
+				{ canSave && (
+					<Button
+						__next40pxDefaultSize
+						variant={ hasDrafts ? 'secondary' : 'primary' }
+						disabled={
+							busy || ( ! textDirty && saveable.length === 0 )
+						}
+						onClick={ () =>
+							run( null, () => __( 'Saved.', 'social-dispatch' ) )
+						}
+					>
+						{ __( 'Save changes', 'social-dispatch' ) }
+					</Button>
+				) }
+				{ hasDrafts && (
+					<Button
+						__next40pxDefaultSize
+						variant="primary"
+						disabled={ busy }
+						onClick={ () =>
+							run(
+								() =>
+									send(
+										`/items/${ itemId }/publish`,
+										toUtc( when )
+											? { scheduled_at: toUtc( when ) }
+											: {}
+									),
+								publishSummary
+							)
+						}
+					>
+						{ __( 'Publish all drafts', 'social-dispatch' ) }
+					</Button>
+				) }
+			</div>
+			{ hasDrafts && (
+				<p className="socdis-muted">
+					{ __(
+						'Unsaved changes are saved first. Drafts are then sent where you may send, and submitted for approval elsewhere.',
+						'social-dispatch'
+					) }
+				</p>
+			) }
+		</section>
+	);
+
+	const accounts = (
+		<section
+			className="socdis-panel socdis-item__accounts"
+			aria-labelledby={ `socdis-item-${ itemId }-accounts` }
+		>
+			<h3 id={ `socdis-item-${ itemId }-accounts` }>
+				{ __( 'Accounts', 'social-dispatch' ) }
+			</h3>
 			{ item.targets.length === 0 && (
 				<p className="socdis-muted">
 					{ item.available_accounts.length > 0
@@ -328,60 +544,38 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 						) }
 				</p>
 			) }
-			{ item.targets.map( ( target, index ) => (
-				<TargetCard
-					key={ target.id ?? `partial-${ index }` }
-					target={ target }
-					edit={ edits[ target.id ] || storedEdit( target ) }
-					itemText={ editsText ? text : null }
-					mediaInfo={ mediaInfo }
-					busy={ busy }
-					onEdit={ ( change ) =>
-						setEdits( ( current ) => ( {
-							...current,
-							[ target.id ]: {
-								...( current[ target.id ] ||
-									storedEdit( target ) ),
-								...change,
-							},
-						} ) )
-					}
-					onMedia={ ( items ) =>
-						setMediaInfo( ( current ) => ( {
-							...current,
-							...Object.fromEntries(
-								items.map( ( media ) => [ media.id, media ] )
-							),
-						} ) )
-					}
-					onAction={ ( action, body ) =>
-						run(
-							() =>
-								send(
-									`/targets/${ target.id }/${ action }`,
-									body
-								),
-							() => doneLabel( action )
-						)
-					}
-					onSaveLive={ () =>
-						run(
-							() =>
-								send( `/targets/${ target.id }`, {
-									override: overrideFor(
-										target,
-										edits[ target.id ]
-									),
-								} ),
-							() =>
-								__(
-									'Saved. The live post is being updated.',
-									'social-dispatch'
+			{ item.targets.length > 0 && (
+				<ul className="socdis-account-list">
+					{ item.targets.map( ( target, index ) => (
+						<AccountRow
+							key={ target.id ?? `partial-${ index }` }
+							target={ target }
+							changed={
+								! target.partial &&
+								isChanged(
+									edits[ target.id ] || storedEdit( target )
 								)
-						)
-					}
-				/>
-			) ) }
+							}
+							busy={ busy }
+							onOpen={
+								target.partial
+									? null
+									: () => openTarget( target )
+							}
+							onAction={ ( action, body ) =>
+								run(
+									() =>
+										send(
+											`/targets/${ target.id }/${ action }`,
+											body
+										),
+									() => doneLabel( action )
+								)
+							}
+						/>
+					) ) }
+				</ul>
+			) }
 			{ item.available_accounts.length > 0 && (
 				<div className="socdis-row">
 					<SelectControl
@@ -431,67 +625,35 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 					</Button>
 				</div>
 			) }
-			{ canSave && (
-				<div className="socdis-savebar">
-					<Button
-						variant={ hasDrafts ? 'secondary' : 'primary' }
-						disabled={
-							busy || ( ! textDirty && saveable.length === 0 )
-						}
-						onClick={ () =>
-							run( null, () => __( 'Saved.', 'social-dispatch' ) )
-						}
-					>
-						{ __( 'Save changes', 'social-dispatch' ) }
-					</Button>
-					<span className="socdis-muted" aria-live="polite">
-						{ dirty
-							? __(
-									'You have unsaved changes.',
-									'social-dispatch'
-								)
-							: '' }
-					</span>
-				</div>
+		</section>
+	);
+
+	return (
+		<div className="socdis-item" ref={ top }>
+			{ item.status && item.status !== 'present' && (
+				<Notice status="warning" isDismissible={ false }>
+					{ item.status === 'trash'
+						? __(
+								'The WordPress post these belong to is in the trash. Nothing more is sent from it until it is restored. Posts that are already live stay on their platforms unless you delete them here.',
+								'social-dispatch'
+							)
+						: __(
+								'The WordPress post these belonged to was deleted. Posts that are already live stay on their platforms unless you delete them here.',
+								'social-dispatch'
+							) }
+				</Notice>
 			) }
-			{ hasDrafts && (
-				<div className="socdis-publish">
-					<SchedulePicker
-						id={ `socdis-item-${ itemId }-when` }
-						value={ when }
-						onChange={ setWhen }
-					/>
-					<p>
-						<Button
-							variant="primary"
-							disabled={ busy }
-							onClick={ () =>
-								run(
-									() =>
-										send(
-											`/items/${ itemId }/publish`,
-											toUtc( when )
-												? {
-														scheduled_at:
-															toUtc( when ),
-													}
-												: {}
-										),
-									publishSummary
-								)
-							}
-						>
-							{ __( 'Publish all drafts', 'social-dispatch' ) }
-						</Button>
-					</p>
-					<p className="socdis-muted">
-						{ __(
-							'Unsaved changes are saved first. Drafts are then sent where you may send, and submitted for approval elsewhere.',
-							'social-dispatch'
-						) }
-					</p>
+			{ notice }
+			<div className="socdis-item__layout">
+				<div className="socdis-item__main">
+					{ write }
+					{ checkSection }
 				</div>
-			) }
+				<div className="socdis-item__side">
+					{ sendBox }
+					{ accounts }
+				</div>
+			</div>
 		</div>
 	);
 }

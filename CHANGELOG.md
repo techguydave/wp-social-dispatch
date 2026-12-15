@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- **Edit page redesigned** in two columns: Write and Check on the left, Send and Accounts on the right, which stays in view while scrolling. In the block editor sidebar the same sections stack.
+- Each account shows its state and one main button for its most likely next step; the other actions are under "More actions". "Preview and change" opens that account's own text, link and media in the Check section, in a tab per account.
+- **Previews look like each platform**: Facebook, Instagram, Threads, Bluesky and Discord each lay out the account name, text, media and link card in their own way. They are drawn by the plugin itself: nothing is loaded from the platforms.
+- Under the post text, a counter shows the text against the shortest limit of the accounts it goes to.
+
 ## [1.2.0-beta.1] - 2026-12-15
 
 ### Added
