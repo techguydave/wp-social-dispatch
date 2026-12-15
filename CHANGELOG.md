@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-15
+
 ### Changed
 
 - **Edit page redesigned** in two columns: Write and Check on the left, Send and Accounts on the right, which stays in view while scrolling. A post opened from the Social Posts list now uses the full width of the screen, most of it for the left column. In the block editor sidebar the same sections stack.
