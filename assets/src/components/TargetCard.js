@@ -466,6 +466,7 @@ export function TargetCard( {
 										description: '',
 									}
 								}
+								text={ withMessage ? announcement : text }
 								hasLink={ Boolean( link ) }
 								hasImage={ Boolean( embed && embed.image ) }
 								onChange={ ( value ) =>
