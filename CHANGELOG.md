@@ -6,15 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.2.0-beta.1] - 2026-12-15
+
+### Added
+
+- **Trash** on a post in the list, and a link to the trash. Moving a social post to the trash removes nothing from any platform, and nothing is sent from it while it is there.
+
 ### Changed
 
 - **Social Posts** is now the one list of social posts: it replaces the Social Queue and WordPress's own Social Posts list. Each post is one row, with the accounts it goes to inside the row, their states, their actions and a "View on …" link once live. A Type column and filter tell posts written on their own from posts shared from content such as a blog post. Bulk actions apply to every account of the chosen posts. Old links to the Social Queue still arrive at the new list.
 - **Add Social Post** has its own menu entry.
 - Every share now has a social post record of its own, also when it shares a blog post or page. Shares made before this version are moved to records automatically when the plugin updates; nothing about what was approved, scheduled or sent changes. The `GET /queue` route keeps answering as before, and takes `group=post` and `kind` for the new list.
-
-### Added
-
-- **Trash** on a post in the list, and a link to the trash. Moving a social post to the trash removes nothing from any platform, and nothing is sent from it while it is there.
 
 ## [1.1.0-beta.1] - 2026-12-15
 
