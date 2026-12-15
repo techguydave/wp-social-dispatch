@@ -22,6 +22,7 @@ import { boot, errorMessage, get, itemUrl, platformFacts } from '../api';
 import { formatTime } from '../labels';
 import { useFeedback } from './Feedback';
 import { Pagination } from './Pagination';
+import { AccountName } from './PlatformIcon';
 
 /**
  * Returns the label of an entry's result.
@@ -497,10 +498,20 @@ export function AuditLog() {
 									'social-dispatch'
 								) }
 							>
-								{ entry.account_label ||
-									( entry.account_id
-										? `#${ entry.account_id }`
-										: '' ) }
+								{ entry.account_id > 0 &&
+									( entry.platform ? (
+										<AccountName
+											platform={ entry.platform }
+											label={
+												entry.account_label ||
+												`#${ entry.account_id }`
+											}
+										/>
+									) : (
+										// The account is gone, so its platform is no longer known.
+										entry.account_label ||
+										`#${ entry.account_id }`
+									) ) }
 							</td>
 							<td
 								className="socdis-audit-details"

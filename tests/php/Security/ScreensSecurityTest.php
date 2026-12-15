@@ -12,6 +12,7 @@ namespace SocialDispatch\Tests\Security;
 
 use SocialDispatch\Access\MetaCapabilities;
 use SocialDispatch\Adapters\Data;
+use SocialDispatch\Admin\DashboardWidget;
 use SocialDispatch\Admin\HelpTabs;
 use SocialDispatch\Admin\PlatformIcons;
 use SocialDispatch\Admin\SharedTo;
@@ -22,7 +23,7 @@ use SocialDispatch\Tests\Integration\IntegrationTestCase;
 use WPDieException;
 
 /**
- * Protects who may reach the accounts, audit log and calendar screens and their routes (section 4.4, threats 1, 18 and 19), and what the "Shared to" column shows.
+ * Protects who may reach the accounts, audit log and calendar screens and their routes (section 4.4, threats 1, 18 and 19), what the "Shared to" column shows, and who gets the Dashboard widget.
  *
  * @since 0.2.0
  * @group security
@@ -32,6 +33,7 @@ use WPDieException;
  * @covers \SocialDispatch\Admin\SharedTo
  * @covers \SocialDispatch\Admin\PlatformIcons
  * @covers \SocialDispatch\Admin\HelpTabs
+ * @covers \SocialDispatch\Admin\DashboardWidget
  */
 final class ScreensSecurityTest extends IntegrationTestCase {
 
@@ -526,5 +528,43 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		$tab = get_current_screen()?->get_help_tab( 'socdis-help-rights' );
 		$this->assertIsArray( $tab );
 		$this->assertStringContainsString( '<p>Create:', is_string( $tab['content'] ?? null ) ? $tab['content'] : '' );
+	}
+
+	/**
+	 * Section 4.4: users with no grants see nothing of the plugin, so only users of the plugin get the Dashboard widget and its script, and only on the Dashboard.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return void
+	 */
+	public function test_dashboard_widget_is_only_for_users_of_the_plugin(): void {
+		require_once ABSPATH . 'wp-admin/includes/dashboard.php';
+		$account = $this->account();
+		$author  = $this->user( 'author' );
+		$this->grant( $account, 'user', (string) $author, 'create' );
+		$widget = new DashboardWidget();
+		set_current_screen( 'dashboard' );
+
+		$boxes = static function (): array {
+			$all = $GLOBALS['wp_meta_boxes'] ?? null;
+			return Data::arr( is_array( $all ) ? $all : array(), 'dashboard', 'normal', 'core' );
+		};
+
+		wp_set_current_user( $this->user( 'editor' ) );
+		$widget->add();
+		$this->assertArrayNotHasKey( DashboardWidget::ID, $boxes(), 'No grants, no widget.' );
+		$this->assertFalse( DashboardWidget::wanted( 'index.php' ), 'No grants, no script on the Dashboard.' );
+
+		wp_set_current_user( $author );
+		$widget->add();
+		$this->assertArrayHasKey( DashboardWidget::ID, $boxes() );
+		$this->assertTrue( DashboardWidget::wanted( 'index.php' ) );
+		$this->assertFalse( DashboardWidget::wanted( 'edit.php' ), 'The script is loaded on the Dashboard only.' );
+
+		ob_start();
+		$widget->render();
+		$shell = (string) ob_get_clean();
+		$this->assertStringContainsString( 'id="' . DashboardWidget::ROOT . '"', $shell );
+		$this->assertStringContainsString( 'page=' . Plugin::MENU_SLUG, $shell, 'The shell links to the plugin before its script runs.' );
 	}
 }

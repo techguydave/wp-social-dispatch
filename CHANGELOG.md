@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- A **Social Dispatch** box on WordPress's own Dashboard for everyone who uses the plugin: posts by state, the next three to go out, the latest failures, and links to the plugin's screens.
+- The audit log shows each account with its platform's icon.
+
+### Changed
+
+- The calendar shows a post once per day, with an icon for each account it goes to, instead of once per account. Its dialog shows a card per account, and the link to a live post reads "View on Facebook", "View on Bluesky" and so on.
+- The Settings screen has an **Accounts** section, and one **Save changes** bar at the bottom stores the general settings and the account changes together. The general settings' own **Save settings** button is gone. **Connect an account** sits above the bar, and the bar no longer says "No unsaved changes."
+
+### Fixed
+
+- The dashboard's "Scheduled next" list now includes a post whose time has passed but that has not gone out yet, instead of leaving it out until it is sent.
+
 ## [1.0.0] - 2026-12-14
 
 The first stable release since 0.1.0. It also contains everything from the 0.2.0 betas listed below; 0.2.0 itself was never released.

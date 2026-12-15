@@ -99,10 +99,14 @@
 		&__days {
 			max-width: 22em;
 		}
+	}
 
-		&__save {
-			align-items: center;
-			margin-bottom: 24px;
+	.socdis-accounts {
+		margin-top: 24px;
+
+		> h2 {
+			font-size: 1.3em;
+			margin: 0 0 12px;
 		}
 	}
 
@@ -482,6 +486,55 @@
 		}
 	}
 
+	// The WordPress Dashboard widget is narrow, so its counts and headings are smaller than the plugin dashboard's.
+	.socdis-widget {
+
+		&__counts {
+			gap: 8px;
+			margin: 0 0 12px;
+
+			a {
+				min-width: 5rem;
+				padding: 8px 10px;
+			}
+
+			strong {
+				font-size: 18px;
+			}
+		}
+
+		h3 {
+			font-size: 13px;
+			margin: 12px 0 6px;
+		}
+
+		&__links {
+			align-items: center;
+			margin: 12px 0 0;
+		}
+	}
+
+	.socdis-popup {
+
+		&__account {
+			border-bottom: 1px solid #dcdcde;
+			margin: 0 0 16px;
+
+			&:last-of-type {
+				border-bottom: 0;
+			}
+
+			h3 {
+				font-size: 14px;
+				margin: 0 0 8px;
+			}
+		}
+
+		&__remote {
+			margin: 0 0 16px;
+		}
+	}
+
 	.socdis-popup {
 		display: grid;
 		gap: 6px 16px;
@@ -581,6 +634,13 @@
 	}
 
 	.socdis-calendar {
+
+		&__icons {
+			display: inline-flex;
+			flex: none;
+			gap: 2px;
+			padding-top: 1px;
+		}
 
 		&__post {
 			align-items: flex-start;

@@ -40,6 +40,7 @@ use SocialDispatch\Admin\HelpTabs;
 use SocialDispatch\Admin\ItemLifecycle;
 use SocialDispatch\Admin\Notices;
 use SocialDispatch\Admin\OAuthCallback;
+use SocialDispatch\Admin\DashboardWidget;
 use SocialDispatch\Admin\SharedTo;
 use SocialDispatch\Admin\SocialPostsScreen;
 use SocialDispatch\Audit\AuditLog;
@@ -220,6 +221,7 @@ final class Plugin {
 		SocialPost::register();
 		( new SocialPostsScreen( $this->shared_to() ) )->register();
 		add_action( 'admin_init', array( $this->shared_to(), 'register' ) );
+		( new DashboardWidget() )->register();
 		$this->meta_capabilities()->register();
 		add_action( 'deleted_user', array( $this, 'forget_deleted_user' ) );
 		add_filter( 'site_status_tests', array( $this, 'add_site_health_tests' ) );
@@ -504,15 +506,21 @@ final class Plugin {
 	}
 
 	/**
-	 * Enqueues the admin bundle on the plugin's own page and on the social post edit screen.
+	 * Enqueues the admin bundle on the plugin's own pages, the social post edit screen and the Dashboard.
 	 *
 	 * @since 0.1.0
 	 * @since 0.2.0 Also on the "Add" and "Edit Social Post" screens.
+	 * @since 1.1.0 Also on WordPress's Dashboard, for the widget.
 	 *
 	 * @param string $hook_suffix The current admin page's hook suffix.
 	 * @return void
 	 */
 	public function enqueue_admin_assets( string $hook_suffix ): void {
+		// The widget only reads the queue, so it needs the bundle but not the Media Library.
+		if ( DashboardWidget::wanted( $hook_suffix ) ) {
+			$this->enqueue_bundle( self::SCRIPT_HANDLE, 'index' );
+			return;
+		}
 		$editing = in_array( $hook_suffix, array( 'post.php', 'post-new.php' ), true ) && SocialPostsScreen::is_screen();
 		if ( ! self::is_plugin_screen( $hook_suffix ) && ! $editing ) {
 			return;

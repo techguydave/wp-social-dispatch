@@ -41,7 +41,7 @@ Nothing has to be added to `wp-config.php`. Scheduled sending relies on WordPres
 3. Write a post: either **Social Dispatch → Social Posts → Add Social Post** for a post that exists only on social platforms, or the **Social Dispatch** panel in the editor of a blog post.
 4. Follow it in **Social Dispatch → Social Queue** or on the **Calendar**.
 
-The Dashboard, where the menu opens, shows a checklist of these steps until they are done.
+The Dashboard, where the menu opens, shows a checklist of these steps until they are done. WordPress's own Dashboard also gets a **Social Dispatch** box with the same counts, the next posts to go out and anything that failed.
 
 ## Who may do what
 
@@ -170,7 +170,7 @@ Limits: 500 characters (emoji count as more than one); JPEG or PNG images up to 
 
 ## Settings
 
-Under **Social Dispatch → Settings → General settings**, with its own **Save settings** button:
+Under **Social Dispatch → Settings → General settings**. Like the account changes below them, they are stored by the one **Save changes** button at the bottom of the screen:
 
 | Setting | Default | What it does |
 |---|---|---|

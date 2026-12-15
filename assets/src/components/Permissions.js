@@ -1,14 +1,16 @@
 /**
- * The permissions matrix: who may do what on each account.
+ * The Settings screen: the general settings, then the accounts with their
+ * permissions matrix (who may do what on each account), then one Save bar.
  *
  * Only users with `socdis_manage_settings` reach this screen, and the server
  * checks that again on every request (docs/ARCHITECTURE.md, sections 4.2 and
  * 9). Grants go to roles and to single users; a user's rights are the union of
  * both.
  *
- * Nothing typed or ticked here is stored until "Save changes": labels, the
- * different-approver setting and grants are held on the screen, sent in one
- * request, and the browser asks before unsaved changes are left behind.
+ * Nothing typed or ticked here is stored until "Save changes": general
+ * settings, labels, the different-approver setting and grants are held on the
+ * screen, sent when it is pressed, and the browser asks before unsaved changes
+ * are left behind.
  * Connecting, reconnecting, checking and disconnecting an account are actions,
  * not edits, and happen at once.
  */
@@ -41,7 +43,11 @@ import { AccountHealth } from './AccountHealth';
 import { Confirm } from './Confirm';
 import { ConnectAccount } from './ConnectAccount';
 import { useFeedback } from './Feedback';
-import { GeneralSettings } from './GeneralSettings';
+import {
+	GeneralSettings,
+	pendingSettings,
+	rotatedText,
+} from './GeneralSettings';
 import { PlatformIcon } from './PlatformIcon';
 
 /**
@@ -323,7 +329,7 @@ export function AccountCard( {
 	return (
 		<Card className="socdis-account">
 			<CardHeader>
-				<h2 className="socdis-account__title">
+				<h3 className="socdis-account__title">
 					{ /* The button fills the header, so a click anywhere on it folds or unfolds the card. */ }
 					<button
 						type="button"
@@ -358,7 +364,7 @@ export function AccountCard( {
 								) }` }
 						</span>
 					</button>
-				</h2>
+				</h3>
 			</CardHeader>
 			<CardBody id={ bodyId } hidden={ ! open }>
 				{ account.status !== 'disconnected' && (
@@ -598,7 +604,7 @@ export function AccountCard( {
 }
 
 /**
- * Shows the matrix for every account.
+ * Shows the Settings screen: general settings, the accounts and one Save bar.
  *
  * @return {Element} The screen.
  */
@@ -606,6 +612,8 @@ export function Permissions() {
 	const empty = { labels: {}, approver: {}, grants: {} };
 	const [ matrix, setMatrix ] = useState( null );
 	const [ draft, setDraft ] = useState( empty );
+	const [ settings, setSettings ] = useState( null );
+	const [ settingsDraft, setSettingsDraft ] = useState( {} );
 	const [ busy, setBusy ] = useState( false );
 	const [ reconnect, setReconnect ] = useState( null );
 	// The connect form stays out of the way until it is asked for; reconnecting an account opens it.
@@ -633,13 +641,39 @@ export function Permissions() {
 		load();
 	}, [ load ] );
 
-	const changes =
+	useEffect( () => {
+		get( '/settings' )
+			.then( ( loaded ) => {
+				setSettings( loaded );
+				setSettingsDraft( loaded.settings );
+			} )
+			.catch( ( e ) =>
+				notify(
+					'error',
+					errorMessage(
+						e,
+						__(
+							'The settings could not be loaded.',
+							'social-dispatch'
+						)
+					)
+				)
+			);
+	}, [ notify ] );
+
+	const pending =
+		settings === null
+			? { changed: {}, valid: true }
+			: pendingSettings( settings, settingsDraft );
+	const settingChanges = Object.keys( pending.changed ).length;
+	const accountChanges =
 		Object.keys( draft.labels ).length +
 		Object.keys( draft.approver ).length +
 		Object.keys( draft.grants ).length;
-	const invalid = Object.values( draft.labels ).some(
-		( label ) => label.trim() === ''
-	);
+	const changes = settingChanges + accountChanges;
+	const invalid =
+		! pending.valid ||
+		Object.values( draft.labels ).some( ( label ) => label.trim() === '' );
 
 	useEffect( () => {
 		if ( changes === 0 ) {
@@ -691,13 +725,65 @@ export function Permissions() {
 	};
 
 	/**
-	 * Stores every unsaved change in one request.
+	 * Re-encrypts stored secrets with the current key, at once.
 	 *
-	 * @return {Promise<void>} Settles when the save has finished.
+	 * Unsaved settings on the screen stay as they are.
+	 *
+	 * @return {Promise<void>} Settles when the request has finished.
 	 */
-	const save = async () => {
+	const rotate = async () => {
 		setBusy( true );
 		clear();
+		try {
+			const result = await send( '/tools/rotate-key', {} );
+			setSettings( result );
+			notify(
+				result.failed ? 'warning' : 'success',
+				rotatedText( result )
+			);
+		} catch ( e ) {
+			notify(
+				'error',
+				errorMessage(
+					e,
+					__(
+						'Re-encrypting did not work. Try again.',
+						'social-dispatch'
+					)
+				)
+			);
+		}
+		setBusy( false );
+	};
+
+	/**
+	 * Stores the general settings that changed.
+	 *
+	 * @return {Promise<?string>} Null when stored, or the reason it was not.
+	 */
+	const saveSettings = async () => {
+		try {
+			const result = await send( '/settings', pending.changed );
+			setSettings( result );
+			setSettingsDraft( result.settings );
+			return null;
+		} catch ( e ) {
+			return errorMessage(
+				e,
+				__(
+					'The general settings could not be saved.',
+					'social-dispatch'
+				)
+			);
+		}
+	};
+
+	/**
+	 * Stores every account change in one request.
+	 *
+	 * @return {Promise<{error: ?string, failed: number}>} The reason nothing was stored, if so, and how many changes no longer applied.
+	 */
+	const saveAccounts = async () => {
 		const ids = [
 			...new Set( [
 				...Object.keys( draft.labels ),
@@ -719,101 +805,202 @@ export function Permissions() {
 			} );
 			setMatrix( result );
 			setDraft( empty );
-			if ( result.failed ) {
-				notify(
-					'warning',
-					sprintf(
-						/* translators: %d: number of changes. */
-						_n(
-							'Saved, except %d change that no longer applies. The screen shows what is stored.',
-							'Saved, except %d changes that no longer apply. The screen shows what is stored.',
-							result.failed,
-							'social-dispatch'
-						),
-						result.failed
-					)
-				);
-			} else {
-				notify( 'success', __( 'Changes saved.', 'social-dispatch' ) );
-			}
+			return { error: null, failed: result.failed || 0 };
 		} catch ( e ) {
-			notify(
-				'error',
-				errorMessage(
+			return {
+				error: errorMessage(
 					e,
 					__(
-						'The changes could not be saved. Try again.',
+						'The account changes could not be saved.',
 						'social-dispatch'
 					)
+				),
+				failed: 0,
+			};
+		}
+	};
+
+	/**
+	 * Stores every unsaved change: the general settings, then the accounts.
+	 *
+	 * Each part is kept on the screen until it is stored, so a part that
+	 * failed can be saved again without typing it twice.
+	 *
+	 * @return {Promise<void>} Settles when the save has finished.
+	 */
+	const save = async () => {
+		setBusy( true );
+		clear();
+		const errors = [];
+		let saved = 0;
+		let failed = 0;
+		if ( settingChanges > 0 ) {
+			const error = await saveSettings();
+			if ( error ) {
+				errors.push( error );
+			} else {
+				saved++;
+			}
+		}
+		if ( accountChanges > 0 ) {
+			const result = await saveAccounts();
+			if ( result.error ) {
+				errors.push( result.error );
+			} else {
+				saved++;
+				failed = result.failed;
+			}
+		}
+		if ( errors.length > 0 ) {
+			notify(
+				'error',
+				[
+					...errors,
+					saved > 0
+						? __(
+								'Everything else was saved. Try again for what is still unsaved.',
+								'social-dispatch'
+							)
+						: __( 'Try again.', 'social-dispatch' ),
+				].join( ' ' )
+			);
+		} else if ( failed > 0 ) {
+			notify(
+				'warning',
+				sprintf(
+					/* translators: %d: number of changes. */
+					_n(
+						'Saved, except %d change that no longer applies. The screen shows what is stored.',
+						'Saved, except %d changes that no longer apply. The screen shows what is stored.',
+						failed,
+						'social-dispatch'
+					),
+					failed
 				)
 			);
+		} else {
+			notify( 'success', __( 'Changes saved.', 'social-dispatch' ) );
 		}
 		setBusy( false );
+	};
+
+	/**
+	 * Drops every unsaved change on the screen.
+	 *
+	 * @return {void}
+	 */
+	const discard = () => {
+		setDraft( empty );
+		setSettingsDraft( settings ? settings.settings : {} );
+		notify( 'info', __( 'Unsaved changes discarded.', 'social-dispatch' ) );
 	};
 
 	return (
 		<div className="socdis-permissions">
 			{ notice }
-			<GeneralSettings />
-			{ matrix === null && <Spinner /> }
-			{ matrix !== null && matrix.accounts.length === 0 && (
-				<div className="socdis-empty">
-					<p>
-						<strong>
+			{ settings === null ? (
+				<Spinner />
+			) : (
+				<GeneralSettings
+					data={ settings }
+					draft={ settingsDraft }
+					busy={ busy }
+					onChange={ ( name, value ) =>
+						setSettingsDraft( ( current ) => ( {
+							...current,
+							[ name ]: value,
+						} ) )
+					}
+					onRotate={ rotate }
+				/>
+			) }
+			<section
+				className="socdis-accounts"
+				aria-labelledby="socdis-accounts-title"
+			>
+				<h2 id="socdis-accounts-title">
+					{ __( 'Accounts', 'social-dispatch' ) }
+				</h2>
+				{ matrix === null && <Spinner /> }
+				{ matrix !== null && matrix.accounts.length === 0 && (
+					<div className="socdis-empty">
+						<p>
+							<strong>
+								{ __(
+									'No accounts are connected yet.',
+									'social-dispatch'
+								) }
+							</strong>
+						</p>
+						<p>
 							{ __(
-								'No accounts are connected yet.',
+								'Use “Connect an account” below. Then decide here who may write, approve and send posts for it.',
 								'social-dispatch'
 							) }
-						</strong>
+						</p>
+					</div>
+				) }
+				{ matrix !== null && matrix.accounts.length > 0 && (
+					<details className="socdis-legend">
+						<summary>
+							{ __( 'What the rights mean', 'social-dispatch' ) }
+						</summary>
+						<dl>
+							{ rightsExplained().map( ( right ) => (
+								<div key={ right.action }>
+									<dt>{ grantLabel( right.action ) }</dt>
+									<dd>{ right.text }</dd>
+								</div>
+							) ) }
+						</dl>
+						<p className="socdis-muted">
+							{ __(
+								'A person’s rights on an account are those of their role plus those given to them by name. Nothing changes until you save.',
+								'social-dispatch'
+							) }
+						</p>
+					</details>
+				) }
+				{ matrix !== null &&
+					matrix.accounts.map( ( account ) => (
+						<AccountCard
+							key={ `${ account.id }:${ account.status }` }
+							account={ account }
+							matrix={ matrix }
+							draft={ draft }
+							onDraft={ ( change ) =>
+								setDraft( ( current ) => ( {
+									...current,
+									...change,
+								} ) )
+							}
+							request={ request }
+							busy={ busy }
+							onReconnect={ setReconnect }
+						/>
+					) ) }
+				{ matrix !== null && ! reconnect && (
+					<p className="socdis-connect-toggle">
+						<Button
+							variant="secondary"
+							aria-expanded={ connectOpen }
+							onClick={ () => setConnectOpen( ! connectOpen ) }
+						>
+							{ __( 'Connect an account', 'social-dispatch' ) }
+						</Button>
 					</p>
-					<p>
-						{ __(
-							'Use “Connect an account” below. Then decide here who may write, approve and send posts for it.',
-							'social-dispatch'
-						) }
-					</p>
-				</div>
-			) }
-			{ matrix !== null && matrix.accounts.length > 0 && (
-				<details className="socdis-legend">
-					<summary>
-						{ __( 'What the rights mean', 'social-dispatch' ) }
-					</summary>
-					<dl>
-						{ rightsExplained().map( ( right ) => (
-							<div key={ right.action }>
-								<dt>{ grantLabel( right.action ) }</dt>
-								<dd>{ right.text }</dd>
-							</div>
-						) ) }
-					</dl>
-					<p className="socdis-muted">
-						{ __(
-							'A person’s rights on an account are those of their role plus those given to them by name. Nothing changes until you save.',
-							'social-dispatch'
-						) }
-					</p>
-				</details>
-			) }
-			{ matrix !== null &&
-				matrix.accounts.map( ( account ) => (
-					<AccountCard
-						key={ `${ account.id }:${ account.status }` }
-						account={ account }
-						matrix={ matrix }
-						draft={ draft }
-						onDraft={ ( change ) =>
-							setDraft( ( current ) => ( {
-								...current,
-								...change,
-							} ) )
-						}
-						request={ request }
-						busy={ busy }
-						onReconnect={ setReconnect }
+				) }
+				{ matrix !== null && ( connectOpen || reconnect ) && (
+					<ConnectAccount
+						reconnect={ reconnect }
+						onDone={ () => {
+							setReconnect( null );
+							load();
+						} }
 					/>
-				) ) }
-			{ matrix !== null && matrix.accounts.length > 0 && (
+				) }
+			</section>
+			{ ( matrix !== null || settings !== null ) && (
 				<div className="socdis-savebar socdis-savebar--sticky">
 					<Button
 						variant="primary"
@@ -825,54 +1012,24 @@ export function Permissions() {
 					<Button
 						variant="tertiary"
 						disabled={ busy || changes === 0 }
-						onClick={ () => {
-							setDraft( empty );
-							notify(
-								'info',
-								__(
-									'Unsaved changes discarded.',
-									'social-dispatch'
-								)
-							);
-						} }
+						onClick={ discard }
 					>
 						{ __( 'Discard changes', 'social-dispatch' ) }
 					</Button>
 					<span className="socdis-muted" aria-live="polite">
-						{ changes > 0
-							? sprintf(
-									/* translators: %d: number of changes. */
-									_n(
-										'%d unsaved change.',
-										'%d unsaved changes.',
-										changes,
-										'social-dispatch'
-									),
-									changes
-								)
-							: __( 'No unsaved changes.', 'social-dispatch' ) }
+						{ changes > 0 &&
+							sprintf(
+								/* translators: %d: number of changes. */
+								_n(
+									'%d unsaved change.',
+									'%d unsaved changes.',
+									changes,
+									'social-dispatch'
+								),
+								changes
+							) }
 					</span>
 				</div>
-			) }
-			{ matrix !== null && ! reconnect && (
-				<p className="socdis-connect-toggle">
-					<Button
-						variant="secondary"
-						aria-expanded={ connectOpen }
-						onClick={ () => setConnectOpen( ! connectOpen ) }
-					>
-						{ __( 'Connect an account', 'social-dispatch' ) }
-					</Button>
-				</p>
-			) }
-			{ matrix !== null && ( connectOpen || reconnect ) && (
-				<ConnectAccount
-					reconnect={ reconnect }
-					onDone={ () => {
-						setReconnect( null );
-						load();
-					} }
-				/>
 			) }
 		</div>
 	);
