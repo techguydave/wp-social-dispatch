@@ -229,7 +229,7 @@ test.describe( 'Social Dispatch screens', () => {
 			.getByLabel( 'Add an account' )
 			.selectOption( { label: `${ ACCOUNT } (Mock (for testing))` } );
 		await page.getByRole( 'button', { name: 'Add', exact: true } ).click();
-		await expect( page.locator( '.socdis-target' ) ).toContainText(
+		await expect( page.locator( '.socdis-account-row' ) ).toContainText(
 			'Draft'
 		);
 		await expect( page ).toHaveURL( /post\.php\?post=\d+&action=edit/ );
@@ -241,7 +241,7 @@ test.describe( 'Social Dispatch screens', () => {
 		await expect(
 			page.locator( '.components-notice__content' )
 		).toContainText( '1 account scheduled to send.' );
-		await expect( page.locator( '.socdis-target' ) ).toContainText(
+		await expect( page.locator( '.socdis-account-row' ) ).toContainText(
 			'Scheduled'
 		);
 
@@ -304,16 +304,40 @@ test.describe( 'Social Dispatch screens', () => {
 		// Opening a row shows the item in place of the list, at an address of its own.
 		await row.getByRole( 'link', { name: POST_TEXT } ).first().click();
 		await expect( page ).toHaveURL( /socdis_item=\d+/ );
+		const account = page.locator( '.socdis-account-row' );
+		await expect( account ).toContainText( 'Mock (for testing)' );
+		// Layout A: "Preview and change" opens the account's version beside its preview.
+		await account
+			.getByRole( 'button', { name: 'Preview and change' } )
+			.click();
 		const card = page.locator( '.socdis-target' );
-		await expect( card ).toContainText( 'Mock (for testing)' );
+		await expect(
+			card.getByRole( 'figure', {
+				name: `Preview for ${ ACCOUNT } on Mock (for testing)`,
+			} )
+		).toContainText( POST_TEXT );
 		// Rule: the counter measures the text against the platform's limit.
-		await expect( card.locator( '.socdis-counter' ) ).toContainText(
-			`${ POST_TEXT.length } of 500`
-		);
+		await expect(
+			card.locator( '.socdis-under .socdis-counter' )
+		).toContainText( `${ POST_TEXT.length } of 500` );
 
 		// Text changed for one account is marked, stored by the one Save button, and can follow the post again.
 		await card.getByLabel( 'Text for this account' ).fill( 'Only here' );
 		await expect( card ).toContainText( 'Changed for this account.' );
+		await expect( account ).toContainText( 'Changed for this account.' );
+		// Each account's tab carries its platform's icon.
+		await expect(
+			page.getByRole( 'tab', { name: ACCOUNT } ).locator( 'svg' )
+		).toHaveCount( 1 );
+		// Rule: going back to the list with unsaved changes asks first; staying keeps them.
+		page.once( 'dialog', ( dialog ) => dialog.dismiss() );
+		await page
+			.getByRole( 'link', { name: '← Back to Social Posts' } )
+			.click();
+		await expect( page ).toHaveURL( /socdis_item=\d+/ );
+		await expect( card.getByLabel( 'Text for this account' ) ).toHaveValue(
+			'Only here'
+		);
 		await page.getByRole( 'button', { name: 'Save changes' } ).click();
 		await expect(
 			page.locator( '.components-notice__content' )
@@ -327,8 +351,10 @@ test.describe( 'Social Dispatch screens', () => {
 		await page.getByRole( 'button', { name: 'Save changes' } ).click();
 		await expect( card ).toContainText( 'Follows the post’s own text.' );
 
-		await card.getByRole( 'button', { name: 'Send', exact: true } ).click();
-		await expect( card ).toContainText( 'Scheduled' );
+		await account
+			.getByRole( 'button', { name: 'Send', exact: true } )
+			.click();
+		await expect( account ).toContainText( 'Scheduled' );
 
 		await admin.visitAdminPage(
 			'admin.php',
@@ -436,9 +462,10 @@ test.describe( 'Social Dispatch screens', () => {
 			.getByRole( 'button', { name: 'Add', exact: true } )
 			.click();
 
+		const row = sidebar.locator( '.socdis-account-row' );
+		await expect( row ).toContainText( ACCOUNT );
+		await expect( row ).toContainText( 'Draft' );
 		const target = sidebar.locator( '.socdis-target' );
-		await expect( target ).toContainText( ACCOUNT );
-		await expect( target ).toContainText( 'Draft' );
 		await expect(
 			target.getByLabel( 'Text for this account' )
 		).toHaveValue( title );
