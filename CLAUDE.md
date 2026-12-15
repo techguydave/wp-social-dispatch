@@ -28,7 +28,8 @@ Read before changing behaviour:
 | Semgrep rules | `bin/semgrep-check.sh` |
 | JS/CSS lint, build | `npm run lint`, `npm run build` |
 | WordPress test env | `npm run env:test:start`, then `npm run test:php`, `npm run test:e2e` |
-| Version check / bump | `composer version:check`, `composer version:bump -- <major\|minor\|patch\|beta\|rc\|X.Y.Z[-beta.N\|-rc.N]>` |
+| Version check / bump | `composer version:check`, `composer version:next` (what the commits call for), `composer version:bump` (from the commits) or `composer version:bump -- <major\|minor\|patch\|beta\|rc\|X.Y.Z[-beta.N\|-rc.N]>` (named) |
+| Commit message hook | `composer hooks:install` (once per clone) |
 | Release ZIP | `bin/build-zip.sh` |
 
 ## Conventions
@@ -79,6 +80,30 @@ Read before changing behaviour:
 - Do not suppress a tool finding to get a green build: fix the cause. If a
   suppression is unavoidable, explain why next to it and in the PR.
 
+## Commit messages (Conventional Commits 1.0.0)
+
+Every commit and every pull request title is `<type>[(scope)][!]: <description>`
+(https://www.conventionalcommits.org/en/v1.0.0/; docs/DEVELOPMENT.md, "Commit
+messages"). CI fails otherwise (`bin/conventional-commits.php`).
+
+- Types: `feat` (new feature, MINOR), `fix` (bug fix, PATCH), `perf`, `revert`
+  (PATCH), and `docs`, `style`, `refactor`, `test`, `build`, `ci`, `chore`
+  (no release, not in the changelog). Choose by what users of the plugin see:
+  a change they cannot notice is never `feat` or `fix`.
+- A breaking change (the MAJOR list below) has `!` before the colon or a
+  `BREAKING CHANGE: <what breaks>` footer, whatever its type.
+- A squash merge makes the pull request title the commit on `dev` and the
+  pull request description its body, and the changelog entry is built from
+  both: the title as the entry (`feat(calendar): show a post once per day`)
+  and, under it, the details from the body. So for a `feat`, `fix`, `perf` or
+  `revert`, start the description (right after the attribution lines) with
+  what changed for users, in plain sentences or a short list, and put
+  everything for reviewers under a `##` heading after it: the details stop at
+  the first heading, horizontal rule or footer. When merging through the API,
+  pass the title and that description as the commit message.
+- Version bumps are `chore(release): X.Y.Z`; so is the title of the `dev` into
+  `main` promotion. Dependabot uses `build(deps)` and `ci(deps)`.
+
 ## Versioning (SemVer 2.0.0)
 
 The `Version:` header in `social-dispatch.php` is the source of truth;
@@ -104,7 +129,13 @@ bringing a stable version that has no tag yet, and merging it publishes that
 release. Never open any other pull request against `main`
 (`.github/scripts/check-promotion.sh` fails it).
 
-Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
+`composer version:bump` works out the next version from the commits since the
+last bump and writes their changelog section from each commit's description
+and details. The changelog always comes from the commits: never write entries
+under `## [Unreleased]` by hand; put what users should read in the commit
+(the pull request's title and the start of its description). Naming the bump (`composer version:bump -- minor`) overrides what
+the commits call for: only when Dave decides so, and say so in the pull
+request.
 
 ## Decisions so far
 

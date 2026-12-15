@@ -11,14 +11,32 @@
  * Usage:
  *   php bin/version.php check
  *   php bin/version.php current
- *   php bin/version.php bump <major|minor|patch|beta|rc|X.Y.Z[-beta.N|-rc.N]>
+ *   php bin/version.php bump [auto|major|minor|patch|beta|rc|X.Y.Z[-beta.N|-rc.N]]
+ *   php bin/version.php next [the same arguments as bump]
  *   php bin/version.php assert-tag <vX.Y.Z[-beta.N|-rc.N]>
  *   php bin/version.php dev-base
  *
- * Pre-releases are `-beta.N` and `-rc.N` only. `bump beta` and `bump rc` move
- * to the next one of the version already in progress; start a new one by
- * naming it (`bump 0.2.0-beta.1`). Bumping to the final version folds the
- * changelog sections of its pre-releases into the final section.
+ * Commit messages follow Conventional Commits 1.0.0
+ * (bin/conventional-commits.php), and `bump` reads the commits made since the
+ * last version bump. With no argument, or `auto`, it works out the version
+ * from them: a breaking change is a major release, `feat` a minor one, `fix`
+ * (and `perf`, `revert`) a patch. Naming the bump (`minor`, `1.4.0`) overrides
+ * that, with a warning when the commits call for more. The same commits are
+ * written into the new changelog section, each as its description with the
+ * details from its body under it (anything found under "Unreleased" is kept
+ * and comes first, but entries are not meant to be written by hand). `next` prints the version `bump` would move to and
+ * changes nothing.
+ *
+ * Pre-releases are `-beta.N` and `-rc.N` only. From a stable version,
+ * `bump beta` and `bump rc` start the first one of the version the commits
+ * call for (or name it: `bump 0.2.0-beta.1`); from a pre-release they move to
+ * the next one of the version in progress. Bumping to the final version folds
+ * the changelog sections of its pre-releases into the final section.
+ *
+ * SOCDIS_VERSION_REPO and SOCDIS_VERSION_REV name another repository
+ * directory and revision to read the commits from (the default is this
+ * checkout's HEAD); .github/scripts/classify-change.sh uses them to replay a
+ * bump on a copy of the files.
  *
  * @package SocialDispatch\Tools
  * @since   0.1.0
@@ -40,6 +58,8 @@ if ( 'cli' !== PHP_SAPI ) {
  * @var string
  */
 const SOCDIS_SEMVER = '/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/';
+
+require_once __DIR__ . '/conventional-commits.php';
 
 $socdis_root = dirname( __DIR__ );
 
@@ -300,14 +320,19 @@ function socdis_version_changelog_groups( string $body ): array {
  * (oldest first) and removed, so the final section, which becomes the release
  * notes, lists everything since the previous final release.
  *
- * @since 0.2.0
+ * Entries generated from the commits since the last bump are added after the
+ * entries written by hand, under the same headings.
  *
- * @param string $text    Contents of CHANGELOG.md.
- * @param string $version The version being released.
- * @param string $date    Release date, YYYY-MM-DD.
+ * @since 0.2.0
+ * @since 1.3.1 Takes the entries generated from commits.
+ *
+ * @param string                      $text      Contents of CHANGELOG.md.
+ * @param string                      $version   The version being released.
+ * @param string                      $date      Release date, YYYY-MM-DD.
+ * @param array<string, list<string>> $generated Heading => entries from socdis_commit_changelog_groups().
  * @return string The new contents.
  */
-function socdis_version_release_changelog( string $text, string $version, string $date ): string {
+function socdis_version_release_changelog( string $text, string $version, string $date, array $generated = array() ): string {
 	$parts    = socdis_version_parts( $version );
 	$core     = $parts[0] . '.' . $parts[1] . '.' . $parts[2];
 	$sections = preg_split( '/^(?=## \[)/m', $text );
@@ -340,12 +365,16 @@ function socdis_version_release_changelog( string $text, string $version, string
 			$merged[ $heading ] = array_merge( $merged[ $heading ] ?? array(), $lines );
 		}
 	}
+	foreach ( $generated as $heading => $lines ) {
+		// A line already written by hand is not repeated.
+		$merged[ $heading ] = array_values( array_unique( array_merge( $merged[ $heading ] ?? array(), $lines ) ) );
+	}
 	if ( array() === $merged ) {
-		socdis_version_fail( 'CHANGELOG.md has nothing under "## [Unreleased]" to release: record the changes first' );
+		socdis_version_fail( 'nothing to release: no commit since the last bump is a feat, fix, perf, revert or breaking change, and CHANGELOG.md has nothing under "## [Unreleased]"' );
 	}
 
-	// Keep a Changelog's order; any other heading follows in the order it was found.
-	$order  = array( '', 'Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security' );
+	// Breaking changes first, then Keep a Changelog's order; any other heading follows in the order it was found.
+	$order  = array( '', SOCDIS_COMMIT_BREAKING_HEADING, 'Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security' );
 	$sorted = array();
 	foreach ( array_merge( $order, array_keys( $merged ) ) as $heading ) {
 		$heading = (string) $heading;
@@ -363,6 +392,62 @@ function socdis_version_release_changelog( string $text, string $version, string
 		$sections[ $index ] = $index === $unreleased ? $out : '';
 	}
 	return rtrim( implode( '', $sections ), "\n" ) . "\n";
+}
+
+/**
+ * Reads the commits made since the last version bump.
+ *
+ * @since 1.3.1
+ *
+ * @param string $root Repository root.
+ * @return array{commits: list<array{type: string, scope: string, breaking: bool, description: string, details: list<string>, notes: list<string>}>, skipped: list<string>}|null
+ *         The parsed commits (oldest first) and the first lines of those that are not Conventional Commits, or null when the history cannot be read.
+ */
+function socdis_version_unreleased_commits( string $root ): ?array {
+	$repo = getenv( 'SOCDIS_VERSION_REPO' );
+	$rev  = getenv( 'SOCDIS_VERSION_REV' );
+	$log  = socdis_commit_log( is_string( $repo ) && '' !== $repo ? $repo : $root, '', is_string( $rev ) && '' !== $rev ? $rev : 'HEAD' );
+	if ( null === $log ) {
+		return null;
+	}
+
+	$found = array(
+		'commits' => array(),
+		'skipped' => array(),
+	);
+	foreach ( $log as $commit ) {
+		$parsed = socdis_commit_parse( $commit['message'] );
+		if ( is_array( $parsed ) ) {
+			$found['commits'][] = $parsed;
+		} else {
+			$found['skipped'][] = substr( $commit['hash'], 0, 7 ) . ' ' . strtok( $commit['message'], "\n" );
+		}
+	}
+	return $found;
+}
+
+/**
+ * Works out the version after a stable one from what the commits call for.
+ *
+ * Rule: a breaking change is a major release, `feat` a minor one, anything
+ * else that users see a patch. Before 1.0.0 a breaking change is a minor
+ * release, as SemVer allows while the major version is zero.
+ *
+ * @since 1.3.1
+ *
+ * @param string $current A stable version.
+ * @param int    $level   3 for major, 2 for minor, 1 for patch.
+ * @return string The next version.
+ */
+function socdis_version_derive( string $current, int $level ): string {
+	$parts = socdis_version_parts( $current );
+	if ( 3 === $level && $parts[0] > 0 ) {
+		return ( $parts[0] + 1 ) . '.0.0';
+	}
+	if ( $level >= 2 ) {
+		return $parts[0] . '.' . ( $parts[1] + 1 ) . '.0';
+	}
+	return $parts[0] . '.' . $parts[1] . '.' . ( $parts[2] + 1 );
 }
 
 $socdis_command = $argv[1] ?? 'check';
@@ -400,29 +485,73 @@ switch ( $socdis_command ) {
 		echo 'Tag ' . $socdis_tag . ' matches the plugin version.' . PHP_EOL;
 		break;
 
+	case 'next':
 	case 'bump':
 		$socdis_current = socdis_version_check( $socdis_root );
-		$socdis_arg     = $argv[2] ?? '';
+		$socdis_arg     = $argv[2] ?? 'auto';
 		$socdis_parts   = socdis_version_parts( $socdis_current );
-		$socdis_next    = match ( $socdis_arg ) {
-			'major' => ( $socdis_parts[0] + 1 ) . '.0.0',
-			'minor' => $socdis_parts[0] . '.' . ( $socdis_parts[1] + 1 ) . '.0',
+		$socdis_stable  = '' === $socdis_parts[3];
+		$socdis_history = socdis_version_unreleased_commits( $socdis_root );
+		$socdis_commits = $socdis_history['commits'] ?? array();
+		$socdis_level   = array() === $socdis_commits ? 0 : max( array_map( 'socdis_commit_level', $socdis_commits ) );
+		$socdis_names   = array( 'no', 'a patch', 'a minor', 'a major' );
+		$socdis_derived = $socdis_stable && $socdis_level > 0 ? socdis_version_derive( $socdis_current, $socdis_level ) : '';
+
+		if ( null === $socdis_history ) {
+			fwrite( STDERR, 'version: the commits since the last bump cannot be read (no Git history here, or a shallow clone), so they are not used.' . PHP_EOL );
+		} else {
+			fwrite( STDERR, sprintf( 'version: %d Conventional Commit(s) since the last bump call for %s release.', count( $socdis_commits ), $socdis_names[ $socdis_level ] ) . PHP_EOL );
+			if ( array() !== $socdis_history['skipped'] ) {
+				fwrite( STDERR, "version: warning: these commits are not Conventional Commits and are left out of the version and the changelog:\n  " . implode( "\n  ", $socdis_history['skipped'] ) . PHP_EOL );
+			}
+		}
+		if ( $socdis_stable && '' === $socdis_derived && in_array( $socdis_arg, array( 'auto', 'beta', 'rc' ), true ) ) {
+			socdis_version_fail(
+				null === $socdis_history
+				? 'name the bump: major, minor, patch or a version'
+				: 'nothing to release: no commit since the last bump is a feat, fix, perf, revert or breaking change. To release anyway, write what changed under "## [Unreleased]" in CHANGELOG.md and name the bump (major, minor, patch or a version)'
+			);
+		}
+		if ( ! $socdis_stable && 'auto' === $socdis_arg ) {
+			socdis_version_fail( sprintf( '%s is a pre-release: say "beta" or "rc" for the next one, or "patch" for the final version', $socdis_current ) );
+		}
+
+		$socdis_next = match ( true ) {
+			'auto' === $socdis_arg  => $socdis_derived,
+			'major' === $socdis_arg => ( $socdis_parts[0] + 1 ) . '.0.0',
+			'minor' === $socdis_arg => $socdis_parts[0] . '.' . ( $socdis_parts[1] + 1 ) . '.0',
 			// A patch bump of a pre-release releases that version, per SemVer precedence.
-			'patch' => '' === $socdis_parts[3] ? $socdis_parts[0] . '.' . $socdis_parts[1] . '.' . ( $socdis_parts[2] + 1 ) : $socdis_parts[0] . '.' . $socdis_parts[1] . '.' . $socdis_parts[2],
-			'beta', 'rc' => socdis_version_next_prerelease( $socdis_current, $socdis_arg ),
+			'patch' === $socdis_arg => $socdis_stable ? $socdis_parts[0] . '.' . $socdis_parts[1] . '.' . ( $socdis_parts[2] + 1 ) : $socdis_parts[0] . '.' . $socdis_parts[1] . '.' . $socdis_parts[2],
+			// From a stable version, the first beta or release candidate of the version the commits call for.
+			in_array( $socdis_arg, array( 'beta', 'rc' ), true ) => $socdis_stable ? $socdis_derived . '-' . $socdis_arg . '.1' : socdis_version_next_prerelease( $socdis_current, $socdis_arg ),
 			default => $socdis_arg,
 		};
 		if ( 1 !== preg_match( SOCDIS_SEMVER, $socdis_next ) || str_contains( $socdis_next, '+' ) ) {
-			socdis_version_fail( 'usage: bump <major|minor|patch|beta|rc|X.Y.Z[-beta.N|-rc.N]> (build metadata is not allowed in releases)' );
+			socdis_version_fail( 'usage: bump [auto|major|minor|patch|beta|rc|X.Y.Z[-beta.N|-rc.N]] (build metadata is not allowed in releases)' );
 		}
 		socdis_version_assert_prerelease( $socdis_next );
 		if ( socdis_version_compare( $socdis_next, $socdis_current ) <= 0 ) {
 			socdis_version_fail( sprintf( '%s is not greater than the current version %s', $socdis_next, $socdis_current ) );
 		}
 
+		// A named bump is the maintainer's decision and wins, but never silently.
+		$socdis_target = socdis_version_parts( $socdis_next );
+		$socdis_core   = $socdis_target[0] . '.' . $socdis_target[1] . '.' . $socdis_target[2];
+		if ( '' !== $socdis_derived && socdis_version_compare( $socdis_core, $socdis_derived ) < 0 ) {
+			fwrite( STDERR, sprintf( 'version: warning: the commits call for %s release (%s), but %s was named and is used.', $socdis_names[ $socdis_level ], $socdis_derived, $socdis_next ) . PHP_EOL );
+		}
+		if ( ! $socdis_stable && ( ( 3 === $socdis_level && $socdis_target[0] > 0 && 0 !== $socdis_target[1] + $socdis_target[2] ) || ( 2 === $socdis_level && 0 !== $socdis_target[2] ) ) ) {
+			fwrite( STDERR, sprintf( 'version: warning: the commits since %s call for %s release, which %s is not. Name a higher version to change that.', $socdis_current, $socdis_names[ $socdis_level ], $socdis_core ) . PHP_EOL );
+		}
+
+		if ( 'next' === $socdis_command ) {
+			echo $socdis_next . PHP_EOL;
+			break;
+		}
+
 		// Worked out before any file is written, so a changelog that cannot be
 		// released leaves the version strings untouched.
-		$socdis_changelog = socdis_version_release_changelog( socdis_version_read( $socdis_root . '/CHANGELOG.md' ), $socdis_next, gmdate( 'Y-m-d' ) );
+		$socdis_changelog = socdis_version_release_changelog( socdis_version_read( $socdis_root . '/CHANGELOG.md' ), $socdis_next, gmdate( 'Y-m-d' ), socdis_commit_changelog_groups( $socdis_commits ) );
 
 		$socdis_file = $socdis_root . '/social-dispatch.php';
 		$socdis_text = socdis_version_read( $socdis_file );
@@ -439,9 +568,9 @@ switch ( $socdis_command ) {
 		file_put_contents( $socdis_root . '/CHANGELOG.md', $socdis_changelog );
 
 		socdis_version_check( $socdis_root );
-		echo 'Bumped ' . $socdis_current . ' -> ' . $socdis_next . '. Review CHANGELOG.md, then commit and tag v' . $socdis_next . '.' . PHP_EOL;
+		echo 'Bumped ' . $socdis_current . ' -> ' . $socdis_next . '. Review CHANGELOG.md, then commit as "chore(release): ' . $socdis_next . '".' . PHP_EOL;
 		break;
 
 	default:
-		socdis_version_fail( 'unknown command "' . $socdis_command . '" (use check, current, bump or assert-tag)' );
+		socdis_version_fail( 'unknown command "' . $socdis_command . '" (use check, current, bump, next, dev-base or assert-tag)' );
 }

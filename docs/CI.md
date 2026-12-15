@@ -13,7 +13,8 @@ All workflows follow the same rules:
 - the release job uses no dependency caches.
 
 Dependabot (`.github/dependabot.yml`) proposes weekly updates for Composer
-(the plugin, `tools/psalm` and `tools/infection`), npm and GitHub Actions. Pinned tool downloads
+(the plugin, `tools/psalm` and `tools/infection`), npm and GitHub Actions,
+under `build(deps):` and `ci(deps):` titles. Pinned tool downloads
 in `.github/scripts/install-tool.sh` (gitleaks, actionlint) are updated by hand,
 together with their SHA-256.
 
@@ -46,7 +47,8 @@ The first job, **Plan the run**, decides how much the run needs:
   runs. `.github/scripts/classify-change.sh` makes the decision. It does not
   trust file names for a version bump: it replays the bump with the base
   commit's `bin/version.php` and requires the versioned files to match byte
-  for byte, and `package-lock.json` to differ only in its version.
+  for byte, and `package-lock.json` to differ only in its version. The replay
+  reads the commits since the last bump, so these jobs fetch the whole history.
 
 - A pull request into `main` must be the promotion of `dev`.
   `.github/scripts/check-promotion.sh` fails the run unless the branch is
@@ -72,7 +74,8 @@ because Psalm itself needs 8.3.16 or later.
 
 | Job | What it runs | What it protects |
 |---|---|---|
-| Lint and version check | `php -l`, `composer validate --strict`, PHPCS (WordPress, WordPress-Docs, PHPCompatibilityWP for PHP 8.2+), `bin/check-docblocks.php` (every PHP file, class, method, function, property, constant and enum case has a docblock with `@since`, which PHPCS does not check), `bin/version.php check`, `bin/test-version.sh`, ESLint (with required JSDoc), Stylelint, `npm run build` | Coding and documentation standards; the version is valid SemVer and matches everywhere; the bump script still handles the beta, release-candidate and final path |
+| Conventional Commits | `bin/conventional-commits.php` on the pull request's title (read from GitHub when the job runs, so a re-run sees a corrected title) and on each of its commits, merge commits left out. A promotion into `main` has only its title checked. Does nothing in nightly and manual runs | Every commit that reaches `dev` is a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/), which `bin/version.php` needs to work out the next version and the changelog (docs/DEVELOPMENT.md, "Commit messages") |
+| Lint and version check | `php -l`, `composer validate --strict`, PHPCS (WordPress, WordPress-Docs, PHPCompatibilityWP for PHP 8.2+), `bin/check-docblocks.php` (every PHP file, class, method, function, property, constant and enum case has a docblock with `@since`, which PHPCS does not check), `bin/version.php check`, `bin/test-version.sh` (which also tests the commit message rules), ESLint (with required JSDoc), Stylelint, `npm run build` | Coding and documentation standards; the version is valid SemVer and matches everywhere; the bump script still handles the beta, release-candidate and final path |
 | PHPStan | PHPStan at `level: max` with WordPress stubs | Type errors and wrong WordPress API use |
 | Psalm taint analysis | Psalm 7 taint analysis of the plugin, then of `tests/taint-canary` | User input reaching SQL, HTML, redirects, headers or outbound HTTP. The canary must still be detected, so a broken Psalm setup cannot pass silently |
 | Semgrep | `bin/semgrep-check.sh` (custom rules, each with fixtures that must and must not match), then the registry rule packs `p/php` and `p/javascript` | Project rules: `$wpdb->prepare()`, REST `permission_callback`, nonce and capability checks in handlers, escaped output, HTTP only through the wrapper, no `unserialize`, `eval` or shell calls, the `socdis_` prefix |
@@ -83,6 +86,14 @@ because Psalm itself needs 8.3.16 or later.
 | Dependency audit and licences | `composer audit` (plugin and Psalm tool), `npm audit --audit-level=high`, `bin/check-licenses.php` | No known-vulnerable dependency; shipped dependencies are GPL-compatible |
 | Secret scan | gitleaks on the pull request's commits, then on the full history, with `.gitleaks.toml` (adds rules for `SOCDIS_ENCRYPTION_KEY`, Bluesky app passwords and Discord webhook URLs) | No credential is committed |
 | Workflow security | actionlint (with shellcheck), zizmor in its strictest (`pedantic`) persona | Workflow mistakes and insecure workflow patterns |
+
+### `pr-title.yml`: a pull request is opened, retitled or updated
+
+One short job, **PR title**, that checks the title is a Conventional Commit.
+CI checks it as well, but CI does not start again when only the title is
+edited, so a title changed after a green run would go unchecked without this
+workflow. It is not part of **CI passed**; to make it block a merge, add
+`PR title` to the required checks of the rulesets for `dev` and `main`.
 
 ### `dev-build.yml`: pushes to `dev`
 
