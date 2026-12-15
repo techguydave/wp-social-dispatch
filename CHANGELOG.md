@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.4.0-beta.1] - 2026-12-15
+
+### Added
+
+- **media:** convert, shrink and crop images per account.
+  When a platform does not take an image as it is, the account's card on the Social Posts edit page now says why and offers a button to fix it. Nothing is converted on its own: the author presses the button.
+  - **Convert**: for example a PNG or WebP to JPEG for Instagram. Transparent areas become white, and an animation sends its first frame. The card says "Will be sent as JPEG."
+  - **Make smaller**: lowers quality, then size, until the file fits the platform's limit.
+  - **Crop**: preset shapes (1:1, 4:5, 1.91:1, 16:9, limited to what the platform takes) or a free crop, by dragging or with the arrow keys. Each account keeps its own crop, and the preview shows it. An Instagram image outside 4:5 to 1.91:1 is flagged with crop offered as the fix.
+  - The original stays in the Media Library untouched. A prepared copy is sent, and **Use the original** undoes the edit.
+  - A crop or conversion is part of the approved content, so changing it after approval needs approval again.
+  - The media picker opens on a **Social Dispatch** collection of files chosen before, with **All media** one click away. The Media Library's list view can filter by that collection.
+  - On WordPress 7.2.1 the space between a platform icon and the account name on the Check tabs now shows. The earlier fix (PR 37) did not reach the label that 7.2.1 wraps around the tab's text.
+
 ## [1.3.0] - 2026-12-15
 
 ### Changed
