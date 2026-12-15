@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.5.0-beta.1] - 2026-12-15
+
+### Added
+
+- **discord:** send a post as an embed.
+  A Discord account can now send a post as an embed: a card with a title, a description, a colour, the post's link and its first image.
+  - Turn on **Send as an embed** on the Discord account's card. The title and description follow the post's title and excerpt until you change them for that account; a standalone post starts with them empty.
+  - Pick one of Discord's colours or any other colour for the card's edge.
+  - The link the card opens is left out of the message text, so Discord does not show a second card for it.
+  - The embed is part of the approved content: changing it after approval needs approval again.
+  - The preview draws the card, and editing a live post updates or removes it.
+
 ## [1.4.0-beta.1] - 2026-12-15
 
 ### Added
