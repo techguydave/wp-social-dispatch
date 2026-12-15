@@ -18,6 +18,7 @@ namespace SocialDispatch\Admin;
 
 use SocialDispatch\Access\MetaCapabilities;
 use SocialDispatch\Plugin;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Rest\TargetPresenter;
 use SocialDispatch\Workflow\State;
@@ -72,6 +73,8 @@ final class SocialPostsScreen {
 		// After WordPress has added the post type's menu entry (priority 10).
 		add_action( 'admin_menu', array( $this, 'hide_menu_without_access' ), 99 );
 		add_action( 'current_screen', array( $this, 'refuse_without_access' ) );
+		// After the access check, so a user without access is refused rather than redirected.
+		add_action( 'current_screen', array( $this, 'redirect_replaced_screens' ), 20 );
 		add_action( 'pre_get_posts', array( $this, 'list_own_posts_only' ) );
 		add_filter( 'views_edit-' . $type, array( $this, 'views' ) );
 		add_filter( 'manage_' . $type . '_posts_columns', array( $this, 'columns' ) );
@@ -98,20 +101,117 @@ final class SocialPostsScreen {
 	}
 
 	/**
-	 * Removes the menu entry for users who may not use the plugin.
+	 * Removes WordPress's own menu entry for the list.
 	 *
-	 * WordPress adds the entry for anyone who may edit posts, and a top-level
-	 * menu with one reachable sub-item is shown even to users who lack the
-	 * top-level capability. Section 4.4: users with no grants see no menus.
+	 * Since 1.2.0 the plugin's Social Posts page is the list, and WordPress's
+	 * own list is only reached for the trash. Before that, the entry was
+	 * removed for users who may not use the plugin (section 4.4: users with
+	 * no grants see no menus).
 	 *
 	 * @since 0.2.0
+	 * @since 1.2.0 Removed for everyone.
 	 *
 	 * @return void
 	 */
 	public function hide_menu_without_access(): void {
-		if ( ! current_user_can( MetaCapabilities::USE_PLUGIN ) ) {
-			remove_submenu_page( Plugin::MENU_SLUG, 'edit.php?post_type=' . SocialPost::TYPE );
+		remove_submenu_page( Plugin::MENU_SLUG, 'edit.php?post_type=' . SocialPost::TYPE );
+	}
+
+	/**
+	 * Sends WordPress's own screens for social posts to the plugin's, where those replace them.
+	 *
+	 * The list goes to the Social Posts page, except for the trash, where
+	 * WordPress restores and deletes. An attached record has no text of its
+	 * own to edit, so its edit screen opens the record in the Social Posts
+	 * page instead.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param mixed $screen The current screen.
+	 * @return void
+	 */
+	public function redirect_replaced_screens( mixed $screen ): void {
+		$target = self::replacement( $screen, self::query() );
+		if ( null !== $target && wp_safe_redirect( $target ) ) {
+			exit;
 		}
+	}
+
+	/**
+	 * Where a WordPress screen for social posts now lives.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param mixed                $screen The current screen.
+	 * @param array<string, mixed> $query  The request's query arguments.
+	 * @return string|null The address to go to; null to stay.
+	 */
+	public static function replacement( mixed $screen, array $query ): ?string {
+		if ( ! self::is_screen( $screen ) || ! $screen instanceof WP_Screen ) {
+			return null;
+		}
+		if ( 'edit' === $screen->base && 'trash' !== ( $query['post_status'] ?? '' ) ) {
+			return Plugin::screen_url( Plugin::POSTS_SLUG );
+		}
+		$post_id = is_numeric( $query['post'] ?? null ) ? absint( $query['post'] ) : 0;
+		if ( 'post' === $screen->base && $post_id > 0 && Records::ATTACHED === Records::kind( $post_id ) ) {
+			return add_query_arg( 'socdis_item', $post_id, Plugin::screen_url( Plugin::POSTS_SLUG ) );
+		}
+		return null;
+	}
+
+	/**
+	 * Sends the old Social Queue address to the Social Posts page, keeping its filters.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @return void
+	 */
+	public static function redirect_old_queue(): void {
+		if ( wp_safe_redirect( self::old_queue_target( self::query() ) ) ) {
+			exit;
+		}
+	}
+
+	/**
+	 * The Social Posts address for an old Social Queue link.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param array<string, mixed> $query The old link's query arguments.
+	 * @return string The new address, with the item and state it named.
+	 */
+	public static function old_queue_target( array $query ): string {
+		$kept = array();
+		if ( is_numeric( $query['socdis_item'] ?? null ) ) {
+			$kept['socdis_item'] = absint( $query['socdis_item'] );
+		}
+		if ( is_string( $query['socdis_state'] ?? null ) ) {
+			$kept['socdis_state'] = sanitize_key( $query['socdis_state'] );
+		}
+		return add_query_arg( $kept, Plugin::screen_url( Plugin::POSTS_SLUG ) );
+	}
+
+	/**
+	 * The query arguments the redirects look at, from the current request.
+	 *
+	 * Only read to choose an address to send the browser to; nothing is
+	 * changed, so there is no nonce to check, and the screens they lead to
+	 * check the user's rights themselves.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @return array<string, string> The arguments that are present.
+	 */
+	private static function query(): array {
+		$kept = array();
+		foreach ( array( 'post', 'post_status', 'socdis_item', 'socdis_state' ) as $key ) {
+			$value = filter_input( INPUT_GET, $key, FILTER_UNSAFE_RAW );
+			if ( is_string( $value ) ) {
+				$kept[ $key ] = sanitize_text_field( $value );
+			}
+		}
+		return $kept;
 	}
 
 	/**

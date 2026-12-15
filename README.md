@@ -7,7 +7,7 @@ delete), with approvals, scheduling, edit sync, deletion and an audit log.
 
 > Status: version 1.0.0, the first stable release since 0.1.0. All eight build phases are done, the last being a security review of every endpoint and action. The platform adapters are tested against scripted answers, not yet against the live services, so treat a first post on each platform as a test. What could not be done or differs from the original brief is listed in [docs/SPEC-DIFFERENCES.md](docs/SPEC-DIFFERENCES.md).
 
-- Requires WordPress 7.1 or later and PHP 8.2 or later (with the `sodium` extension, which PHP includes by default).
+- Requires WordPress 7.2 or later and PHP 8.2 or later (with the `sodium` extension, which PHP includes by default).
 - Licence: GPL-2.0-or-later.
 - Uses official platform APIs only. It sends nothing anywhere else: no telemetry, no third-party services.
 
@@ -39,9 +39,9 @@ Nothing has to be added to `wp-config.php`. Scheduled sending relies on WordPres
 1. Open **Social Dispatch → Settings** and connect an account ([Connecting accounts](#connecting-accounts)).
 2. On the same screen, unfold the account and tick who may do what on it, then **Save changes**. A new account has no permissions, so nobody but people who manage the settings can use it yet.
 3. Write a post: either **Social Dispatch → Social Posts → Add Social Post** for a post that exists only on social platforms, or the **Social Dispatch** panel in the editor of a blog post.
-4. Follow it in **Social Dispatch → Social Queue** or on the **Calendar**.
+4. Follow it in **Social Dispatch → Social Posts** or on the **Calendar**.
 
-The Dashboard, where the menu opens, shows a checklist of these steps until they are done.
+The Dashboard, where the menu opens, shows a checklist of these steps until they are done. WordPress's own Dashboard also gets a **Social Dispatch** box with the same counts, the next posts to go out and anything that failed.
 
 ## Who may do what
 
@@ -163,14 +163,14 @@ Limits: 500 characters (emoji count as more than one); JPEG or PNG images up to 
 
 - A post has one text, link and set of media, which every account inherits. Each account's card can override them, shows a counter against that platform's limit, and can be reset to the shared content. Media comes from the Media Library.
 - **Publish** sends, or schedules, on accounts where you hold Send, and submits for approval on accounts where you hold only Create. The answer says what happened on each account.
-- Approvers find waiting posts in the **Social Queue** (the menu shows how many) and get an email. Rejecting needs a comment, which the author receives.
+- Approvers find waiting posts in **Social Posts** (the menu shows how many) and get an email. Rejecting needs a comment, which the author receives.
 - A post that failed for a temporary reason is retried after 1, 5, 15, 60 and 180 minutes. If the platform refuses the login, the account is marked "needs reconnecting" and the people who manage settings are told.
 - A live post can be edited on Facebook Pages and Discord (text and link only). On Instagram, Threads and Bluesky, which cannot edit, use **Delete and repost**.
-- Moving a WordPress post to the trash never removes anything from a platform. Its social posts stay in the queue, with a warning, so that a live post is deleted only on purpose.
+- Moving a WordPress post to the trash never removes anything from a platform. Its social posts stay in **Social Posts**, with a warning, so that a live post is deleted only on purpose. The same goes for moving a social post itself to the trash.
 
 ## Settings
 
-Under **Social Dispatch → Settings → General settings**, with its own **Save settings** button:
+Under **Social Dispatch → Settings → General settings**. Like the account changes below them, they are stored by the one **Save changes** button at the bottom of the screen:
 
 | Setting | Default | What it does |
 |---|---|---|

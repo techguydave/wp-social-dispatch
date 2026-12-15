@@ -6,13 +6,20 @@
  * calendar, Settings (accounts and permissions), or the audit log. The shell says which
  * (`data-screen`); the server has already checked that the user may open it,
  * and every route checks again. On WordPress's own edit screen for a social
- * post it mounts the item panel instead.
+ * post it mounts the item panel instead, and on WordPress's Dashboard the
+ * Social Dispatch widget.
  */
 
 /**
  * WordPress dependencies
  */
-import { createRoot, useEffect, useState } from '@wordpress/element';
+import {
+	createRoot,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { addQueryArgs, removeQueryArgs } from '@wordpress/url';
 
@@ -22,7 +29,7 @@ import { addQueryArgs, removeQueryArgs } from '@wordpress/url';
 import { boot } from './api';
 import { AuditLog } from './components/AuditLog';
 import { Calendar } from './components/Calendar';
-import { Dashboard } from './components/Dashboard';
+import { Dashboard, DashboardWidget } from './components/Dashboard';
 import { ItemPanel } from './components/ItemPanel';
 import { Permissions } from './components/Permissions';
 import { Queue } from './components/Queue';
@@ -51,23 +58,64 @@ export function linkedItem() {
  * An opened row shows its item here, which works for every item the user sees
  * in the queue, including posts they may review but not edit, which
  * WordPress's own edit screen would refuse. The address follows, so the
- * browser's Back button returns to the list.
+ * browser's Back button returns to the list. Going back to the list asks first
+ * when the item has unsaved changes, as leaving the page does.
  *
  * @return {Element} The screen.
  */
 export function QueueScreen() {
 	const [ itemId, setItemId ] = useState( linkedItem );
+	const dirty = useRef( false );
+	const onDirty = useCallback( ( value ) => {
+		dirty.current = value;
+	}, [] );
+
+	/**
+	 * Whether the open item may be left: it has nothing unsaved, or the user says so.
+	 *
+	 * @return {boolean} True to leave.
+	 */
+	const mayLeave = () =>
+		! dirty.current ||
+		// eslint-disable-next-line no-alert -- the same browser prompt as leaving the page.
+		window.confirm(
+			__(
+				'You have unsaved changes. Leave without saving them?',
+				'social-dispatch'
+			)
+		);
 
 	useEffect( () => {
 		/**
 		 * Follows the browser's Back and Forward buttons.
 		 *
+		 * The address has already changed when this runs, so staying puts the
+		 * item's address back.
+		 *
+		 * @param {PopStateEvent} event The history event.
 		 * @return {void}
 		 */
-		const follow = () => setItemId( linkedItem() );
+		const follow = ( event ) => {
+			const next = linkedItem();
+			if ( next !== itemId && itemId && ! mayLeave() ) {
+				event.stopImmediatePropagation();
+				window.history.pushState(
+					null,
+					'',
+					addQueryArgs( window.location.href, {
+						socdis_item: itemId,
+					} )
+				);
+				return;
+			}
+			if ( next !== itemId ) {
+				dirty.current = false;
+			}
+			setItemId( next );
+		};
 		window.addEventListener( 'popstate', follow );
 		return () => window.removeEventListener( 'popstate', follow );
-	}, [] );
+	}, [ itemId ] );
 
 	/**
 	 * Opens an item, or goes back to the list, and gives the view its own address.
@@ -76,6 +124,10 @@ export function QueueScreen() {
 	 * @return {void}
 	 */
 	const open = ( id ) => {
+		if ( ! mayLeave() ) {
+			return;
+		}
+		dirty.current = false;
 		const { history, location } = window;
 		history.pushState(
 			null,
@@ -100,11 +152,15 @@ export function QueueScreen() {
 						open( null );
 					} }
 				>
-					{ __( '← Back to the Social Queue', 'social-dispatch' ) }
+					{ __( '← Back to Social Posts', 'social-dispatch' ) }
 				</a>
 			</p>
 			<div className="socdis-item-view">
-				<ItemPanel key={ itemId } itemId={ itemId } />
+				<ItemPanel
+					key={ itemId }
+					itemId={ itemId }
+					onDirty={ onDirty }
+				/>
 			</div>
 		</>
 	);
@@ -172,8 +228,8 @@ export function EditScreen( { itemId } ) {
 }
 
 /**
- * Mounts the app, or the item panel, into its root element, if the current
- * page has one.
+ * Mounts the app, the Dashboard widget or the item panel into its root
+ * element, if the current page has one.
  *
  * @param {Document} doc The document to mount into.
  * @return {boolean} Whether anything was mounted.
@@ -203,6 +259,16 @@ export function mount( doc ) {
 		}
 		createRoot( root ).render(
 			<App screen={ root.dataset.screen || 'queue' } />
+		);
+		return true;
+	}
+
+	const widget = doc.getElementById( 'social-dispatch-widget' );
+	if ( widget ) {
+		createRoot( widget ).render(
+			<div className="socdis-app">
+				<DashboardWidget />
+			</div>
 		);
 		return true;
 	}

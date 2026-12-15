@@ -3,9 +3,10 @@
  * (docs/ARCHITECTURE.md, sections 7 and 9).
  *
  * Only users with `socdis_manage_settings` reach this, and the server checks
- * that again on every request. Like the permissions above it, nothing is
- * stored until its own "Save settings" button is pressed. Re-encrypting is an
- * action, not an edit, and happens at once.
+ * that again on every request. The Settings screen holds what is typed here
+ * with the account changes below it, and nothing is stored until its one
+ * "Save changes" button is pressed. Re-encrypting is an action, not an edit,
+ * and happens at once.
  */
 
 /**
@@ -17,18 +18,10 @@ import {
 	CardBody,
 	CardHeader,
 	CheckboxControl,
-	Spinner,
 	TextControl,
 	ToggleControl,
 } from '@wordpress/components';
-import { useEffect, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
-
-/**
- * Internal dependencies
- */
-import { errorMessage, get, send } from '../api';
-import { useFeedback } from './Feedback';
 
 /**
  * Says in a sentence where the encryption key comes from.
@@ -73,88 +66,72 @@ export function changedSettings( stored, draft ) {
 }
 
 /**
- * Shows the general settings with their own Save button, and the key tool.
+ * Works out what the general settings on the screen would store.
  *
- * @return {Element} The panel.
+ * @param {Object} data  The settings response: `settings` as stored and `limits`.
+ * @param {Object} draft The settings as edited.
+ * @return {{changed: Object, valid: boolean}} The changed settings, name to new value, and whether they may be saved.
  */
-export function GeneralSettings() {
-	const [ data, setData ] = useState( null );
-	const [ draft, setDraft ] = useState( {} );
-	const [ busy, setBusy ] = useState( false );
-	const { element: notice, notify, clear } = useFeedback();
-
-	useEffect( () => {
-		get( '/settings' )
-			.then( ( loaded ) => {
-				setData( loaded );
-				setDraft( loaded.settings );
-			} )
-			.catch( ( e ) =>
-				notify(
-					'error',
-					errorMessage(
-						e,
-						__(
-							'The settings could not be loaded.',
-							'social-dispatch'
-						)
-					)
-				)
-			);
-	}, [ notify ] );
-
-	if ( data === null ) {
-		return (
-			<Card className="socdis-settings">
-				<CardBody>{ notice || <Spinner /> }</CardBody>
-			</Card>
-		);
-	}
-
-	const { limits, encryption } = data;
+export function pendingSettings( data, draft ) {
+	const { limits } = data;
 	const days = Number( draft.audit_retention_days );
-	const daysValid =
+	const valid =
 		Number.isInteger( days ) &&
 		days >= limits.audit_retention_min &&
 		days <= limits.audit_retention_max;
-	const changed = changedSettings( data.settings, {
-		...draft,
-		audit_retention_days: days,
-	} );
-	const dirty = Object.keys( changed ).length > 0;
-
-	/**
-	 * Sends a request, then shows what the server stored.
-	 *
-	 * @param {string}                     path    The route.
-	 * @param {Object}                     body    The request body.
-	 * @param {(result: Object) => string} success Builds the sentence to show when it worked.
-	 * @param {string}                     failure The sentence to show when it did not.
-	 * @return {Promise<void>} Settles when the request has finished.
-	 */
-	const request = async ( path, body, success, failure ) => {
-		setBusy( true );
-		clear();
-		try {
-			const result = await send( path, body );
-			setData( result );
-			setDraft( result.settings );
-			notify( result.failed ? 'warning' : 'success', success( result ) );
-		} catch ( e ) {
-			notify( 'error', errorMessage( e, failure ) );
-		}
-		setBusy( false );
+	return {
+		changed: changedSettings( data.settings, {
+			...draft,
+			audit_retention_days: days,
+		} ),
+		valid,
 	};
+}
 
-	/**
-	 * Changes one setting on the screen.
-	 *
-	 * @param {string}                  name  The setting.
-	 * @param {boolean|string|string[]} value Its new value.
-	 * @return {void}
-	 */
-	const set = ( name, value ) =>
-		setDraft( ( current ) => ( { ...current, [ name ]: value } ) );
+/**
+ * Says what re-encrypting did.
+ *
+ * @param {Object} result The answer of the rotate-key route.
+ * @return {string} The sentence.
+ */
+export function rotatedText( result ) {
+	return result.failed
+		? sprintf(
+				/* translators: 1: number re-encrypted, 2: number that could not be. */
+				__(
+					'Re-encrypted %1$d; %2$d could not be read and were left as they are.',
+					'social-dispatch'
+				),
+				result.rotated,
+				result.failed
+			)
+		: sprintf(
+				/* translators: %d: number of stored secrets. */
+				_n(
+					'%d stored secret re-encrypted with the current key.',
+					'%d stored secrets re-encrypted with the current key.',
+					result.rotated,
+					'social-dispatch'
+				),
+				result.rotated
+			);
+}
+
+/**
+ * Shows the general settings and the key tool. The screen around it holds
+ * the edits and saves them.
+ *
+ * @param {Object}                                                 props          Component props.
+ * @param {Object}                                                 props.data     The settings response: stored settings, choices, limits and the key's state.
+ * @param {Object}                                                 props.draft    The settings as edited.
+ * @param {(name: string, value: boolean|string|string[]) => void} props.onChange Called when one setting changes on the screen.
+ * @param {boolean}                                                props.busy     Whether a request is running.
+ * @param {() => void}                                             props.onRotate Called when re-encrypting is asked for.
+ * @return {Element} The panel.
+ */
+export function GeneralSettings( { data, draft, onChange, busy, onRotate } ) {
+	const { limits, encryption } = data;
+	const set = onChange;
 
 	return (
 		<Card className="socdis-settings">
@@ -164,7 +141,6 @@ export function GeneralSettings() {
 				</h2>
 			</CardHeader>
 			<CardBody>
-				{ notice }
 				<fieldset className="socdis-settings__group">
 					<legend>
 						{ __(
@@ -270,31 +246,6 @@ export function GeneralSettings() {
 					disabled={ busy }
 					onChange={ ( on ) => set( 'remove_data_on_uninstall', on ) }
 				/>
-				<div className="socdis-row socdis-settings__save">
-					<Button
-						variant="primary"
-						disabled={ busy || ! dirty || ! daysValid }
-						onClick={ () =>
-							request(
-								'/settings',
-								changed,
-								() =>
-									__( 'Settings saved.', 'social-dispatch' ),
-								__(
-									'The settings could not be saved. Try again.',
-									'social-dispatch'
-								)
-							)
-						}
-					>
-						{ __( 'Save settings', 'social-dispatch' ) }
-					</Button>
-					<span className="socdis-muted" aria-live="polite">
-						{ dirty
-							? __( 'Unsaved settings.', 'social-dispatch' )
-							: '' }
-					</span>
-				</div>
 				<h3>{ __( 'Encryption key', 'social-dispatch' ) }</h3>
 				<p>{ keySourceText( encryption ) }</p>
 				{ encryption.pending > 0 && (
@@ -345,37 +296,7 @@ export function GeneralSettings() {
 					disabled={
 						busy || ! encryption.ready || encryption.pending === 0
 					}
-					onClick={ () =>
-						request(
-							'/tools/rotate-key',
-							{},
-							( result ) =>
-								result.failed
-									? sprintf(
-											/* translators: 1: number re-encrypted, 2: number that could not be. */
-											__(
-												'Re-encrypted %1$d; %2$d could not be read and were left as they are.',
-												'social-dispatch'
-											),
-											result.rotated,
-											result.failed
-										)
-									: sprintf(
-											/* translators: %d: number of stored secrets. */
-											_n(
-												'%d stored secret re-encrypted with the current key.',
-												'%d stored secrets re-encrypted with the current key.',
-												result.rotated,
-												'social-dispatch'
-											),
-											result.rotated
-										),
-							__(
-								'Re-encrypting did not work. Try again.',
-								'social-dispatch'
-							)
-						)
-					}
+					onClick={ onRotate }
 				>
 					{ __(
 						'Re-encrypt with the current key',

@@ -208,8 +208,8 @@ final class Notifier {
 		$message = Scrubber::shared()->scrub( $message );
 		$url     = null === $target
 			? Plugin::screen_url( Plugin::ACCOUNTS_SLUG )
-			: admin_url( 'admin.php?page=' . Plugin::QUEUE_SLUG . '&socdis_item=' . $target->item_id );
-		$link    = null === $target ? __( 'Open accounts', 'social-dispatch' ) : __( 'Open in the Social Queue', 'social-dispatch' );
+			: admin_url( 'admin.php?page=' . Plugin::POSTS_SLUG . '&socdis_item=' . $target->item_id );
+		$link    = null === $target ? __( 'Open accounts', 'social-dispatch' ) : __( 'Open in Social Posts', 'social-dispatch' );
 
 		foreach ( array_unique( $user_ids ) as $user_id ) {
 			$user = $user_id > 0 && $user_id !== $skip ? get_userdata( $user_id ) : false;

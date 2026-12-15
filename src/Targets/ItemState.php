@@ -10,6 +10,8 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Targets;
 
+use SocialDispatch\PostTypes\Records;
+
 /**
  * Checks the WordPress post behind a target (docs/ARCHITECTURE.md, section 3 and threat 23).
  *
@@ -49,12 +51,30 @@ final class ItemState {
 	 * Says where an item is.
 	 *
 	 * @since 0.2.0
+	 * @since 1.2.0 An attached record is only present while the post it announces is too.
 	 *
 	 * @param int $item_id The WordPress post ID.
 	 * @return string One of the class constants.
 	 */
 	public static function of( int $item_id ): string {
-		$post = $item_id > 0 ? get_post( $item_id ) : null;
+		$own    = self::post_state( $item_id );
+		$source = Records::source( $item_id );
+		if ( self::PRESENT !== $own || $source <= 0 ) {
+			return $own;
+		}
+		return self::post_state( $source );
+	}
+
+	/**
+	 * Says where one WordPress post is.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param int $post_id The post.
+	 * @return string One of the class constants.
+	 */
+	private static function post_state( int $post_id ): string {
+		$post = $post_id > 0 ? get_post( $post_id ) : null;
 		if ( ! $post instanceof \WP_Post ) {
 			return self::DELETED;
 		}

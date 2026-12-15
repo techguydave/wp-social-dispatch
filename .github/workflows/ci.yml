@@ -66,10 +66,10 @@ jobs:
             else
               .github/scripts/classify-change.sh HEAD^1 HEAD >> "${GITHUB_OUTPUT}"
             fi
-            echo 'matrix={"php":["8.2","8.5"],"wp":["7.1-branch","7.2-branch"]}' >> "${GITHUB_OUTPUT}"
+            echo 'matrix={"php":["8.2","8.5"],"wp":["7.2-branch"]}' >> "${GITHUB_OUTPUT}"
           else
             echo "wordpress=true" >> "${GITHUB_OUTPUT}"
-            echo 'matrix={"php":["8.2","8.3","8.4","8.5"],"wp":["7.1-branch","7.2-branch","master"]}' >> "${GITHUB_OUTPUT}"
+            echo 'matrix={"php":["8.2","8.3","8.4","8.5"],"wp":["7.2-branch","master"]}' >> "${GITHUB_OUTPUT}"
           fi
           cat "${GITHUB_OUTPUT}"
 

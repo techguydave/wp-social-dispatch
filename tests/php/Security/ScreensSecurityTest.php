@@ -12,17 +12,19 @@ namespace SocialDispatch\Tests\Security;
 
 use SocialDispatch\Access\MetaCapabilities;
 use SocialDispatch\Adapters\Data;
+use SocialDispatch\Admin\DashboardWidget;
 use SocialDispatch\Admin\HelpTabs;
 use SocialDispatch\Admin\PlatformIcons;
 use SocialDispatch\Admin\SharedTo;
 use SocialDispatch\Database\Schema;
 use SocialDispatch\Plugin;
+use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Support\RateLimiter;
 use SocialDispatch\Tests\Integration\IntegrationTestCase;
 use WPDieException;
 
 /**
- * Protects who may reach the accounts, audit log and calendar screens and their routes (section 4.4, threats 1, 18 and 19), and what the "Shared to" column shows.
+ * Protects who may reach the accounts, audit log and calendar screens and their routes (section 4.4, threats 1, 18 and 19), what the "Shared to" column shows, and who gets the Dashboard widget.
  *
  * @since 0.2.0
  * @group security
@@ -32,6 +34,7 @@ use WPDieException;
  * @covers \SocialDispatch\Admin\SharedTo
  * @covers \SocialDispatch\Admin\PlatformIcons
  * @covers \SocialDispatch\Admin\HelpTabs
+ * @covers \SocialDispatch\Admin\DashboardWidget
  */
 final class ScreensSecurityTest extends IntegrationTestCase {
 
@@ -241,7 +244,8 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		$this->assertSame(
 			array(
 				Plugin::MENU_SLUG     => MetaCapabilities::USE_PLUGIN,
-				Plugin::QUEUE_SLUG    => MetaCapabilities::USE_PLUGIN,
+				Plugin::POSTS_SLUG    => MetaCapabilities::USE_PLUGIN,
+				'post-new.php?post_type=' . SocialPost::TYPE => MetaCapabilities::COMPOSE,
 				Plugin::CALENDAR_SLUG => MetaCapabilities::USE_PLUGIN,
 			),
 			self::submenu_capabilities(),
@@ -276,7 +280,8 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		$this->assertSame(
 			array(
 				Plugin::MENU_SLUG     => MetaCapabilities::USE_PLUGIN,
-				Plugin::QUEUE_SLUG    => MetaCapabilities::USE_PLUGIN,
+				Plugin::POSTS_SLUG    => MetaCapabilities::USE_PLUGIN,
+				'post-new.php?post_type=' . SocialPost::TYPE => MetaCapabilities::COMPOSE,
 				Plugin::CALENDAR_SLUG => MetaCapabilities::USE_PLUGIN,
 				Plugin::ACCOUNTS_SLUG => Plugin::CAP_MANAGE_SETTINGS,
 				Plugin::AUDIT_SLUG    => MetaCapabilities::VIEW_AUDIT,
@@ -286,7 +291,7 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Rule: the menu shows how many posts wait for the user's approval beside "Social Queue", and the top-level title stays plain so the screens keep their hook names.
+	 * Rule: the menu shows how many posts wait for the user's approval beside "Social Posts", and the top-level title stays plain so the screens keep their hook names.
 	 *
 	 * @since 0.2.0
 	 *
@@ -309,12 +314,12 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 
 		$titles = self::menu_titles();
 		$this->assertSame( 'Social Dispatch', $titles['menu'] );
-		$this->assertStringContainsString( 'Social Queue <span class="awaiting-mod count-1">', $titles['queue'] );
+		$this->assertStringContainsString( 'Social Posts <span class="awaiting-mod count-1">', $titles['queue'] );
 		$this->assertStringContainsString( '1 post waiting for your approval', $titles['queue'] );
 	}
 
 	/**
-	 * Reads the titles of the plugin's top-level menu entry and of its Social Queue sub-item.
+	 * Reads the titles of the plugin's top-level menu entry and of its Social Posts sub-item.
 	 *
 	 * Read in its own scope so static analysis does not carry over the empty
 	 * arrays the test assigned before the menu was registered.
@@ -337,7 +342,7 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		}
 		$entries = is_array( $submenu ) && is_array( $submenu[ Plugin::MENU_SLUG ] ?? null ) ? $submenu[ Plugin::MENU_SLUG ] : array();
 		foreach ( $entries as $entry ) {
-			if ( is_array( $entry ) && Plugin::QUEUE_SLUG === ( $entry[2] ?? null ) && is_string( $entry[0] ?? null ) ) {
+			if ( is_array( $entry ) && Plugin::POSTS_SLUG === ( $entry[2] ?? null ) && is_string( $entry[0] ?? null ) ) {
 				$titles['queue'] = $entry[0];
 			}
 		}
@@ -526,5 +531,43 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		$tab = get_current_screen()?->get_help_tab( 'socdis-help-rights' );
 		$this->assertIsArray( $tab );
 		$this->assertStringContainsString( '<p>Create:', is_string( $tab['content'] ?? null ) ? $tab['content'] : '' );
+	}
+
+	/**
+	 * Section 4.4: users with no grants see nothing of the plugin, so only users of the plugin get the Dashboard widget and its script, and only on the Dashboard.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return void
+	 */
+	public function test_dashboard_widget_is_only_for_users_of_the_plugin(): void {
+		require_once ABSPATH . 'wp-admin/includes/dashboard.php';
+		$account = $this->account();
+		$author  = $this->user( 'author' );
+		$this->grant( $account, 'user', (string) $author, 'create' );
+		$widget = new DashboardWidget();
+		set_current_screen( 'dashboard' );
+
+		$boxes = static function (): array {
+			$all = $GLOBALS['wp_meta_boxes'] ?? null;
+			return Data::arr( is_array( $all ) ? $all : array(), 'dashboard', 'normal', 'core' );
+		};
+
+		wp_set_current_user( $this->user( 'editor' ) );
+		$widget->add();
+		$this->assertArrayNotHasKey( DashboardWidget::ID, $boxes(), 'No grants, no widget.' );
+		$this->assertFalse( DashboardWidget::wanted( 'index.php' ), 'No grants, no script on the Dashboard.' );
+
+		wp_set_current_user( $author );
+		$widget->add();
+		$this->assertArrayHasKey( DashboardWidget::ID, $boxes() );
+		$this->assertTrue( DashboardWidget::wanted( 'index.php' ) );
+		$this->assertFalse( DashboardWidget::wanted( 'edit.php' ), 'The script is loaded on the Dashboard only.' );
+
+		ob_start();
+		$widget->render();
+		$shell = (string) ob_get_clean();
+		$this->assertStringContainsString( 'id="' . DashboardWidget::ROOT . '"', $shell );
+		$this->assertStringContainsString( 'page=' . Plugin::MENU_SLUG, $shell, 'The shell links to the plugin before its script runs.' );
 	}
 }

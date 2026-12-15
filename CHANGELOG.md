@@ -6,6 +6,46 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-15
+
+### Changed
+
+- **Edit page redesigned** in two columns: Write and Check on the left, Send and Accounts on the right, which stays in view while scrolling. A post opened from the Social Posts list now uses the full width of the screen, most of it for the left column. In the block editor sidebar the same sections stack.
+- Each account shows its state and one main button for its most likely next step; the other actions are under "More actions". "Preview and change" opens that account's own text, link and media in the Check section, in a tab per account, each with its platform's icon.
+- Going back from a post to the Social Posts list, by its link or the browser's Back button, now asks first when there are unsaved changes, as leaving the page already did.
+- What "Publish all drafts" does is now a tooltip on the button instead of a line of text under it.
+- **Previews look like each platform**: Facebook, Instagram, Threads, Bluesky and Discord each lay out the account name, text, media and link card in their own way. They are drawn by the plugin itself: nothing is loaded from the platforms.
+- Under the post text, a counter shows the text against the shortest limit of the accounts it goes to.
+- The plugin now requires WordPress 7.2 or later (was 7.1).
+
+## [1.2.0-beta.1] - 2026-12-15
+
+### Added
+
+- **Trash** on a post in the list, and a link to the trash. Moving a social post to the trash removes nothing from any platform, and nothing is sent from it while it is there.
+
+### Changed
+
+- **Social Posts** is now the one list of social posts: it replaces the Social Queue and WordPress's own Social Posts list. Each post is one row, with the accounts it goes to inside the row, their states, their actions and a "View on …" link once live. A Type column and filter tell posts written on their own from posts shared from content such as a blog post. Bulk actions apply to every account of the chosen posts. Old links to the Social Queue still arrive at the new list.
+- **Add Social Post** has its own menu entry.
+- Every share now has a social post record of its own, also when it shares a blog post or page. Shares made before this version are moved to records automatically when the plugin updates; nothing about what was approved, scheduled or sent changes. The `GET /queue` route keeps answering as before, and takes `group=post` and `kind` for the new list.
+
+## [1.1.0-beta.1] - 2026-12-15
+
+### Added
+
+- A **Social Dispatch** box on WordPress's own Dashboard for everyone who uses the plugin: posts by state, the next three to go out, the latest failures, and links to the plugin's screens.
+- The audit log shows each account with its platform's icon.
+
+### Changed
+
+- The calendar shows a post once per day, with an icon for each account it goes to, instead of once per account. Its dialog shows a card per account, and the link to a live post reads "View on Facebook", "View on Bluesky" and so on.
+- The Settings screen has an **Accounts** section, and one **Save changes** bar at the bottom stores the general settings and the account changes together. The general settings' own **Save settings** button is gone. **Connect an account** sits above the bar, and the bar no longer says "No unsaved changes."
+
+### Fixed
+
+- The dashboard's "Scheduled next" list now includes a post whose time has passed but that has not gone out yet, instead of leaving it out until it is sent.
+
 ## [1.0.0] - 2026-12-14
 
 The first stable release since 0.1.0. It also contains everything from the 0.2.0 betas listed below; 0.2.0 itself was never released.

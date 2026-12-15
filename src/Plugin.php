@@ -40,6 +40,7 @@ use SocialDispatch\Admin\HelpTabs;
 use SocialDispatch\Admin\ItemLifecycle;
 use SocialDispatch\Admin\Notices;
 use SocialDispatch\Admin\OAuthCallback;
+use SocialDispatch\Admin\DashboardWidget;
 use SocialDispatch\Admin\SharedTo;
 use SocialDispatch\Admin\SocialPostsScreen;
 use SocialDispatch\Audit\AuditLog;
@@ -57,6 +58,7 @@ use SocialDispatch\Notifications\Notifier;
 use SocialDispatch\Notifications\Recipients;
 use SocialDispatch\Permissions\Action;
 use SocialDispatch\Permissions\Resolver;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Queue\ActionSchedulerQueue;
 use SocialDispatch\Queue\SendJob;
@@ -107,9 +109,20 @@ final class Plugin {
 	public const MENU_SLUG = 'social-dispatch';
 
 	/**
-	 * Page slug of the Social Queue.
+	 * Page slug of the Social Posts list.
+	 *
+	 * @since 1.2.0
+	 * @var string
+	 */
+	public const POSTS_SLUG = 'social-dispatch-posts';
+
+	/**
+	 * Page slug of the Social Queue, which 1.2.0 folded into the Social Posts list.
+	 *
+	 * The address still works: it redirects to the list.
 	 *
 	 * @since 0.2.0
+	 * @deprecated 1.2.0 Use POSTS_SLUG.
 	 * @var string
 	 */
 	public const QUEUE_SLUG = 'social-dispatch-queue';
@@ -218,8 +231,10 @@ final class Plugin {
 		// Schema updates run before anything reads the tables, including cron and jobs.
 		add_action( 'plugins_loaded', array( Migrator::class, 'maybe_migrate' ), 5 );
 		SocialPost::register();
+		Records::register();
 		( new SocialPostsScreen( $this->shared_to() ) )->register();
 		add_action( 'admin_init', array( $this->shared_to(), 'register' ) );
+		( new DashboardWidget() )->register();
 		$this->meta_capabilities()->register();
 		add_action( 'deleted_user', array( $this, 'forget_deleted_user' ) );
 		add_filter( 'site_status_tests', array( $this, 'add_site_health_tests' ) );
@@ -306,6 +321,7 @@ final class Plugin {
 	 *
 	 * @since 0.1.0
 	 * @since 0.2.0 The calendar, accounts and audit log screens, and the count of posts waiting for approval.
+	 * @since 1.2.0 "Social Queue" became "Social Posts", followed by "Add Social Post"; the old address redirects.
 	 *
 	 * @return void
 	 */
@@ -321,7 +337,7 @@ final class Plugin {
 			26
 		);
 		$pending = current_user_can( MetaCapabilities::USE_PLUGIN ) ? $this->pending_approvals( get_current_user_id() ) : 0;
-		$queue   = __( 'Social Queue', 'social-dispatch' );
+		$queue   = __( 'Social Posts', 'social-dispatch' );
 		if ( $pending > 0 ) {
 			$queue = sprintf(
 				'%1$s <span class="awaiting-mod count-%2$d"><span class="pending-count" aria-hidden="true">%3$s</span><span class="screen-reader-text">%4$s</span></span>',
@@ -335,7 +351,13 @@ final class Plugin {
 
 		// Named for what the page opens on; without it WordPress would repeat "Social Dispatch" as the first sub-item.
 		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Dashboard', 'social-dispatch' ), __( 'Dashboard', 'social-dispatch' ), MetaCapabilities::USE_PLUGIN, self::MENU_SLUG ), 'dashboard' );
-		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Social Queue', 'social-dispatch' ), $queue, MetaCapabilities::USE_PLUGIN, self::QUEUE_SLUG, array( $this, 'render_admin_page' ) ), 'queue' );
+		self::add_help( add_submenu_page( self::MENU_SLUG, __( 'Social Posts', 'social-dispatch' ), $queue, MetaCapabilities::USE_PLUGIN, self::POSTS_SLUG, array( $this, 'render_admin_page' ) ), 'queue' );
+		add_submenu_page( self::MENU_SLUG, __( 'Add Social Post', 'social-dispatch' ), __( 'Add Social Post', 'social-dispatch' ), MetaCapabilities::COMPOSE, 'post-new.php?post_type=' . SocialPost::TYPE );
+		// The old Social Queue address, kept so that bookmarks and links in old emails still arrive (Phase 10).
+		$old = add_submenu_page( '', __( 'Social Posts', 'social-dispatch' ), '', MetaCapabilities::USE_PLUGIN, self::QUEUE_SLUG, '__return_null' );
+		if ( false !== $old ) {
+			add_action( 'load-' . $old, array( SocialPostsScreen::class, 'redirect_old_queue' ) );
+		}
 	}
 
 	/**
@@ -435,7 +457,7 @@ final class Plugin {
 	 * @return void
 	 */
 	public function render_admin_page(): void {
-		$this->render_shell( 'queue', __( 'Social Queue', 'social-dispatch' ), MetaCapabilities::USE_PLUGIN );
+		$this->render_shell( 'queue', __( 'Social Posts', 'social-dispatch' ), MetaCapabilities::USE_PLUGIN );
 	}
 
 	/**
@@ -504,15 +526,21 @@ final class Plugin {
 	}
 
 	/**
-	 * Enqueues the admin bundle on the plugin's own page and on the social post edit screen.
+	 * Enqueues the admin bundle on the plugin's own pages, the social post edit screen and the Dashboard.
 	 *
 	 * @since 0.1.0
 	 * @since 0.2.0 Also on the "Add" and "Edit Social Post" screens.
+	 * @since 1.1.0 Also on WordPress's Dashboard, for the widget.
 	 *
 	 * @param string $hook_suffix The current admin page's hook suffix.
 	 * @return void
 	 */
 	public function enqueue_admin_assets( string $hook_suffix ): void {
+		// The widget only reads the queue, so it needs the bundle but not the Media Library.
+		if ( DashboardWidget::wanted( $hook_suffix ) ) {
+			$this->enqueue_bundle( self::SCRIPT_HANDLE, 'index' );
+			return;
+		}
 		$editing = in_array( $hook_suffix, array( 'post.php', 'post-new.php' ), true ) && SocialPostsScreen::is_screen();
 		if ( ! self::is_plugin_screen( $hook_suffix ) && ! $editing ) {
 			return;
@@ -617,16 +645,17 @@ final class Plugin {
 				'viewAudit'      => current_user_can( MetaCapabilities::VIEW_AUDIT ),
 				'canCompose'     => current_user_can( MetaCapabilities::COMPOSE ),
 				'mockEnabled'    => MockPlatform::enabled(),
-				'adminUrl'       => self::screen_url( self::QUEUE_SLUG ),
+				'adminUrl'       => self::screen_url( self::POSTS_SLUG ),
 				'urls'           => array(
 					'dashboard' => self::screen_url(),
-					'queue'     => self::screen_url( self::QUEUE_SLUG ),
+					'queue'     => self::screen_url( self::POSTS_SLUG ),
 					// Where the audit log links a user name to; only for those WordPress lets list users.
 					'users'     => current_user_can( 'list_users' ) ? admin_url( 'users.php' ) : '',
 					'calendar'  => self::screen_url( self::CALENDAR_SLUG ),
 					'accounts'  => self::screen_url( self::ACCOUNTS_SLUG ),
 					'audit'     => self::screen_url( self::AUDIT_SLUG ),
 					'newPost'   => admin_url( 'post-new.php?post_type=' . SocialPost::TYPE ),
+					'trash'     => admin_url( 'edit.php?post_status=trash&post_type=' . SocialPost::TYPE ),
 				),
 				'platforms'      => $this->platform_facts(),
 				'version'        => SOCDIS_VERSION,

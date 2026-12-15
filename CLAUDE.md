@@ -2,7 +2,7 @@
 
 WordPress plugin (slug `social-dispatch`, prefix `socdis_` / `SOCDIS_`, namespace
 `SocialDispatch\`) that shares content to Facebook Pages, Instagram, Threads,
-Bluesky and Discord through official APIs only. Requires WordPress 7.1+ and
+Bluesky and Discord through official APIs only. Requires WordPress 7.2+ and
 PHP 8.2+.
 
 Read before changing behaviour:
@@ -108,7 +108,7 @@ Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
 
 ## Decisions so far
 
-- WordPress 7.1+, PHP 8.2+ (lowered from 8.3 on 2026-12-14 so it runs on hosts still on 8.2; Psalm alone needs 8.3.16+, and only as a dev tool), Graph API v27.0; Action Scheduler 4.2 is the only
+- WordPress 7.2+ (raised from 7.1 on 2026-12-15: 7.2 changed admin styles and is what Dave's site runs), PHP 8.2+ (lowered from 8.3 on 2026-12-14 so it runs on hosts still on 8.2; Psalm alone needs 8.3.16+, and only as a dev tool), Graph API v27.0; Action Scheduler 4.2 is the only
   runtime dependency.
 - Approvers may edit a target and then approve it; the "different approver"
   setting only blocks approving a target you authored or edited under Create
@@ -127,4 +127,5 @@ Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
 - Bluesky video is capped at 50 MB by the plugin (the file is read into memory); Bluesky's own limit is higher.
 - Phase 7 (screens): the Social Queue is a React screen drawn with WordPress's list-table markup, not a `WP_List_Table`, because section 4.4 is decided per target in PHP; `GET /queue` scans at most 2,000 targets and says so with `capped`. The permissions screen saves through `POST /grants/batch`; connect, reconnect, check and disconnect stay immediate. Platform icons live in `assets/icons/platforms.json` (Simple Icons, CC0, unaltered, one colour) and are read by PHP and JavaScript alike; never load one from another host.
 - Phase 8 (hardening): `Rest\Gate` answers 401 to every logged-out request under the REST namespace before WordPress validates arguments, and hides the routes from the public index; keep it when adding routes. The global settings are changed only through `Settings::update()` (`POST /settings`), which takes known keys of the right type and public post types only. `Crypto\Rotator` re-encrypts after a key change and never overwrites what it cannot read. Uninstall lives in `Uninstaller`, uses no other class and names every key literally: when a new option, transient, table or meta key is added, check it is removed there. There is no WP-CLI command (no stubs for PHPStan; docs/SPEC-DIFFERENCES.md). The review record is in ARCHITECTURE.md section 10.
-- The audit log is read only by users with the Administrator role (`socdis_view_audit`, Dave's decision 2026-12-14), not by everyone with `socdis_manage_settings`. The Social Dispatch menu opens on the dashboard (`page=social-dispatch`); the queue is `page=social-dispatch-queue`.
+- The audit log is read only by users with the Administrator role (`socdis_view_audit`, Dave's decision 2026-12-14), not by everyone with `socdis_manage_settings`. The Social Dispatch menu opens on the dashboard (`page=social-dispatch`); the list is `page=social-dispatch-posts` (the old queue slug redirects there).
+- Phase 10 (1.2.0): one `socdis_social_post` record per share, `standalone` or `attached` (meta `socdis_kind`, `socdis_source`; `PostTypes\Records`). Targets point at the record; an attached record resolves to its source's content (so hashes match) and its `edit_post`/`delete_post`/`read_post` map to the source. Migration 2 (`AttachRecords`) moved existing shares, under a lock in `Migrator::maybe_migrate()`. `Workflow` is untouched: only `ItemsController` turns a source post into its record. `GET /queue?group=post` feeds the one-row-per-post Social Posts list; plain `GET /queue` still returns targets.

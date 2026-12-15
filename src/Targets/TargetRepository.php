@@ -13,6 +13,7 @@ declare( strict_types = 1 );
 namespace SocialDispatch\Targets;
 
 use SocialDispatch\Database\Schema;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\Workflow\State;
 use SocialDispatch\Workflow\TargetStore;
 
@@ -115,17 +116,19 @@ final class TargetRepository implements TargetStore {
 	 * item's title and text, which the caller only ever shows for rows it kept.
 	 *
 	 * @since 0.2.0
+	 * @since 1.2.0 Finds attached records by their source's title, and takes a kind.
 	 *
 	 * @param int[]    $account_ids Accounts to include; an empty list returns nothing.
 	 * @param int      $item_id     Only this item, or 0 for all.
-	 * @param string   $search      Words to find in the item's title or text; '' for none.
+	 * @param string   $search      Words to find in the item's title or text, or the title of the post it announces; '' for none.
+	 * @param string   $kind        Only records of this kind (Records::STANDALONE or Records::ATTACHED); '' for both.
 	 * @param int|null $from        Only targets scheduled at or after this Unix time, or null.
 	 * @param int|null $to          Only targets scheduled before this Unix time, or null.
 	 * @param int      $before      Only targets with a lower ID, or 0 to start from the newest.
 	 * @param int      $limit       Maximum rows.
 	 * @return list<Target> The targets.
 	 */
-	public function search( array $account_ids, int $item_id, string $search, ?int $from, ?int $to, int $before, int $limit ): array {
+	public function search( array $account_ids, int $item_id, string $search, string $kind, ?int $from, ?int $to, int $before, int $limit ): array {
 		$wpdb = Schema::db();
 		if ( array() === $account_ids ) {
 			return array();
@@ -137,8 +140,9 @@ final class TargetRepository implements TargetStore {
 		$bounded = array( null === $from ? 0 : 1, null === $to ? 0 : 1 );
 		$rows    = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the queue must show the latest state.
 			$wpdb->prepare(
-				'SELECT t.* FROM %i t LEFT JOIN %i p ON p.ID = t.item_id WHERE t.account_id IN (' . implode( ', ', array_fill( 0, count( $account_ids ), '%d' ) ) . ") AND ( %d = 0 OR t.item_id = %d ) AND ( %s = '' OR p.post_title LIKE %s OR p.post_content LIKE %s ) AND ( %d = 0 OR t.scheduled_at >= %s ) AND ( %d = 0 OR t.scheduled_at < %s ) AND ( %d = 0 OR t.id < %d ) ORDER BY t.id DESC LIMIT %d",
-				array_merge( array( Schema::targets(), $wpdb->posts ), $account_ids, array( $item_id, $item_id, $like, $like, $like, $bounded[0], $start, $bounded[1], $end, $before, $before, max( 1, $limit ) ) )
+				// The source join finds an attached record by the title of the post it announces, and tells the two kinds apart.
+				'SELECT t.* FROM %i t LEFT JOIN %i p ON p.ID = t.item_id LEFT JOIN %i m ON m.post_id = t.item_id AND m.meta_key = %s LEFT JOIN %i s ON s.ID = m.meta_value WHERE t.account_id IN (' . implode( ', ', array_fill( 0, count( $account_ids ), '%d' ) ) . ") AND ( %d = 0 OR t.item_id = %d ) AND ( %s = '' OR p.post_title LIKE %s OR p.post_content LIKE %s OR s.post_title LIKE %s ) AND ( %s = '' OR ( %s = %s AND m.meta_id IS NOT NULL ) OR ( %s = %s AND m.meta_id IS NULL ) ) AND ( %d = 0 OR t.scheduled_at >= %s ) AND ( %d = 0 OR t.scheduled_at < %s ) AND ( %d = 0 OR t.id < %d ) ORDER BY t.id DESC LIMIT %d",
+				array_merge( array( Schema::targets(), $wpdb->posts, $wpdb->postmeta, Records::SOURCE_META, $wpdb->posts ), $account_ids, array( $item_id, $item_id, $like, $like, $like, $like, $kind, $kind, Records::ATTACHED, $kind, Records::STANDALONE, $bounded[0], $start, $bounded[1], $end, $before, $before, max( 1, $limit ) ) )
 			),
 			ARRAY_A
 		);

@@ -20,6 +20,7 @@ use SocialDispatch\Crypto\Secret;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\Database\Migrator;
 use SocialDispatch\Plugin;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Settings;
 use SocialDispatch\Support\RateLimiter;
@@ -353,6 +354,10 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 			)
 		);
 		$other     = self::factory()->post->create();
+		$attached  = Records::ensure( $other, $admin );
+		update_option( Migrator::LOCK_OPTION, '1' );
+		// A kind left on a post that is not a record, such as one whose type was changed by hand.
+		update_post_meta( $other, Records::KIND_META, Records::ATTACHED );
 
 		// Setting off: nothing goes.
 		$this->assertFalse( Uninstaller::run() );
@@ -366,7 +371,7 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		$this->assertSame( '', get_user_meta( $admin, 'socdis_notices', true ) );
 		wp_cache_flush();
 
-		foreach ( array( 'socdis_settings', 'socdis_db_version', 'socdis_app_meta', 'socdis_app_instagram', 'socdis_app_threads', 'socdis_other_plugins_adapter' ) as $option ) {
+		foreach ( array( 'socdis_settings', 'socdis_db_version', 'socdis_migration_lock', 'socdis_app_meta', 'socdis_app_instagram', 'socdis_app_threads', 'socdis_other_plugins_adapter' ) as $option ) {
 			$this->assertFalse( get_option( $option ), $option );
 		}
 		$this->assertFalse( get_transient( 'socdis_rl_grants_' . $admin ) );
@@ -375,6 +380,8 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		$this->assertNull( get_post( $trashed ) );
 		$this->assertNull( get_post( $draft ) );
 		$this->assertNotNull( get_post( $other ) );
+		$this->assertNull( get_post( $attached ), 'Attached records go with the standalone ones.' );
+		$this->assertSame( '', get_post_meta( $other, Records::KIND_META, true ) );
 		$this->assertFalse( self::administrators()->has_cap( Plugin::CAP_MANAGE_SETTINGS ) );
 
 		// The role object outlives the test's database rollback, so the capability is put back by hand.

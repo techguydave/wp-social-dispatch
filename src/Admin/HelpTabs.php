@@ -94,9 +94,9 @@ final class HelpTabs {
 				'overview' => array(
 					'title'      => __( 'Overview', 'social-dispatch' ),
 					'paragraphs' => array(
-						__( 'The Social Queue lists every post you may see, once for each account it is shared to. Use the links above the list to show one state, the Account menu to show one account, and the search box to find a post by its title or text.', 'social-dispatch' ),
-						__( 'Point at a row for the actions you may take on it, or tick several rows and choose a bulk action. Each row is checked on its own, and a notice tells you what changed and what was skipped.', 'social-dispatch' ),
-						__( 'Select a post\'s title to open it: there you can read and change its content for each account.', 'social-dispatch' ),
+						__( 'Social Posts lists every post you may see, once, with the accounts it is shared to inside its row. Standalone posts are written here; posts shared from content, such as a blog post, announce that content. Use the links above the list to show one state, the Type and Account menus to narrow it, and the search box to find a post by its title or text.', 'social-dispatch' ),
+						__( 'The actions you may take on each account are under its name. Or tick several posts and choose a bulk action: it applies to each of their accounts, each is checked on its own, and a notice tells you what changed and what was skipped.', 'social-dispatch' ),
+						__( 'Select a post\'s title to open it: there you can read and change its content for each account. Moving a post to the trash removes nothing from any platform, and nothing is sent from it while it is there.', 'social-dispatch' ),
 					),
 				),
 				'states'   => $states,
@@ -106,8 +106,8 @@ final class HelpTabs {
 				'overview' => array(
 					'title'      => __( 'Overview', 'social-dispatch' ),
 					'paragraphs' => array(
-						__( 'The calendar shows the posts you may see on the day they are scheduled for, in the site\'s time zone. Select a post to open it.', 'social-dispatch' ),
-						__( 'Posts without a time, such as drafts, are not on the calendar. Find them in the Social Queue.', 'social-dispatch' ),
+						__( 'The calendar shows the posts you may see on the day they are scheduled for, in the site\'s time zone. A post sent to several accounts on one day is one entry, with an icon for each account. Select it to see every account\'s part.', 'social-dispatch' ),
+						__( 'Posts without a time, such as drafts, are not on the calendar. Find them in Social Posts.', 'social-dispatch' ),
 					),
 				),
 				'states'   => $states,
@@ -117,7 +117,7 @@ final class HelpTabs {
 					'title'      => __( 'Overview', 'social-dispatch' ),
 					'paragraphs' => array(
 						__( 'Each connected account has a card. Open a card to rename the account, to decide who may do what on it, and to check that its connection still works.', 'social-dispatch' ),
-						__( 'Changes to names, rights and the different-approver setting are kept on this screen until you select Save changes. Connecting, reconnecting, checking and disconnecting an account happen at once.', 'social-dispatch' ),
+						__( 'Changes to the general settings, names, rights and the different-approver setting are kept on this screen until you select Save changes at the bottom. Connecting, reconnecting, checking and disconnecting an account, and re-encrypting, happen at once.', 'social-dispatch' ),
 					),
 				),
 				'rights'   => $rights,
