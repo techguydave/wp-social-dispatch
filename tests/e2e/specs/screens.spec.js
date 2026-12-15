@@ -325,6 +325,19 @@ test.describe( 'Social Dispatch screens', () => {
 		await card.getByLabel( 'Text for this account' ).fill( 'Only here' );
 		await expect( card ).toContainText( 'Changed for this account.' );
 		await expect( account ).toContainText( 'Changed for this account.' );
+		// Each account's tab carries its platform's icon.
+		await expect(
+			page.getByRole( 'tab', { name: ACCOUNT } ).locator( 'svg' )
+		).toHaveCount( 1 );
+		// Rule: going back to the list with unsaved changes asks first; staying keeps them.
+		page.once( 'dialog', ( dialog ) => dialog.dismiss() );
+		await page
+			.getByRole( 'link', { name: '← Back to Social Posts' } )
+			.click();
+		await expect( page ).toHaveURL( /socdis_item=\d+/ );
+		await expect( card.getByLabel( 'Text for this account' ) ).toHaveValue(
+			'Only here'
+		);
 		await page.getByRole( 'button', { name: 'Save changes' } ).click();
 		await expect(
 			page.locator( '.components-notice__content' )

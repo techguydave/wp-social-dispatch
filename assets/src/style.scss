@@ -96,7 +96,6 @@
 		}
 	}
 
-	.socdis-item-view,
 	.socdis-permissions,
 	.socdis-calendar {
 		max-width: 64rem;
@@ -363,6 +362,14 @@
 		border-bottom: 1px solid #dcdcde;
 		flex-wrap: wrap;
 		margin-bottom: 16px;
+	}
+
+	.socdis-tabs [role="tab"] {
+		gap: 6px;
+
+		.socdis-icon {
+			flex: none;
+		}
 	}
 
 	.socdis-target {

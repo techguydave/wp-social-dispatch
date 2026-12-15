@@ -26,6 +26,7 @@ import {
 	SelectControl,
 	Spinner,
 	TabPanel,
+	Tooltip,
 	TextareaControl,
 } from '@wordpress/components';
 import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
@@ -39,6 +40,7 @@ import { doneLabel, toUtc } from '../labels';
 import { useFeedback } from './Feedback';
 import { SchedulePicker } from './SchedulePicker';
 import { AccountRow } from './AccountRow';
+import { PlatformIcon } from './PlatformIcon';
 import { Counter, strictestPlatform } from './Counter';
 import { TargetCard, isChanged, overrideFor, storedEdit } from './TargetCard';
 
@@ -97,12 +99,13 @@ export function publishSummary( result ) {
 /**
  * Shows an item's text (for social posts), its targets and the publish controls.
  *
- * @param {Object}                  props         Component props.
- * @param {number}                  props.itemId  The WordPress post ID of the item.
- * @param {?(item: Object) => void} props.onSaved Called with the item after each change that was stored.
+ * @param {Object}                    props         Component props.
+ * @param {number}                    props.itemId  The WordPress post ID of the item.
+ * @param {?(item: Object) => void}   props.onSaved Called with the item after each change that was stored.
+ * @param {?(dirty: boolean) => void} props.onDirty Called when the panel gains or loses unsaved changes.
  * @return {Element} The panel.
  */
-export function ItemPanel( { itemId, onSaved = null } ) {
+export function ItemPanel( { itemId, onSaved = null, onDirty = null } ) {
 	const [ item, setItem ] = useState( null );
 	const [ text, setText ] = useState( '' );
 	const [ edits, setEdits ] = useState( {} );
@@ -177,6 +180,12 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 			changed( target )
 	);
 	const dirty = textDirty || targets.some( changed );
+
+	useEffect( () => {
+		if ( onDirty ) {
+			onDirty( dirty );
+		}
+	}, [ dirty, onDirty ] );
 
 	useEffect( () => {
 		if ( ! dirty ) {
@@ -393,7 +402,16 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 				onSelect={ setOpen }
 				tabs={ targets.map( ( target ) => ( {
 					name: String( target.id ),
-					title: target.account_label,
+					title: (
+						<>
+							<PlatformIcon
+								platform={ target.platform }
+								size={ 16 }
+								decorative
+							/>
+							<span>{ target.account_label }</span>
+						</>
+					),
 				} ) ) }
 			>
 				{ ( tab ) => {
@@ -485,35 +503,37 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 					</Button>
 				) }
 				{ hasDrafts && (
-					<Button
-						__next40pxDefaultSize
-						variant="primary"
-						disabled={ busy }
-						onClick={ () =>
-							run(
-								() =>
-									send(
-										`/items/${ itemId }/publish`,
-										toUtc( when )
-											? { scheduled_at: toUtc( when ) }
-											: {}
-									),
-								publishSummary
-							)
-						}
+					<Tooltip
+						text={ __(
+							'Unsaved changes are saved first. Drafts are then sent where you may send, and submitted for approval elsewhere.',
+							'social-dispatch'
+						) }
 					>
-						{ __( 'Publish all drafts', 'social-dispatch' ) }
-					</Button>
+						<Button
+							__next40pxDefaultSize
+							variant="primary"
+							disabled={ busy }
+							onClick={ () =>
+								run(
+									() =>
+										send(
+											`/items/${ itemId }/publish`,
+											toUtc( when )
+												? {
+														scheduled_at:
+															toUtc( when ),
+													}
+												: {}
+										),
+									publishSummary
+								)
+							}
+						>
+							{ __( 'Publish all drafts', 'social-dispatch' ) }
+						</Button>
+					</Tooltip>
 				) }
 			</div>
-			{ hasDrafts && (
-				<p className="socdis-muted">
-					{ __(
-						'Unsaved changes are saved first. Drafts are then sent where you may send, and submitted for approval elsewhere.',
-						'social-dispatch'
-					) }
-				</p>
-			) }
 		</section>
 	);
 
