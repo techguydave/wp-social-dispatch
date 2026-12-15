@@ -1,0 +1,36 @@
+# Pull request title: checks that it is a Conventional Commit
+# (docs/DEVELOPMENT.md, "Commit messages") each time the pull request is
+# opened, retitled or updated. A squash merge into dev turns the title into
+# the commit, and the version and the changelog are worked out from those
+# commits. CI checks the title too, but does not run again when only the title
+# changes; this short workflow does.
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: PR title
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The title reaches the script through the environment, never as part of a command.
+      - name: The title is a Conventional Commit
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s' "${TITLE}" | php bin/conventional-commits.php lint-stdin

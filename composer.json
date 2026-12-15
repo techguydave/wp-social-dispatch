@@ -76,6 +76,8 @@
         "licenses:check": "@php bin/check-licenses.php",
         "version:check": "@php bin/version.php check",
         "version:bump": "@php bin/version.php bump",
+        "version:next": "@php bin/version.php next",
+        "hooks:install": "git config core.hooksPath .githooks",
         "version:test": "bash bin/test-version.sh",
         "ci": [
             "@lint",
@@ -95,8 +97,10 @@
         "infection": "Mutation-test the Permissions and Workflow namespaces.",
         "licenses:check": "Fail if any Composer or npm dependency uses a licence outside the allowlist.",
         "version:check": "Fail if the version strings in the plugin disagree or are not SemVer.",
-        "version:bump": "Bump the version everywhere: composer version:bump -- <major|minor|patch|beta|rc|X.Y.Z[-beta.N|-rc.N]>.",
-        "version:test": "Test bin/version.php: the beta, release-candidate and final bump path and its changelog.",
+        "version:bump": "Bump the version everywhere and write the changelog section. With no argument the version comes from the Conventional Commits since the last bump; to name it: composer version:bump -- <major|minor|patch|beta|rc|X.Y.Z[-beta.N|-rc.N]>.",
+        "version:next": "Print the version that version:bump would move to, without changing a file.",
+        "hooks:install": "Turn on the commit-msg hook that refuses a commit message that is not a Conventional Commit.",
+        "version:test": "Test bin/version.php and bin/conventional-commits.php: the commit message rules, the version and changelog they give, and the beta, release-candidate and final bump path.",
         "ci": "Run every PHP check CI runs, except the WordPress integration suites (see npm run ci).",
         "analyse:taint:canary": "Fail unless Psalm still reports the deliberately vulnerable code in tests/taint-canary."
     }
