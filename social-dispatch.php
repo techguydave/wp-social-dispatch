@@ -4,7 +4,7 @@
  * Plugin URI:        https://github.com/techguydave/wp-social-dispatch
  * Description:       Share posts to Facebook Pages, Instagram, Threads, Bluesky and Discord, with per-account permissions, approvals, scheduling and an audit log.
  * Version:           1.2.0-beta.1
- * Requires at least: 7.1
+ * Requires at least: 7.2
  * Requires PHP:      8.2
  * Author:            techguydave
  * License:           GPL-2.0-or-later

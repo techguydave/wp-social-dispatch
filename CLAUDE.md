@@ -2,7 +2,7 @@
 
 WordPress plugin (slug `social-dispatch`, prefix `socdis_` / `SOCDIS_`, namespace
 `SocialDispatch\`) that shares content to Facebook Pages, Instagram, Threads,
-Bluesky and Discord through official APIs only. Requires WordPress 7.1+ and
+Bluesky and Discord through official APIs only. Requires WordPress 7.2+ and
 PHP 8.2+.
 
 Read before changing behaviour:
@@ -108,7 +108,7 @@ Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
 
 ## Decisions so far
 
-- WordPress 7.1+, PHP 8.2+ (lowered from 8.3 on 2026-12-14 so it runs on hosts still on 8.2; Psalm alone needs 8.3.16+, and only as a dev tool), Graph API v27.0; Action Scheduler 4.2 is the only
+- WordPress 7.2+ (raised from 7.1 on 2026-12-15: 7.2 changed admin styles and is what Dave's site runs), PHP 8.2+ (lowered from 8.3 on 2026-12-14 so it runs on hosts still on 8.2; Psalm alone needs 8.3.16+, and only as a dev tool), Graph API v27.0; Action Scheduler 4.2 is the only
   runtime dependency.
 - Approvers may edit a target and then approve it; the "different approver"
   setting only blocks approving a target you authored or edited under Create

@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- The plugin now requires WordPress 7.2 or later (was 7.1).
+
 ## [1.2.0-beta.1] - 2026-12-15
 
 ### Added

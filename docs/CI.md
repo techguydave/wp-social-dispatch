@@ -38,8 +38,8 @@ would repeat it. `main` only receives copies of `dev` (see "Branches" below).
 The first job, **Plan the run**, decides how much the run needs:
 
 - A pull request tests the oldest and newest supported PHP (8.2 and 8.5) on
-  WordPress 7.1 and 7.2. The nightly and manual runs test PHP 8.2, 8.3, 8.4
-  and 8.5 on WordPress 7.1, 7.2 and trunk.
+  WordPress 7.2, the minimum supported version. The nightly and manual runs
+  test PHP 8.2, 8.3, 8.4 and 8.5 on WordPress 7.2 and trunk.
 - A pull request that changes only documentation (Markdown files, `docs/`,
   `LICENSE`) or only the version skips the jobs that start WordPress:
   integration, end-to-end and the Plugin Check step. Everything else still
