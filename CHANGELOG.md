@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **Edit page redesigned** in two columns: Write and Check on the left, Send and Accounts on the right, which stays in view while scrolling. A post opened from the Social Posts list now uses the full width of the screen, most of it for the left column. In the block editor sidebar the same sections stack.
+- Each account shows its state and one main button for its most likely next step; the other actions are under "More actions". "Preview and change" opens that account's own text, link and media in the Check section, in a tab per account, each with its platform's icon.
+- Going back from a post to the Social Posts list, by its link or the browser's Back button, now asks first when there are unsaved changes, as leaving the page already did.
+- What "Publish all drafts" does is now a tooltip on the button instead of a line of text under it.
+- **Previews look like each platform**: Facebook, Instagram, Threads, Bluesky and Discord each lay out the account name, text, media and link card in their own way. They are drawn by the plugin itself: nothing is loaded from the platforms.
+- Under the post text, a counter shows the text against the shortest limit of the accounts it goes to.
 - The plugin now requires WordPress 7.2 or later (was 7.1).
 
 ## [1.2.0-beta.1] - 2026-12-15
