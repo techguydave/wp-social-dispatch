@@ -143,8 +143,9 @@ final class TargetPresenter {
 	public static function media_preview( array $ids ): array {
 		$out = array();
 		foreach ( $ids as $id ) {
-			$id = is_numeric( $id ) ? absint( $id ) : 0;
-			if ( $id <= 0 || 'attachment' !== get_post_type( $id ) ) {
+			$id         = is_numeric( $id ) ? absint( $id ) : 0;
+			$attachment = $id > 0 ? get_post( $id ) : null;
+			if ( ! $attachment instanceof \WP_Post || 'attachment' !== $attachment->post_type ) {
 				continue;
 			}
 			// For a video WordPress has no small image of its own; the icon stands in.
@@ -157,7 +158,7 @@ final class TargetPresenter {
 			$out[] = array(
 				'id'     => $id,
 				'thumb'  => false === $thumb ? '' : $thumb,
-				'title'  => get_the_title( $id ),
+				'title'  => EffectiveContent::plain_title( $attachment ),
 				'mime'   => false === $mime ? '' : $mime,
 				// Since 1.4.0: what the Convert and Crop controls need. The address is the Media Library's own public one.
 				'url'    => false === $url ? '' : $url,
@@ -213,6 +214,6 @@ final class TargetPresenter {
 			return '';
 		}
 		$title = '' !== $post->post_title ? $post->post_title : $post->post_content;
-		return wp_html_excerpt( wp_strip_all_tags( $title ), 80, '…' );
+		return wp_html_excerpt( EffectiveContent::plain( $title ), 80, '…' );
 	}
 }

@@ -170,6 +170,36 @@ final class EffectiveContent implements ContentInspector {
 	}
 
 	/**
+	 * A post's title as plain text, the way its author typed it.
+	 *
+	 * `get_the_title()` gives the title as a web page shows it: with curly
+	 * quotes and dashes as HTML entities (`&#8211;`), and with "Private:" in
+	 * front. A platform takes text, not HTML, and would show those entities
+	 * letter by letter.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param \WP_Post $post The post.
+	 * @return string The title without tags, with its HTML entities turned into the characters they stand for.
+	 */
+	public static function plain_title( \WP_Post $post ): string {
+		return self::plain( $post->post_title );
+	}
+
+	/**
+	 * Turns a piece of a post into plain text.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param string $html Text as WordPress stores it, which may hold tags and HTML entities.
+	 * @return string The text without tags, with its HTML entities turned into the characters they stand for.
+	 */
+	public static function plain( string $html ): string {
+		// Tags go first, so that a tag an author typed as text (`&lt;b&gt;`) stays text.
+		return trim( html_entity_decode( wp_strip_all_tags( $html, true ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+	}
+
+	/**
 	 * The item's base content.
 	 *
 	 * @since 0.2.0
@@ -200,7 +230,7 @@ final class EffectiveContent implements ContentInspector {
 		}
 		$link = get_permalink( $post );
 		return array(
-			'text'  => get_the_title( $post ),
+			'text'  => self::plain_title( $post ),
 			'media' => $thumbnail > 0 ? array( $thumbnail ) : array(),
 			'link'  => false === $link ? '' : $link,
 		);

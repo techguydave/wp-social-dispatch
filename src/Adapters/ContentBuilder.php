@@ -164,8 +164,8 @@ final class ContentBuilder {
 			);
 		}
 		return array(
-			'title'       => wp_strip_all_tags( get_the_title( $post ), true ),
-			'description' => wp_trim_words( wp_strip_all_tags( strip_shortcodes( '' !== $post->post_excerpt ? $post->post_excerpt : $post->post_content ), true ), 40, '…' ),
+			'title'       => EffectiveContent::plain_title( $post ),
+			'description' => wp_trim_words( EffectiveContent::plain( strip_shortcodes( '' !== $post->post_excerpt ? $post->post_excerpt : $post->post_content ) ), 40, '…' ),
 		);
 	}
 
