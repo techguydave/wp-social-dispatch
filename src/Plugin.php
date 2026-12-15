@@ -52,6 +52,7 @@ use SocialDispatch\Database\Migrator;
 use SocialDispatch\Grants\GrantRepository;
 use SocialDispatch\Grants\GrantService;
 use SocialDispatch\Health\AccountMonitor;
+use SocialDispatch\Media\Collection;
 use SocialDispatch\Http\Client;
 use SocialDispatch\Notifications\NoticeStore;
 use SocialDispatch\Notifications\Notifier;
@@ -70,6 +71,7 @@ use SocialDispatch\Rest\Controller;
 use SocialDispatch\Rest\Gate;
 use SocialDispatch\Rest\GrantsController;
 use SocialDispatch\Rest\ItemsController;
+use SocialDispatch\Rest\MediaController;
 use SocialDispatch\Rest\SettingsController;
 use SocialDispatch\Rest\TargetPresenter;
 use SocialDispatch\Rest\TargetsController;
@@ -235,6 +237,7 @@ final class Plugin {
 		( new SocialPostsScreen( $this->shared_to() ) )->register();
 		add_action( 'admin_init', array( $this->shared_to(), 'register' ) );
 		( new DashboardWidget() )->register();
+		( new Collection() )->register();
 		$this->meta_capabilities()->register();
 		add_action( 'deleted_user', array( $this, 'forget_deleted_user' ) );
 		add_filter( 'site_status_tests', array( $this, 'add_site_health_tests' ) );
@@ -588,6 +591,7 @@ final class Plugin {
 			new SettingsController( $this->rotator(), $this->audit(), $limiter ),
 			new ItemsController( $this->workflow(), $this->targets(), $this->accounts(), $this->authorizer(), $presenter ),
 			new TargetsController( $this->workflow(), $this->targets(), $this->accounts(), $this->resolver(), $presenter, $this->audit(), $limiter ),
+			new MediaController( new Collection() ),
 		);
 		foreach ( $controllers as $controller ) {
 			$controller->register_routes();
@@ -701,6 +705,11 @@ final class Plugin {
 				'max_media'      => $caps->max_media,
 				'requires_media' => $caps->requires_media,
 				'can_edit'       => $caps->can_edit,
+				// Since 1.4.0, for the edit screen's Convert and Crop controls.
+				'image_types'    => $caps->image_types,
+				'image_bytes'    => $caps->image_bytes,
+				'ratio_min'      => $caps->image_ratio_min,
+				'ratio_max'      => $caps->image_ratio_max,
 			);
 		}
 		return $facts;

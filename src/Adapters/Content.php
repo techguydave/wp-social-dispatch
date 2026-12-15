@@ -22,13 +22,14 @@ final class Content {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param string  $text             The post text.
-	 * @param string  $link             A link to share; empty for none.
-	 * @param Media[] $media            Media, in order.
-	 * @param int[]   $missing          Attachment IDs that no longer have a readable file.
-	 * @param string  $link_title       Title for a link card, known only for the site's own posts.
-	 * @param string  $link_description Description for a link card.
-	 * @param string  $locale           The site's language as a BCP 47 tag, such as "en-GB".
+	 * @param string   $text             The post text.
+	 * @param string   $link             A link to share; empty for none.
+	 * @param Media[]  $media            Media, in order.
+	 * @param int[]    $missing          Attachment IDs that no longer have a readable file.
+	 * @param string   $link_title       Title for a link card, known only for the site's own posts.
+	 * @param string   $link_description Description for a link card.
+	 * @param string   $locale           The site's language as a BCP 47 tag, such as "en-GB".
+	 * @param string[] $problems        Why an image could not be prepared as the author asked (converted or cropped). Since 1.4.0.
 	 */
 	public function __construct(
 		public readonly string $text,
@@ -38,6 +39,7 @@ final class Content {
 		public readonly string $link_title = '',
 		public readonly string $link_description = '',
 		public readonly string $locale = '',
+		public readonly array $problems = array(),
 	) {
 	}
 

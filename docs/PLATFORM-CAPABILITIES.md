@@ -82,7 +82,7 @@ Researched on 2026-12-13 from each platform's official documentation. Every adap
 | Tokens | One Business Integration System User token per login, owned by the client's business portfolio and covering every Instagram account shared. Expiry is chosen in the configuration (never, or 60 days); the plugin records `expires_in` when Meta sends one. With it `/me` is the system user, so calls always name the Instagram account ID. The portfolio's `client_business_id` is stored with the token; the token management API that would refresh an expiring token needs `business_management` and is not used. | P |
 | Post types | Single image, video (published as `REELS`), carousel, Stories. **No text-only posts.** v1 supports image, Reel and carousel. | P |
 | Caption | 2,200 characters, 30 hashtags, 20 @-mentions. | U |
-| Images | JPEG only ("Extended JPEG formats such as MPO and JPS are not supported"). 8 MB maximum. Aspect ratio 4:5 to 1.91:1. Width 320 to 1440 px. | P |
+| Images | JPEG only ("Extended JPEG formats such as MPO and JPS are not supported"). 8 MB maximum. Aspect ratio 4:5 to 1.91:1. Width 320 to 1440 px. Since 1.4.0 the plugin flags other types and shapes and offers to convert or crop (the author presses the button). | P |
 | Reels video | MOV or MP4, H.264 or HEVC, AAC audio, 23–60 FPS. 3 seconds to 15 minutes. 300 MB maximum. 9:16 recommended. | P |
 | Carousel | Up to 20 images, videos or a mix. All images are cropped to the first image's aspect ratio. Counts as one post. | P |
 | Alt text | `alt_text` on image containers only (added 24 March 2025). "Reels and stories are not supported." | P |

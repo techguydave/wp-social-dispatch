@@ -32,17 +32,19 @@ The platform-by-platform detail is in [PLATFORM-CAPABILITIES.md, "Differences fr
 18. **Notifications:** a published post leaves a notice inside WordPress but sends no email, to keep inboxes quiet. Notices appear on the Dashboard, post lists and the plugin's screens, not on every admin screen.
 19. **Previews are laid out like each platform** (since 1.3.0, at Dave's ask in Phase 11; before that they were a neutral card), but drawn from the plugin's own markup: no fonts, images, styles or link cards are loaded from the platforms, the account picture is the label's initials, and the only logos are the bundled single-colour icons, as the platforms' brand rules ask. Each preview says it is an approximation.
 20. **One pull request per phase**, not one per adapter, because each build session could push to a single branch.
+21. **Prepared images are kept for 30 days after their last use**, not deleted as soon as a post is sent. Instagram and Threads fetch the file from the site after the request, retries and "delete and repost" need it again, and an unchanged edit reuses the same file. They are removed at uninstall with the rest.
+22. **The media collection is a filter in the Media Library's list view only.** WordPress's grid view has no hook for an extra filter without replacing its script. In the plugin's own picker the collection is the first tab; a file uploaded there joins the collection once it is chosen.
 
 ## CI and release
 
-21. **Build provenance attestation is skipped** because the repository is private; releases carry the ZIP, a checksum and an SBOM instead. CodeQL is replaced by ESLint, Semgrep and zizmor for the same reason ([CI.md](CI.md)).
-22. **The v0.1.0 release has an empty SBOM.** It was fixed for later releases; the published file cannot be replaced without re-tagging.
-23. **Sessions cannot push tags or start workflows.** A release is published by merging its version-bump pull request, which the owner does.
+23. **Build provenance attestation is skipped** because the repository is private; releases carry the ZIP, a checksum and an SBOM instead. CodeQL is replaced by ESLint, Semgrep and zizmor for the same reason ([CI.md](CI.md)).
+24. **The v0.1.0 release has an empty SBOM.** It was fixed for later releases; the published file cannot be replaced without re-tagging.
+25. **Sessions cannot push tags or start workflows.** A release is published by merging its version-bump pull request, which the owner does.
 
 ## Left open
 
-24. **Privacy tools.** The plugin does not register a personal-data exporter or eraser with WordPress. The audit log holds user IDs, login names and a hashed address, pruned after the retention period (30 days to 10 years, default 90).
-25. **Leftover Action Scheduler rows after uninstall** when no other plugin has Action Scheduler loaded at that moment. Nothing runs them.
-26. **A logged-in user with no rights who sends malformed arguments gets WordPress's `400`** instead of the uniform `403`. It reveals only argument names, which are documented.
-27. **Multisite is supported but lightly tested.** Tables, options and settings are per site and one key serves the network; the test suites run on a single site.
-28. **Translations.** Every string is translation-ready, but no translation ships.
+26. **Privacy tools.** The plugin does not register a personal-data exporter or eraser with WordPress. The audit log holds user IDs, login names and a hashed address, pruned after the retention period (30 days to 10 years, default 90).
+27. **Leftover Action Scheduler rows after uninstall** when no other plugin has Action Scheduler loaded at that moment. Nothing runs them.
+28. **A logged-in user with no rights who sends malformed arguments gets WordPress's `400`** instead of the uniform `403`. It reveals only argument names, which are documented.
+29. **Multisite is supported but lightly tested.** Tables, options and settings are per site and one key serves the network; the test suites run on a single site.
+30. **Translations.** Every string is translation-ready, but no translation ships.

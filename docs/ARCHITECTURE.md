@@ -58,7 +58,7 @@ One row per item × account.
 | `author_name` | varchar(190) | Snapshot, shown when the author is deleted |
 | `last_draft_editor_id` | bigint, null | Last user who edited under Create rights |
 | `state` | varchar(24) | See section 3 |
-| `override` | longtext, null | JSON: `text`, `media` (ordered attachment IDs), `alt` (per attachment), `link`. `null` fields inherit the item's base content |
+| `override` | longtext, null | JSON: `text`, `media` (ordered attachment IDs), `alt` (per attachment), `link`, and since 1.4.0 `edits` (per image attachment: `type` to convert to, `fit` to make it small enough, `crop` as `[x, y, width, height]` shares of the image). `null` fields inherit the item's base content |
 | `scheduled_at` | datetime (UTC), null | `null` inherits the item's schedule |
 | `authorized_by` | bigint, null | User whose approval or direct send authorised publication |
 | `authorized_via` | varchar(10), null | `approve` or `send` |
@@ -93,9 +93,13 @@ Unique key on (`account_id`, `principal_type`, `principal`, `action`). Grants fo
 
 Append-only. `id`, `created_at`, `user_id`, `user_login` (snapshot), `event`, `account_id`, `target_id`, `item_id`, `result` (`ok`, `denied`, `error`), `context` (JSON, scrubbed), `ip_hash`. No update or delete code path exists except the retention pruner.
 
+**Media edits (since 1.4.0, Phase 12).** An author converts, shrinks or crops an image for one account by pressing a button; nothing is converted on its own. The edit is stored in the target's `override.edits` and is part of the resolved content, so the content hash covers it and a changed crop after approval needs approval again (threat 6). A target without edits resolves exactly as before 1.4.0, so earlier approvals keep their hash. At send time `Media\Preparer` writes the prepared file with WordPress's image editor into `uploads/social-dispatch/` under a name derived from the attachment, its file and the edit, and the adapter sends that file in place of the original (same attachment ID and alternative text). Converting to JPEG flattens transparency onto white and keeps the first frame of an animation; "make smaller" lowers quality, then size, until the file is under the platform's limit. Prepared files are reused while they are used and removed 30 days after their last use. `Adapters\Capabilities` gained `image_ratio_min` and `image_ratio_max` (Instagram: 4:5 to 1.91:1), and an image outside them is flagged with crop as the fix.
+
 ### Other storage
 
 - **Post type `socdis_social_post`:** `public => false`, `publicly_queryable => false`, `exclude_from_search => true`, `has_archive => false`, `rewrite => false`, `query_var => false`, `show_in_rest => false`, `show_in_nav_menus => false`, `can_export => false`, `show_ui => true` under the plugin's menu. Excluded from core sitemaps by filter. Reachable only through the plugin's REST routes and, in the admin, the Social Posts screens (section 9).
+- **Taxonomy `socdis_media_collection`** (since 1.4.0): one term, "Social Dispatch", on attachments chosen in the plugin's picker. Not public, no UI of its own; the Media Library's list view gains a filter for it. Removed at uninstall.
+- **Files:** `uploads/social-dispatch/` holds prepared images (above) and an empty `index.php`. Removed at uninstall.
 - **Post meta:** `socdis_kind` and `socdis_source` on records (above). Removed at uninstall with the records.
 - **Options:** settings, per-platform templates, enabled post types, app credentials (encrypted), `socdis_db_version`, `socdis_migration_lock` while a migration runs.
 - **Transients:** OAuth `state` records, per-user rate-limit counters.
@@ -417,6 +421,7 @@ Namespace `social-dispatch/v1`. Cookie authentication with the REST nonce. Every
 | `GET`, `POST`, `DELETE /grants`, `GET /users/{id}/grants` | `socdis_manage_settings` | Phase 4 |
 | `POST /grants/batch` (one save of the permissions screen: up to 500 grant changes, plus labels and the "different approver" setting of accounts). Each change is applied and audited as its own route would; one that names an unknown account or principal is skipped and counted in `failed` | `socdis_manage_settings`; a save counts once against the grant rate limit | Phase 7 |
 | `POST /items` (a standalone social post) | `edit_posts` and Create on an active account | Phase 4 |
+| `GET`, `POST /media/collection` (the attachment IDs in the collection; add up to 50 chosen ones) | Any grant holder with `upload_files`; only attachments the user can read are listed or added | Phase 12 |
 | `GET`, `POST /items/{id}`, `POST /items/{id}/targets`, `POST /items/{id}/publish` | Per section 4.4. `GET` also answers for an item in the trash or deleted, to users who can view at least one of its targets | Phase 4, removed items Phase 6 |
 | `GET`, `POST /targets/{id}` and `POST /targets/{id}/{transition}` | The matching target-level capability. The `edit`, `delete` and `delete_and_repost` transitions queue the jobs of section 5; editing a live post changes its text only | Phase 4, jobs Phase 6 |
 | `admin-post.php?action=socdis_dismiss_notice` (not REST: the Dismiss button of a notice) | Logged in, nonce; removes only the current user's own notices | Phase 6 |
@@ -529,7 +534,7 @@ Out of scope: an attacker who is already a WordPress administrator, can write fi
 | 13 | SSRF through link-card URLs, webhook URLs or PDS hosts | X3, X6 | A7 | Section 8: allowlists, public-address validation, pinned resolution, re-validated redirects, size and type caps |
 | 14 | Read tokens from the database or a backup | X5 | A1 | Encrypted at rest with a key held outside the database (the key is never derived from salts WordPress keeps in the database); ciphertexts bound to their row |
 | 15 | Tokens leaking into logs, REST responses, HTML, JavaScript globals or error messages | X2, X3 | A1 | `Secret` wrapper; scrubber on all log and error paths; accounts are serialised through an explicit field list; a test scans database, log, REST output and admin HTML after a full send cycle |
-| 16 | Malicious file passed off as media | X3 | A7 | Media comes only from the Media Library by attachment ID; MIME type is detected from content (`wp_check_filetype_and_ext`, `finfo`) and size is checked server-side against the platform's limits |
+| 16 | Malicious file passed off as media | X3 | A7 | Media comes only from the Media Library by attachment ID; MIME type is detected from content (`wp_check_filetype_and_ext`, `finfo`) and size is checked server-side against the platform's limits. Edits name only a type from a fixed list and a crop of four bounded numbers; prepared files are written by WordPress's image editor under names the plugin makes, in a folder with no listing, and their type is checked after writing |
 | 17 | Ping `@everyone` or inject mentions on Discord | X3 | A3 | `allowed_mentions` is always sent with nothing allowed |
 | 18 | Flood connect, grant or bulk routes | X2, X3 | A3, A7 | Per-user rate limits; bulk actions capped in size |
 | 19 | Tamper with or erase the audit trail | X3 | A6 | No update or delete path; only retention pruning, itself audited |
@@ -537,7 +542,7 @@ Out of scope: an attacker who is already a WordPress administrator, can write fi
 | 21 | Front-end exposure of social posts | X1 | A4 | Post type is non-public with no rewrite, query var, feed, search, sitemap or core REST exposure |
 | 22 | Platform returns a hostile or huge response | X6 | A7 | Response size caps; JSON decoded to arrays, never unserialised; fields validated before storage |
 | 23 | Deleting a WordPress post silently wipes live social posts, or hides them | X3 (or accident) | A3 | Trash never deletes remotely; targets are kept and stay visible, the removal is audited and a warning links to them; nothing is submitted or sent from a trashed or deleted post (section 3) |
-| 24 | Data left behind, or lost, at uninstall | (operator error) | A1, A4 | Uninstall (`Uninstaller`) removes data only when the setting is on, decided per site on a network: tables, social posts in every status, every option and transient with the plugin's prefix (app secrets included), users' notices and the settings capability. Credentials are wiped on disconnect regardless |
+| 24 | Data left behind, or lost, at uninstall | (operator error) | A1, A4 | Uninstall (`Uninstaller`) removes data only when the setting is on, decided per site on a network: tables, social posts in every status, every option and transient with the plugin's prefix (app secrets included), users' notices, the media collection term and the prepared-image folder's own files, and the settings capability. Credentials are wiped on disconnect regardless |
 | 25 | Compromised dependency or workflow | X7 | A1, A7 | Minimal dependencies; lockfile-exact builds; pinned action SHAs; least-privilege workflow permissions; audit, licence and secret scans; SBOM and provenance on releases |
 | 26 | Telemetry or unexpected outbound calls | (privacy) | A4 | None exist; the HTTP wrapper is the only outbound path and it allows platform hosts only |
 

@@ -123,7 +123,7 @@ final class SendJob {
 		}
 		list( $adapter, $connection ) = $ready;
 
-		$content  = $this->builder->build( $target );
+		$content  = $this->builder->build( $target, $adapter->capabilities() );
 		$problems = $adapter->validate( $content );
 		if ( array() !== $problems ) {
 			$this->fail( $target, implode( ' ', $problems ) );

@@ -65,6 +65,8 @@ final class Capabilities {
 	 * @param bool     $can_delete         Whether a live post can be deleted.
 	 * @param bool     $async              Whether publishing may finish in a later poll.
 	 * @param bool     $needs_public_media Whether the platform fetches media from the site's public URLs.
+	 * @param float    $image_ratio_min    Narrowest image the platform takes, as width divided by height; 0 for no limit. Since 1.4.0.
+	 * @param float    $image_ratio_max    Widest image the platform takes, as width divided by height; 0 for no limit. Since 1.4.0.
 	 */
 	public function __construct(
 		public readonly int $text_limit,
@@ -83,6 +85,8 @@ final class Capabilities {
 		public readonly bool $can_delete = false,
 		public readonly bool $async = false,
 		public readonly bool $needs_public_media = false,
+		public readonly float $image_ratio_min = 0.0,
+		public readonly float $image_ratio_max = 0.0,
 	) {
 	}
 
@@ -111,6 +115,8 @@ final class Capabilities {
 			'can_delete'         => $this->can_delete,
 			'async'              => $this->async,
 			'needs_public_media' => $this->needs_public_media,
+			'image_ratio_min'    => $this->image_ratio_min,
+			'image_ratio_max'    => $this->image_ratio_max,
 		);
 	}
 }

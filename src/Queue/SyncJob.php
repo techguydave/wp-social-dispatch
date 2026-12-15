@@ -134,7 +134,7 @@ final class SyncJob {
 		}
 		list( $adapter, $connection ) = $ready;
 
-		$content  = $this->builder->build( $target );
+		$content  = $this->builder->build( $target, $adapter->capabilities() );
 		$problems = $adapter->validate( $content );
 		if ( array() !== $problems ) {
 			$this->end_edit( $target, $actor_id, implode( ' ', $problems ) );

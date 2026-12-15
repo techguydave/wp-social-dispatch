@@ -108,6 +108,31 @@ final class Uninstaller {
 		delete_post_meta_by_key( 'socdis_kind' );
 		delete_post_meta_by_key( 'socdis_source' );
 
+		// The media collection (since 1.4.0): its term, and which attachments were in it. The attachments themselves stay in the Media Library.
+		$term_taxonomy_ids = $wpdb->get_col( $wpdb->prepare( 'SELECT term_taxonomy_id FROM %i WHERE taxonomy = %s', $wpdb->term_taxonomy, 'socdis_media_collection' ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- the taxonomy is not registered while uninstalling, so the term API cannot remove it.
+		foreach ( $term_taxonomy_ids as $term_taxonomy_id ) {
+			$wpdb->delete( $wpdb->term_relationships, array( 'term_taxonomy_id' => absint( $term_taxonomy_id ) ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- as above.
+		}
+		$term_ids = $wpdb->get_col( $wpdb->prepare( 'SELECT term_id FROM %i WHERE taxonomy = %s', $wpdb->term_taxonomy, 'socdis_media_collection' ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- as above.
+		$wpdb->delete( $wpdb->term_taxonomy, array( 'taxonomy' => 'socdis_media_collection' ), array( '%s' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- as above.
+		foreach ( $term_ids as $term_id ) {
+			$wpdb->delete( $wpdb->terms, array( 'term_id' => absint( $term_id ) ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- as above; the term was made for this taxonomy only.
+		}
+		// Converted and cropped images made for sending (since 1.4.0). Only files named the way the plugin names them.
+		$uploads = wp_upload_dir( null, false );
+		$folder  = is_string( $uploads['basedir'] ?? null ) ? $uploads['basedir'] . '/social-dispatch' : '';
+		if ( '' !== $folder && is_dir( $folder ) ) {
+			$files = glob( $folder . '/*' );
+			foreach ( false === $files ? array() : $files as $file ) {
+				if ( 1 === preg_match( '/^([0-9a-f]{32}\.(jpg|png|webp|gif)|index\.php)$/', basename( $file ) ) ) {
+					wp_delete_file( $file );
+				}
+			}
+			$left = glob( $folder . '/*' );
+			if ( array() === $left ) {
+				rmdir( $folder ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- the plugin's own, now empty, uploads folder; WP_Filesystem may need credentials during uninstall.
+			}
+		}
 		delete_option( 'socdis_db_version' );
 		delete_option( 'socdis_migration_lock' );
 		delete_option( 'socdis_settings' );

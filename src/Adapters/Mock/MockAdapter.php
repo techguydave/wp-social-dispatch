@@ -114,6 +114,9 @@ final class MockAdapter implements Adapter, AuthStrategy {
 			image_types: array( 'image/jpeg', 'image/png', 'image/gif', 'image/webp' ),
 			video_types: array( 'video/mp4' ),
 			alt_limit: 1000,
+			// Instagram's shape rule, so the crop prompt can be tested without a real platform.
+			image_ratio_min: 0.8,
+			image_ratio_max: 1.91,
 			can_edit: true,
 			can_delete: true,
 			async: true,

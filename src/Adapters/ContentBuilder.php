@@ -10,6 +10,8 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Adapters;
 
+use SocialDispatch\Media\ImageEdit;
+use SocialDispatch\Media\Preparer;
 use SocialDispatch\Targets\EffectiveContent;
 use SocialDispatch\Targets\Target;
 
@@ -29,8 +31,12 @@ final class ContentBuilder {
 	 * @since 0.2.0
 	 *
 	 * @param EffectiveContent $effective Base content merged with the target's override.
+	 * @param Preparer|null    $preparer  Makes converted and cropped images; since 1.4.0.
 	 */
-	public function __construct( private readonly EffectiveContent $effective ) {
+	public function __construct(
+		private readonly EffectiveContent $effective,
+		private ?Preparer $preparer = null,
+	) {
 	}
 
 	/**
@@ -38,20 +44,33 @@ final class ContentBuilder {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param Target $target The target.
+	 * @param Target            $target The target.
+	 * @param Capabilities|null $caps   The platform's rules, which an image made to fit its file size limit needs. Since 1.4.0.
 	 * @return Content Its content.
 	 */
-	public function build( Target $target ): Content {
+	public function build( Target $target, ?Capabilities $caps = null ): Content {
 		$resolved = $this->effective->resolve( $target );
+		$edits    = $resolved['edits'] ?? array();
 		$media    = array();
 		$missing  = array();
+		$problems = array();
 		foreach ( $resolved['media'] as $id ) {
 			$item = self::media( $id, $resolved['alt'][ $id ] ?? null );
 			if ( null === $item ) {
 				$missing[] = $id;
-			} else {
-				$media[] = $item;
+				continue;
 			}
+			// An image the author converted or cropped for this account is sent as that prepared file, never as the original.
+			$edit = ImageEdit::from( $edits[ $id ] ?? null );
+			if ( null !== $edit ) {
+				$this->preparer ??= new Preparer();
+				$item             = $this->preparer->prepare( $item, $edit, $caps );
+				if ( is_string( $item ) ) {
+					$problems[] = $item;
+					continue;
+				}
+			}
+			$media[] = $item;
 		}
 
 		$title       = '';
@@ -71,7 +90,8 @@ final class ContentBuilder {
 			$missing,
 			$title,
 			$description,
-			str_replace( '_', '-', get_locale() )
+			str_replace( '_', '-', get_locale() ),
+			$problems
 		);
 	}
 

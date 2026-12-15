@@ -20,6 +20,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { platformFacts } from '../api';
 import { PlatformIcon } from './PlatformIcon';
 import { Counter } from './Counter';
+import { CroppedImage } from './MediaEdits';
 
 /**
  * The platforms with a layout of their own; any other platform gets the plain one.
@@ -85,10 +86,47 @@ function Avatar( { label } ) {
 }
 
 /**
+ * Tells whether an image is cropped for this account and can be drawn so.
+ *
+ * @param {Object} item The media item.
+ * @return {boolean} True when it has a crop, an address and its size.
+ */
+function cropped( item ) {
+	return Boolean(
+		item.edit && item.edit.crop && item.url && item.width && item.height
+	);
+}
+
+/**
+ * The picture in one tile: cropped when the image is cropped for the account.
+ *
+ * @param {Object} props      Component props.
+ * @param {Object} props.item The media item.
+ * @return {Element} The picture, or the file's name when there is none.
+ */
+function TileImage( { item } ) {
+	const alt = item.alt || item.title || '';
+	if ( cropped( item ) ) {
+		return (
+			<CroppedImage
+				item={ item }
+				crop={ item.edit.crop }
+				alt={ alt }
+				style={ { width: '100%', height: '100%' } }
+			/>
+		);
+	}
+	if ( item.thumb ) {
+		return <img src={ item.thumb } alt={ alt } />;
+	}
+	return <span>{ item.title }</span>;
+}
+
+/**
  * Shows the media, as thumbnails in a grid of up to four.
  *
  * @param {Object}   props       Component props.
- * @param {Object[]} props.media The media, each with `id`, `thumb`, `title` and `alt`.
+ * @param {Object[]} props.media The media, each with `id`, `thumb`, `title` and `alt`, and `edit`, `url`, `width` and `height` when it is cropped.
  * @return {?Element} The grid; nothing without media.
  */
 function Media( { media } ) {
@@ -104,15 +142,18 @@ function Media( { media } ) {
 				<div
 					className="socdis-pv__tile"
 					key={ `${ item.id }-${ index }` }
+					// A cropped image shows in its new shape, as the platform will get it.
+					style={
+						cropped( item )
+							? {
+									aspectRatio: `${
+										item.edit.crop[ 2 ] * item.width
+									} / ${ item.edit.crop[ 3 ] * item.height }`,
+								}
+							: undefined
+					}
 				>
-					{ item.thumb ? (
-						<img
-							src={ item.thumb }
-							alt={ item.alt || item.title || '' }
-						/>
-					) : (
-						<span>{ item.title }</span>
-					) }
+					<TileImage item={ item } />
 					{ index === 3 && media.length > 4 && (
 						<span className="socdis-pv__more">
 							{ sprintf(

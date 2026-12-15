@@ -14,6 +14,8 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Targets;
 
+use SocialDispatch\Media\ImageEdit;
+
 /**
  * Turns untrusted input into an override that is safe to store.
  *
@@ -35,7 +37,7 @@ final class OverrideInput {
 	 * @since 0.2.0
 	 *
 	 * @param array<mixed> $input The submitted override.
-	 * @return array<string, mixed> The override to store: any of `text`, `link`, `media` and `alt`.
+	 * @return array<string, mixed> The override to store: any of `text`, `link`, `media`, `alt` and `edits`.
 	 */
 	public static function sanitize( array $input ): array {
 		$clean = array();
@@ -65,6 +67,19 @@ final class OverrideInput {
 				$id = is_numeric( $id ) ? absint( $id ) : 0;
 				if ( $id > 0 && is_string( $text ) && 'attachment' === get_post_type( $id ) && count( $clean['alt'] ) < self::MAX_MEDIA ) {
 					$clean['alt'][ (string) $id ] = sanitize_text_field( $text );
+				}
+			}
+		}
+
+		// Since 1.4.0: how each image is converted or cropped for this account. Only images can be edited.
+		if ( is_array( $input['edits'] ?? null ) ) {
+			$clean['edits'] = array();
+			foreach ( $input['edits'] as $id => $data ) {
+				$id   = is_numeric( $id ) ? absint( $id ) : 0;
+				$edit = ImageEdit::from( $data );
+				$mime = $id > 0 ? get_post_mime_type( $id ) : false;
+				if ( null !== $edit && is_string( $mime ) && str_starts_with( $mime, 'image/' ) && count( $clean['edits'] ) < self::MAX_MEDIA ) {
+					$clean['edits'][ (string) $id ] = $edit->to_array();
 				}
 			}
 		}
