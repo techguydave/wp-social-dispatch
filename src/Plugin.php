@@ -544,6 +544,7 @@ final class Plugin {
 	 * @since 0.1.0
 	 * @since 0.2.0 Also on the "Add" and "Edit Social Post" screens.
 	 * @since 1.1.0 Also on WordPress's Dashboard, for the widget.
+	 * @since 2.0.0 Also on the classic edit screen of a shareable post, for the Social Dispatch box.
 	 *
 	 * @param string $hook_suffix The current admin page's hook suffix.
 	 * @return void
@@ -555,7 +556,7 @@ final class Plugin {
 			return;
 		}
 		$editing = in_array( $hook_suffix, array( 'post.php', 'post-new.php' ), true ) && SocialPostsScreen::is_screen();
-		if ( ! self::is_plugin_screen( $hook_suffix ) && ! $editing ) {
+		if ( ! self::is_plugin_screen( $hook_suffix ) && ! $editing && ! ShareBox::wanted( $hook_suffix ) ) {
 			return;
 		}
 		// Each account's media comes from the Media Library (threat 16), which the block editor already loads for itself.

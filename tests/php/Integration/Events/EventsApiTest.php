@@ -328,5 +328,35 @@ final class EventsApiTest extends EventsTestCase {
 		$html = (string) ob_get_clean();
 		$this->assertStringContainsString( 'Share this event', $html );
 		$this->assertStringContainsString( 'socdis_item=' . $post->ID, $html );
+		$this->assertStringContainsString( 'id="' . ShareBox::ROOT_ID . '" data-item-id="' . $post->ID . '" data-event="1"', $html, 'The script finds the post and opens the share screen over the edit screen; the link is what is left without it.' );
+	}
+
+	/**
+	 * Rule: the script that opens the share screen in a dialog is loaded on the classic edit screen of a saved, shareable post for someone who may use the plugin, and nowhere else.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_the_dialog_script_is_wanted_on_the_classic_edit_screen_only(): void {
+		wp_set_current_user( $this->user );
+		set_current_screen( FakeEventSource::TYPE );
+		$this->assertTrue( ShareBox::wanted( 'post.php' ) );
+		$this->assertFalse( ShareBox::wanted( 'post-new.php' ), 'A post that was never saved cannot be shared yet.' );
+		$this->assertFalse( ShareBox::wanted( 'edit.php' ) );
+
+		$screen = get_current_screen();
+		$this->assertInstanceOf( \WP_Screen::class, $screen );
+		$screen->is_block_editor( true );
+		$this->assertFalse( ShareBox::wanted( 'post.php' ), 'The block editor has the sidebar.' );
+		$screen->is_block_editor( false );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertFalse( ShareBox::wanted( 'post.php' ), 'Not for someone who may not use the plugin.' );
+
+		wp_set_current_user( $this->user );
+		set_current_screen( 'attachment' );
+		$this->assertFalse( ShareBox::wanted( 'post.php' ), 'Not on a post type that is not shareable.' );
+		set_current_screen( 'front' );
 	}
 }

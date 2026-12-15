@@ -18,15 +18,13 @@ import {
 	PluginSidebar,
 	PluginSidebarMoreMenuItem,
 } from '@wordpress/editor';
-import { useEffect, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { registerPlugin } from '@wordpress/plugins';
 
 /**
  * Internal dependencies
  */
-import { get } from './api';
-import { ITEM_EVENT, ItemPanel } from './components/ItemPanel';
+import { ItemPanel, useItemTargets } from './components/ItemPanel';
 import { AccountName } from './components/PlatformIcon';
 import { stateLabel } from './labels';
 import './style.scss';
@@ -49,42 +47,6 @@ function usePost() {
 			isNew: editor.isEditedPostNew(),
 		};
 	}, [] );
-}
-
-/**
- * Loads the accounts a post is shared to, and keeps them current while the
- * sidebar changes them.
- *
- * @param {number}  postId The post.
- * @param {boolean} isNew  Whether the post was never saved, so it cannot be shared yet.
- * @return {?Object[]} The targets; null while loading, or when the user may not see the item.
- */
-export function useTargets( postId, isNew ) {
-	const [ targets, setTargets ] = useState( null );
-
-	useEffect( () => {
-		if ( isNew || ! postId ) {
-			return undefined;
-		}
-		get( `/items/${ postId }` )
-			.then( ( item ) => setTargets( item.targets ) )
-			.catch( () => setTargets( null ) );
-		/**
-		 * Takes the item from the sidebar's panel when it loads or changes it.
-		 *
-		 * @param {Event} event The panel's event, carrying the item.
-		 * @return {void}
-		 */
-		const follow = ( event ) => {
-			if ( event.detail && event.detail.id === postId ) {
-				setTargets( event.detail.targets );
-			}
-		};
-		window.addEventListener( ITEM_EVENT, follow );
-		return () => window.removeEventListener( ITEM_EVENT, follow );
-	}, [ postId, isNew ] );
-
-	return targets;
 }
 
 /**
@@ -113,7 +75,7 @@ export function OpenSidebar( { variant = 'secondary' } ) {
  */
 export function Summary() {
 	const { postId, isNew } = usePost();
-	const targets = useTargets( postId, isNew );
+	const targets = useItemTargets( postId, isNew );
 
 	return (
 		<PluginDocumentSettingPanel
@@ -208,7 +170,7 @@ export function reminder( targets ) {
  */
 export function PrePublish() {
 	const { postId, isNew } = usePost();
-	const targets = useTargets( postId, isNew );
+	const targets = useItemTargets( postId, isNew );
 
 	return (
 		<PluginPrePublishPanel

@@ -72,6 +72,11 @@ final class EventsManagerSource implements EventSource {
 	/**
 	 * Reads one event.
 	 *
+	 * The event's own row of `em_events` is read before its post meta:
+	 * Events Manager 7.10 writes `_event_start` and `_event_end` with the
+	 * times of the save before, so the meta of an event whose time was just
+	 * changed still holds the old time, while the row is right.
+	 *
 	 * @since 2.0.0
 	 *
 	 * @param \WP_Post $post An `event` or `event-recurring` post.
@@ -79,28 +84,29 @@ final class EventsManagerSource implements EventSource {
 	 * @return EventDetails|null The event; null when Events Manager has stored no date for the post.
 	 */
 	public function read( \WP_Post $post, int $now ): ?EventDetails {
+		$row      = $this->stored( $post->ID );
 		$type     = get_post_meta( $post->ID, '_event_type', true );
 		$series   = 'event-recurring' === $post->post_type || in_array( $type, array( 'recurring', 'repeating' ), true );
-		$timezone = EventDetails::timezone( get_post_meta( $post->ID, '_event_timezone', true ) );
+		$timezone = EventDetails::timezone( $row['event_timezone'] ?? get_post_meta( $post->ID, '_event_timezone', true ) );
 		$rule     = array();
 		if ( $series ) {
 			$event_id = Schema::int( get_post_meta( $post->ID, '_event_id', true ) );
 			$rule     = $this->rule( $event_id );
 			$dates    = Occurrence::series( $this->dates( $event_id, 'publish' === $post->post_status, $now ), $timezone );
 		} else {
-			$start = Schema::to_timestamp( get_post_meta( $post->ID, '_event_start', true ) );
-			$end   = Schema::to_timestamp( get_post_meta( $post->ID, '_event_end', true ) );
+			$start = Schema::to_timestamp( $row['event_start'] ?? null ) ?? Schema::to_timestamp( get_post_meta( $post->ID, '_event_start', true ) );
+			$end   = Schema::to_timestamp( $row['event_end'] ?? null ) ?? Schema::to_timestamp( get_post_meta( $post->ID, '_event_end', true ) );
 			if ( null === $start ) {
 				return null;
 			}
 			$dates = array( new Occurrence( Occurrence::SINGLE, $start, max( $start, $end ?? $start ) ) );
 		}
-		$place = $this->place( Schema::int( get_post_meta( $post->ID, '_location_id', true ) ) );
+		$place = $this->place( Schema::int( null === $row ? get_post_meta( $post->ID, '_location_id', true ) : ( $row['location_id'] ?? 0 ) ) );
 		return new EventDetails(
 			$this->slug(),
 			EventDetails::describe( $post ),
 			$timezone->getName(),
-			1 === Schema::int( get_post_meta( $post->ID, '_event_all_day', true ) ),
+			1 === Schema::int( null === $row ? get_post_meta( $post->ID, '_event_all_day', true ) : ( $row['event_all_day'] ?? 0 ) ),
 			$place['location'],
 			$place['lat'],
 			$place['lng'],
@@ -108,6 +114,26 @@ final class EventsManagerSource implements EventSource {
 			$rule,
 			$dates
 		);
+	}
+
+	/**
+	 * The event's own row in Events Manager's table.
+	 *
+	 * The dates of a "recurring" series have rows without a post, so a post
+	 * has one row: its event, or the series itself.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param int $post_id The event post.
+	 * @return array<string, mixed>|null The row; null when the table or the row is missing, as on a site where Events Manager was removed.
+	 */
+	private function stored( int $post_id ): ?array {
+		$wpdb  = Schema::db();
+		$table = $wpdb->prefix . 'em_events';
+		if ( ! $this->has_table( $table ) ) {
+			return null;
+		}
+		return Schema::row( $wpdb->get_row( $wpdb->prepare( 'SELECT event_start, event_end, event_all_day, event_timezone, location_id FROM %i WHERE post_id = %d ORDER BY event_id ASC LIMIT 1', $table, $post_id ), ARRAY_A ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Events Manager's own table, which no WordPress API reads; an event that was just saved must be read as it now stands.
 	}
 
 	/**

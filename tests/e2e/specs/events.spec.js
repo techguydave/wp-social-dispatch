@@ -16,6 +16,11 @@
  * to such an account can be an event, a message, or both, and the card shows
  * the fields of what was chosen.
  *
+ * Events plugins mostly keep the classic edit screen, so the test site has a
+ * second events type that is edited there. Rule protected: its "Social
+ * Dispatch" box opens the share screen in a dialog over the event being
+ * edited, never leads away from it, and shows afterwards what was shared.
+ *
  * @since 2.0.0
  */
 
@@ -52,6 +57,20 @@ test.describe( 'Events', () => {
 	 */
 	let singleId = 0;
 
+	/**
+	 * The ID of the events account.
+	 *
+	 * @type {number}
+	 */
+	let accountId = 0;
+
+	/**
+	 * The event edited on the classic edit screen.
+	 *
+	 * @type {number}
+	 */
+	let classicId = 0;
+
 	test.beforeAll( async ( { requestUtils } ) => {
 		await requestUtils.activatePlugin( 'social-dispatch' );
 		const settings = await requestUtils.rest( {
@@ -66,6 +85,7 @@ test.describe( 'Events', () => {
 					new Set( [
 						...settings.settings.post_types,
 						'socdis_e2e_event',
+						'socdis_e2e_classic',
 					] )
 				),
 			},
@@ -76,6 +96,17 @@ test.describe( 'Events', () => {
 			data: { platform: 'fake_events', fields: {} },
 		} );
 		label = connected.accounts[ 0 ].label;
+		accountId = connected.accounts[ 0 ].id;
+		const classic = await requestUtils.rest( {
+			method: 'POST',
+			path: '/wp/v2/socdis_e2e_classic',
+			data: {
+				title: `Night ride ${ Date.now() }`,
+				content: 'Lights on, back by ten.',
+				status: 'publish',
+			},
+		} );
+		classicId = classic.id;
 		const series = await requestUtils.rest( {
 			method: 'POST',
 			path: '/wp/v2/socdis_e2e_event',
@@ -252,6 +283,56 @@ test.describe( 'Events', () => {
 		).toBeChecked();
 		await expect( card.getByLabel( 'Message text' ) ).toHaveValue(
 			'Join us on Thursday. Details below.'
+		);
+	} );
+
+	test( 'on the classic edit screen sharing opens over the event and never leads away', async ( {
+		admin,
+		page,
+	} ) => {
+		await admin.visitAdminPage(
+			'post.php',
+			`post=${ classicId }&action=edit`
+		);
+		const editing = page.url();
+		const box = page.locator( '#socdis-share' );
+		await expect( box ).toContainText( 'Not shared to any account yet.' );
+
+		await box.getByRole( 'button', { name: 'Share this event' } ).click();
+		const dialog = page.getByRole( 'dialog', { name: 'Share this event' } );
+		await expect( dialog ).toBeVisible();
+
+		// The whole share screen is in the dialog: add the account, and its card shows the event.
+		await dialog
+			.getByLabel( 'Add an account' )
+			.selectOption( String( accountId ) );
+		await dialog
+			.getByRole( 'button', { name: 'Add', exact: true } )
+			.click();
+		const card = dialog.locator( '.socdis-target' );
+		await expect( card.getByLabel( 'Event name' ) ).toHaveValue(
+			/^Night ride/
+		);
+		await card
+			.getByLabel( 'Event description' )
+			.fill( 'Bring a rain jacket.' );
+		await dialog.getByRole( 'button', { name: 'Save changes' } ).click();
+		await expect( dialog.locator( '.components-notice' ) ).toContainText(
+			'Saved.'
+		);
+
+		// Closing leaves the person where they were, and the box now lists the account.
+		await dialog
+			.locator( '.components-modal__header' )
+			.getByRole( 'button', { name: 'Close' } )
+			.click();
+		await expect( dialog ).toHaveCount( 0 );
+		expect( page.url() ).toBe( editing );
+		await expect( page.locator( '#title' ) ).toHaveValue( /^Night ride/ );
+		await expect( box ).toContainText( label );
+		await expect( box ).toContainText( 'Draft' );
+		await expect( box ).not.toContainText(
+			'Not shared to any account yet.'
 		);
 	} );
 } );

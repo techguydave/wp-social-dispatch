@@ -1434,6 +1434,28 @@
 }
 
 // What an event becomes on an account that also posts messages (since 2.0.0).
+// The box on the classic edit screen, and the dialog it opens.
+.socdis-share-box {
+
+	.socdis-summary {
+
+		&__list li {
+			margin-bottom: 8px;
+		}
+	}
+
+	&__behind {
+		color: #996800;
+		flex-basis: 100%;
+		font-size: 12px;
+	}
+}
+
+// The item panel's own sections are white cards, so the dialog behind them is the admin's grey, as on the Social Posts page.
+.socdis-share-modal {
+	background: #f0f0f1;
+}
+
 .socdis-event-choice {
 	margin-bottom: 16px;
 }

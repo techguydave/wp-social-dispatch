@@ -5,9 +5,11 @@
  * Mapped into wp-content/mu-plugins by .wp-env.test.json. Real events come
  * from Events Manager or The Events Calendar and go to a Discord server or a
  * Ride with GPS club; neither an events plugin nor a platform is available to
- * the browser tests, so this file stands in for both: a post type whose posts
- * are events at fixed dates, and the scripted platform the PHP tests use
- * (docs/ARCHITECTURE.md, section 13). It is not part of the release ZIP.
+ * the browser tests, so this file stands in for both: two post types whose
+ * posts are events at fixed dates (one edited in the block editor, one on the
+ * classic edit screen, as most events plugins' are), and the scripted
+ * platform the PHP tests use (docs/ARCHITECTURE.md, section 13). It is not
+ * part of the release ZIP.
  *
  * @package SocialDispatch\Tests
  * @since   2.0.0
@@ -33,7 +35,26 @@ add_action(
 				'supports'     => array( 'title', 'editor', 'excerpt', 'author' ),
 			)
 		);
+		// Events plugins mostly keep the classic edit screen; this type does too, so the box and its dialog can be tested.
+		register_post_type(
+			'socdis_e2e_classic',
+			array(
+				'public'       => true,
+				'label'        => 'E2E classic events',
+				'show_in_rest' => true,
+				'supports'     => array( 'title', 'editor', 'excerpt', 'author' ),
+			)
+		);
 	}
+);
+
+add_filter(
+	'use_block_editor_for_post_type',
+	static function ( $block_editor, $type ) {
+		return 'socdis_e2e_classic' === $type ? false : $block_editor;
+	},
+	10,
+	2
 );
 
 add_filter(
@@ -95,7 +116,7 @@ add_filter(
 			 * @since 2.0.0
 			 */
 			public function post_types(): array {
-				return array( 'socdis_e2e_event' );
+				return array( 'socdis_e2e_event', 'socdis_e2e_classic' );
 			}
 
 			/**

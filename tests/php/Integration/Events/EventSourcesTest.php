@@ -61,7 +61,7 @@ final class EventSourcesTest extends IntegrationTestCase {
 		$wpdb = Schema::db();
 		$this->drop_tables();
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery -- test fixtures: the tables of the events plugins, with the columns the plugin reads.
-		$wpdb->query( $wpdb->prepare( 'CREATE TABLE %i ( event_id bigint unsigned NOT NULL AUTO_INCREMENT, post_id bigint unsigned NULL, event_type varchar(20) NULL, event_status int NULL, event_active_status int NULL DEFAULT 1, event_start datetime NULL, event_end datetime NULL, recurrence_set_id bigint unsigned NULL, PRIMARY KEY (event_id) )', $wpdb->prefix . 'em_events' ) ?? '' );
+		$wpdb->query( $wpdb->prepare( 'CREATE TABLE %i ( event_id bigint unsigned NOT NULL AUTO_INCREMENT, post_id bigint unsigned NULL, event_type varchar(20) NULL, event_status int NULL, event_active_status int NULL DEFAULT 1, event_start datetime NULL, event_end datetime NULL, event_all_day int NULL, event_timezone varchar(60) NULL, location_id bigint unsigned NULL, recurrence_set_id bigint unsigned NULL, PRIMARY KEY (event_id) )', $wpdb->prefix . 'em_events' ) ?? '' );
 		$wpdb->query( $wpdb->prepare( 'CREATE TABLE %i ( recurrence_set_id bigint unsigned NOT NULL AUTO_INCREMENT, event_id bigint unsigned NULL, recurrence_order int NULL DEFAULT 1, recurrence_type varchar(20) NULL, recurrence_interval int NULL, recurrence_freq varchar(20) NULL, recurrence_byday varchar(20) NULL, recurrence_byweekno int NULL, recurrence_bymonthday int NULL, recurrence_duration int NULL, recurrence_start_time time NULL, recurrence_end_time time NULL, recurrence_all_day int NULL, recurrence_timezone varchar(60) NULL, recurrence_end_date date NULL, PRIMARY KEY (recurrence_set_id) )', $wpdb->prefix . 'em_event_recurrences' ) ?? '' );
 		$wpdb->query( $wpdb->prepare( 'CREATE TABLE %i ( location_id bigint unsigned NOT NULL AUTO_INCREMENT, post_id bigint unsigned NULL, PRIMARY KEY (location_id) )', $wpdb->prefix . 'em_locations' ) ?? '' );
 		$wpdb->query( $wpdb->prepare( 'CREATE TABLE %i ( occurrence_id bigint unsigned NOT NULL AUTO_INCREMENT, post_id bigint unsigned NULL, start_date_utc datetime NULL, end_date_utc datetime NULL, PRIMARY KEY (occurrence_id) )', $wpdb->prefix . 'tec_occurrences' ) ?? '' );
@@ -212,6 +212,59 @@ final class EventSourcesTest extends IntegrationTestCase {
 		$this->assertSame( array( 53.3498, -6.2603 ), array( $details->lat, $details->lng ) );
 		$this->assertCount( 1, $details->occurrences );
 		$this->assertSame( array( 'single', 4102480800, 4102489800 ), array( $details->occurrences[0]->key, $details->occurrences[0]->start, $details->occurrences[0]->end ) );
+	}
+
+	/**
+	 * Rule: an event is read as Events Manager now holds it. Events Manager 7.10 writes the start and end meta with the times of the save before, so the event's own row decides its start, end, zone, all-day flag and place, and the meta is only what is read when there is no row.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_events_manager_reads_the_event_as_last_saved(): void {
+		$old_place = $this->em_location( array( '_location_town' => 'Cork' ) );
+		$new_place = $this->em_location(
+			array(
+				'_location_address' => '1 Main Street',
+				'_location_town'    => 'Dublin',
+			)
+		);
+		$post      = $this->post(
+			'event',
+			array(
+				'_event_type'     => 'single',
+				'_event_start'    => '2100-01-01 10:00:00',
+				'_event_end'      => '2100-01-01 12:30:00',
+				'_event_timezone' => 'UTC',
+				'_event_all_day'  => '1',
+				'_location_id'    => $old_place,
+			)
+		);
+		$source    = new EventsManagerSource();
+		$before    = $source->read( $post, self::NOW );
+		$this->assertNotNull( $before );
+		$this->assertSame( 4102480800, $before->occurrences[0]->start, 'Without a row the meta is what there is.' );
+
+		$wpdb = Schema::db();
+		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test fixture: the row Events Manager keeps for the event.
+			$wpdb->prefix . 'em_events',
+			array(
+				'post_id'        => $post->ID,
+				'event_type'     => 'single',
+				'event_status'   => 1,
+				'event_start'    => '2100-01-01 11:00:00',
+				'event_end'      => '2100-01-01 13:00:00',
+				'event_all_day'  => 0,
+				'event_timezone' => 'Europe/Dublin',
+				'location_id'    => $new_place,
+			)
+		);
+		$after = $source->read( $post, self::NOW );
+		$this->assertNotNull( $after );
+		$this->assertSame( array( 4102484400, 4102491600 ), array( $after->occurrences[0]->start, $after->occurrences[0]->end ), 'The row holds the new time; the meta still holds the old one.' );
+		$this->assertSame( 'Europe/Dublin', $after->timezone );
+		$this->assertFalse( $after->all_day );
+		$this->assertSame( 'Town Hall, 1 Main Street, Dublin', $after->location );
 	}
 
 	/**
