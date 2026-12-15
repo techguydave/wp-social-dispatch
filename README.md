@@ -4,8 +4,11 @@ A WordPress plugin that shares your content to Facebook Pages, Instagram,
 Threads, Bluesky and Discord through each platform's official API. Every
 connected account has its own permission grants (create, send, approve, manage,
 delete), with approvals, scheduling, edit sync, deletion and an audit log.
+Events of an events plugin (Events Manager, The Events Calendar, Divi Events
+Extended) can be made
+as events in a Discord server and on a Ride with GPS club account.
 
-> Status: version 1.0.0, the first stable release since 0.1.0. All eight build phases are done, the last being a security review of every endpoint and action. The platform adapters are tested against scripted answers, not yet against the live services, so treat a first post on each platform as a test. What could not be done or differs from the original brief is listed in [docs/SPEC-DIFFERENCES.md](docs/SPEC-DIFFERENCES.md).
+> Status: version 1.0.0, the first stable release since 0.1.0. All eight build phases are done, the last being a security review of every endpoint and action. The platform adapters are tested against scripted answers, not yet against the live services, so treat a first post on each platform as a test. The same goes for event sync and for Discord's bot connection (both new in 2.0.0): they have not yet run against Discord, Ride with GPS or a site with a real events plugin. What could not be done or differs from the original brief is listed in [docs/SPEC-DIFFERENCES.md](docs/SPEC-DIFFERENCES.md).
 
 - Requires WordPress 7.2 or later and PHP 8.2 or later (with the `sodium` extension, which PHP includes by default).
 - Licence: GPL-2.0-or-later.
@@ -16,8 +19,9 @@ delete), with approvals, scheduling, edit sync, deletion and an audit log.
 - [Installing](#installing)
 - [First steps](#first-steps)
 - [Who may do what](#who-may-do-what)
-- [Connecting accounts](#connecting-accounts): [Discord](#discord), [Bluesky](#bluesky), [Facebook Pages](#facebook-pages-create-the-meta-app), [Instagram](#instagram), [Threads](#threads)
+- [Connecting accounts](#connecting-accounts): [Discord](#discord), [Ride with GPS](#ride-with-gps), [Bluesky](#bluesky), [Facebook Pages](#facebook-pages-create-the-meta-app), [Instagram](#instagram), [Threads](#threads)
 - [Writing, approving and sending](#writing-approving-and-sending)
+- [Sharing events](#sharing-events)
 - [Settings](#settings)
 - [The encryption key](#the-encryption-key)
 - [Removing the plugin](#removing-the-plugin)
@@ -77,13 +81,31 @@ Three things apply to every platform:
 
 ### Discord
 
-Discord posts through a channel webhook. Anyone who has the webhook URL can post to the channel, so treat it like a password.
+Discord is connected through a bot that you create yourself and invite to your server. One account is the bot and one channel: it posts messages in that channel and makes events in the channel's server ([Sharing events](#sharing-events)). Anyone who has the bot's token can act as the bot, so treat it like a password.
 
-1. In Discord, open **Server Settings → Integrations → Webhooks** (you need the Manage Webhooks permission) and choose **New Webhook**.
-2. Give it a name, pick the channel, and choose **Copy Webhook URL**.
-3. In Social Dispatch, choose **Discord**, paste the URL, and connect. To post into a forum or thread rather than the channel itself, also enter that thread's ID (turn on Developer Mode in Discord, then right-click the thread and choose **Copy Thread ID**).
+1. In the [Discord Developer Portal](https://discord.com/developers/applications), choose **New Application** and give it a name. Open **Bot**, choose **Reset Token** and copy the token.
+2. Open **OAuth2 → URL Generator**. Tick the **bot** scope, then the permissions **View Channels**, **Send Messages**, **Send Messages in Threads**, **Embed Links**, **Attach Files**, **Create Events** and **Manage Events**. Open the generated URL and add the bot to your server (you need the Manage Server permission there).
+3. In Discord, turn on Developer Mode (**User Settings → Advanced**), right-click the channel to post in and choose **Copy Channel ID**. If the channel is private, add the bot to it first. For a forum, use the ID of one of its threads.
+4. In Social Dispatch, choose **Discord**, paste the token and the channel ID, and connect. To post in more channels, connect an account for each with the same token.
 
-Limits: 2,000 characters; up to 10 files of at most 20 MiB each, images or video; alt text up to 1,024 characters. Mentions in the text (`@everyone`, roles, users) are never triggered. To disconnect for good, also delete the webhook in Discord.
+Messages: 2,000 characters; up to 10 files of at most 20 MiB each, images or video; alt text up to 1,024 characters. Mentions in the text (`@everyone`, roles, users) are never triggered.
+
+Events: name up to 100 characters, description up to 1,000, place up to 100; one cover image (JPEG, PNG or GIF). An event needs a start in the future, and a server holds at most 100 events to come.
+
+To disconnect for good, also remove the bot from the server or reset its token.
+
+**Updating from a version before 2.0.0.** Discord accounts used to be connected with a webhook URL. Webhooks are no longer used: after the update such an account stops posting and is marked "needs reconnecting". Create the bot as above, then choose **Reconnect** on the account's row and enter the bot's token and the channel's ID. The account keeps its permissions, queued posts and history. The bot cannot change messages the webhook posted, and can delete them only if its role also has the **Manage Messages** permission. Once every account is reconnected you can delete the webhooks in Discord.
+
+### Ride with GPS
+
+Ride with GPS events are made on your club's organization account. An administrator of the club creates an API client and a token for it on Ride with GPS; no approval is needed. This account makes events only ([Sharing events](#sharing-events)), and events are made public on Ride with GPS.
+
+1. Sign in to Ride with GPS as an administrator of the club and switch to the club's organization account.
+2. Open the [API clients page](https://ridewithgps.com/api/api_clients) and create an API client (any name). Its page shows the API key.
+3. Edit the API client and choose **Create new Auth Token**. Copy the token it shows.
+4. In Social Dispatch, choose **Ride with GPS**, paste the API key and the token, and connect.
+
+Routes: give the IDs or addresses of routes when sharing an event. Only routes the club owns are attached; Ride with GPS leaves out any other without saying so. To disconnect for good, also delete the token or the API client on Ride with GPS.
 
 ### Bluesky
 
@@ -162,7 +184,7 @@ Limits: 500 characters (emoji count as more than one); JPEG or PNG images up to 
 ## Writing, approving and sending
 
 - A post has one text, link and set of media, which every account inherits. Each account's card can override them, shows a counter against that platform's limit, and can be reset to the shared content. Media comes from the Media Library; the picker opens on a **Social Dispatch** collection of files chosen before (also a filter in the Media Library's list view).
-- On Discord, **Send as an embed** turns the post into a card with a title, a description, a colour, the link and the first image. Title and description follow the post's title and excerpt until you change them for that account.
+- On Discord, **Send as an embed** turns the post into a card with a title, a description, a colour, the link and the first image. Title and description follow the post's title and excerpt until you change them for that account. Where there is no such title or excerpt (a social post written in the plugin, or a link to another site), turning the switch on fills the card from the text you already typed: the first line becomes the title, which opens the link, and the rest the description.
 - When a platform does not take an image as it is (its type, size or shape), the account's card says so and offers **Convert**, **Make smaller** or **Crop** (preset shapes or free). The original stays untouched: a prepared copy is sent, and the card says what will be sent. A changed crop after approval needs approval again.
 - **Publish** sends, or schedules, on accounts where you hold Send, and submits for approval on accounts where you hold only Create. The answer says what happened on each account.
 - Approvers find waiting posts in **Social Posts** (the menu shows how many) and get an email. Rejecting needs a comment, which the author receives.
@@ -170,13 +192,32 @@ Limits: 500 characters (emoji count as more than one); JPEG or PNG images up to 
 - A live post can be edited on Facebook Pages and Discord (text and link only). On Instagram, Threads and Bluesky, which cannot edit, use **Delete and repost**.
 - Moving a WordPress post to the trash never removes anything from a platform. Its social posts stay in **Social Posts**, with a warning, so that a live post is deleted only on purpose. The same goes for moving a social post itself to the trash.
 
+## Sharing events
+
+Social Dispatch has no events of its own. It reads the events of an events plugin, [Events Manager](https://wordpress.org/plugins/events-manager/), [The Events Calendar](https://wordpress.org/plugins/the-events-calendar/) or [Divi Events Extended](https://diviextended.com/product/divi-events-extended/), and makes them as events on **Discord** and **Ride with GPS** accounts. It works one way: from WordPress to the platform. Facebook and Strava are not supported, because neither offers a way for a plugin to make events.
+
+1. Under **Social Dispatch → Settings → Content that can be shared**, tick the events plugin's content type (it is marked "events of …") and save.
+2. Edit the event in WordPress and save it. The **Share this event** button in the **Social Dispatch** box on its edit screen opens a pop-up over the event, where you add the accounts; closing it leaves you on the event. (In the block editor the sidebar panel does the same.)
+3. For each account the card shows the event's name and description, which follow the event until you change them for that account, the dates, the place, a cover image, and for Ride with GPS the routes. When and where always come from the event in WordPress.
+4. **Publish** sends or submits for approval, exactly as for a post.
+
+- **Repeating events** are made as one event per date. The next 4 dates are kept on the platform (change the number under Settings), and each day a new one is made as dates pass. Approving a repeating event once covers all its dates; changing its rule, time, place or description needs approval again.
+- **When the event changes in WordPress**, its events on the platform are updated shortly after it is saved (the queue waits 20 seconds, so quick saves in a row go out as one update), if the person who saved it holds Manage on the account. Until then the **Social Dispatch** box and the event's share screen say that the latest changes are on their way; there is nothing to press. If the person holds no Manage right, their change is sent for approval instead: everyone who holds Manage on the account gets a notice and an email, once per waiting update, and the event's share screen shows them who made the change with an **Approve the update** button, which sends it to the platform. The person who made the change is told when it has gone out. An update that nobody approves stays off the platform, and undoing the change in WordPress ends the request.
+- **Wording you wrote for one account stays yours.** If an account has an event name, description or message of its own, changing the event still saves as usual and still updates the date, time and place on that platform by itself, whatever else changed in the same save, but the wording is left exactly as you wrote it. After the save a warning appears at the bottom of the edit screen naming the account: choose **Review the wording** and update it with the new details if it needs them. Accounts that follow the event in everything are updated without a warning.
+- **A date removed in WordPress** is removed from the platform only by someone who holds Delete on the account; otherwise it stays and is marked "no longer in WordPress". Moving an event to the trash never removes anything from a platform.
+- **On Discord you choose what the event becomes**, on the account's card: **An event** (a server event, which is what happens unless you choose otherwise), **A message** (an ordinary post in the channel), or **An event and a message**. With both, the event is made first and then one message is posted in the channel, with the event's name as its text unless you write another; a repeating event gets one message, not one per date. The choice is part of what is approved, and cannot change once the share is live.
+- An event shared to any other account (Bluesky, Facebook and so on) is posted there as an ordinary post.
+- **Divi Events Extended**: its own events (DE Events) are read with their venue and repeat rule. An online event's link is never shared, because that plugin can keep it for people who booked; a time "to be announced" is shared as a day without a time; marking an event cancelled or postponed there does not cancel it on a platform. If you have it show The Events Calendar's events instead, tick The Events Calendar's content type. Its reader was written from the plugin's code (1.3.1) and has not been run with the plugin, which needs Divi.
+- Repeating events of The Events Calendar need its Pro add-on, and are untested. Another events plugin can be added by a developer through the `socdis_event_sources` filter ([docs/HOOKS.md](docs/HOOKS.md)).
+
 ## Settings
 
 Under **Social Dispatch → Settings → General settings**. Like the account changes below them, they are stored by the one **Save changes** button at the bottom of the screen:
 
 | Setting | Default | What it does |
 |---|---|---|
-| Content that can be shared | Posts | The content types whose editor gets the Social Dispatch panel. Social posts can always be shared. |
+| Content that can be shared | Posts | The content types whose editor gets the Social Dispatch panel. Social posts can always be shared. The content types of an events plugin are marked "events of …" ([Sharing events](#sharing-events)). |
+| Dates of a repeating event to keep on a platform | 4 | Between 1 and 12. Shown when an events plugin is active. |
 | Admins have full rights on all accounts | On | "Admins" are everyone who can manage these settings: the Administrator role, and super admins on a multisite network. When off, they need rights like everyone else (and can give them to themselves). |
 | Also send notifications by email | On | Notices inside WordPress are always left. |
 | Days to keep audit log entries | 90 | Between 30 and 3650. Older entries are removed once a day. |
@@ -196,7 +237,7 @@ Tokens, app secrets and passwords are stored encrypted, and never shown again on
 
 - **Deactivating** keeps everything and stops sending.
 - **Deleting** the plugin from the Plugins screen also keeps everything, unless **Remove all Social Dispatch data when the plugin is deleted** is on. With it on, accounts and their credentials, permissions, social posts, the queue, the audit log and the settings are erased.
-- Nothing is ever removed from the platforms by deleting the plugin. To cut the platforms' side as well, disconnect each account first, then revoke access where it was given: delete the Discord webhook or the Bluesky app password, or remove the app under the Facebook, Instagram or Threads account's settings.
+- Nothing is ever removed from the platforms by deleting the plugin. To cut the platforms' side as well, disconnect each account first, then revoke access where it was given: remove the Discord bot from the server or reset its token, delete the Bluesky app password, delete the Ride with GPS token, or remove the app under the Facebook, Instagram or Threads account's settings.
 - **Disconnect** on an account erases its stored credentials at once, whatever the setting says, and keeps its history.
 
 ## Troubleshooting

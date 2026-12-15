@@ -10,7 +10,9 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Adapters\Discord;
 
+use SocialDispatch\Accounts\Account;
 use SocialDispatch\Adapters\Adapter;
+use SocialDispatch\Adapters\AlsoMakesEvents;
 use SocialDispatch\Adapters\Api;
 use SocialDispatch\Adapters\AuthStrategy;
 use SocialDispatch\Adapters\Capabilities;
@@ -32,14 +34,23 @@ use SocialDispatch\Http\Response;
 use SocialDispatch\Targets\Target;
 
 /**
- * Posts to a Discord channel through a webhook (docs/PLATFORM-CAPABILITIES.md, "Discord").
+ * Posts to a Discord channel and makes events in its server, as a bot
+ * (docs/PLATFORM-CAPABILITIES.md, "Discord").
  *
- * The webhook URL is the credential. Its ID is stored as the account's
- * remote ID and its token encrypted; requests always go to discord.com.
+ * An account is a bot and one channel: the channel's ID is the account's
+ * remote ID, its server's ID is kept in the settings, and the bot's token is
+ * stored encrypted. Messages go to the channel; events are made in the
+ * server (`ServerEvents`). Requests always go to discord.com.
+ *
+ * Before 2.0.0 an account was a channel webhook. Nothing is sent through a
+ * webhook any more: an account that was connected with one answers every
+ * call with an `auth` failure, which marks it as needing reconnection, until
+ * it is reconnected with a bot (docs/SPEC-DIFFERENCES.md).
  *
  * @since 0.2.0
+ * @since 2.0.0 Connects with a bot instead of a webhook, and makes events.
  */
-final class DiscordAdapter implements Adapter, AuthStrategy {
+final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 
 	/**
 	 * Platform slug.
@@ -58,28 +69,92 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	public const HOSTS = array( 'discord.com' );
 
 	/**
-	 * API base URL.
+	 * API base URL of a channel, for a bot.
 	 *
-	 * @since 0.2.0
+	 * @since 2.0.0
 	 * @var string
 	 */
-	private const BASE = 'https://discord.com/api/v10/webhooks/';
+	private const CHANNELS = 'https://discord.com/api/v10/channels/';
 
 	/**
-	 * Accepted webhook URLs: Discord's hosts over HTTPS, a numeric ID and a token.
+	 * API base URL of a server, for a bot.
 	 *
-	 * @since 0.2.0
+	 * @since 2.0.0
 	 * @var string
 	 */
-	private const URL_PATTERN = '#\Ahttps://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api(?:/v\d{1,2})?/webhooks/(\d{5,25})/([A-Za-z0-9_\-]{20,200})/?\z#';
+	private const GUILDS = 'https://discord.com/api/v10/guilds/';
 
 	/**
-	 * Discord's error code for a webhook that no longer exists.
+	 * What an account's `kind` setting says when it is a bot. An account without it was connected with a webhook, before 2.0.0.
 	 *
-	 * @since 0.2.0
+	 * @since 2.0.0
+	 * @var string
+	 */
+	private const BOT = 'bot';
+
+	/**
+	 * The channel types a bot can post a message in: text, announcement, and the three kinds of thread.
+	 *
+	 * @since 2.0.0
+	 * @var list<int>
+	 */
+	private const POSTABLE = array( 0, 5, 10, 11, 12 );
+
+	/**
+	 * The channel types that only hold threads: forum and media.
+	 *
+	 * @since 2.0.0
+	 * @var list<int>
+	 */
+	private const THREADS_ONLY = array( 15, 16 );
+
+	/**
+	 * Discord's error code for a channel that no longer exists.
+	 *
+	 * @since 2.0.0
 	 * @var int
 	 */
-	private const UNKNOWN_WEBHOOK = 10015;
+	private const UNKNOWN_CHANNEL = 10003;
+
+	/**
+	 * Discord's error code for a message that no longer exists.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	private const UNKNOWN_MESSAGE = 10008;
+
+	/**
+	 * Discord's error code for a channel the bot may not see.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	private const MISSING_ACCESS = 50001;
+
+	/**
+	 * Discord's error code for something the bot's role does not allow.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	private const MISSING_PERMISSIONS = 50013;
+
+	/**
+	 * Discord's error code for changing a message someone else wrote.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	private const NOT_THE_AUTHOR = 50005;
+
+	/**
+	 * The shape of every Discord ID.
+	 *
+	 * @since 2.0.0
+	 * @var string
+	 */
+	private const ID = '/\A\d{5,25}\z/';
 
 	/**
 	 * Request helper.
@@ -90,6 +165,14 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	private readonly Api $api;
 
 	/**
+	 * The part that makes server events.
+	 *
+	 * @since 2.0.0
+	 * @var ServerEvents
+	 */
+	private readonly ServerEvents $events;
+
+	/**
 	 * Builds the adapter.
 	 *
 	 * @since 0.2.0
@@ -97,7 +180,8 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	 * @param Requester $http A client bound to HOSTS.
 	 */
 	public function __construct( Requester $http ) {
-		$this->api = new Api( $http );
+		$this->api    = new Api( $http );
+		$this->events = new ServerEvents( $this->api );
 	}
 
 	/**
@@ -123,7 +207,7 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * What Discord webhooks allow.
+	 * What Discord allows: a message's limits, and beside them an event's.
 	 *
 	 * @since 0.2.0
 	 *
@@ -135,18 +219,20 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 			max_media: 10,
 			max_videos: 10,
 			mix_media: true,
-			// 20 MiB, the default per-file limit for a webhook.
+			// 20 MiB, Discord's default limit per file.
 			image_bytes: 20971520,
 			video_bytes: 20971520,
 			alt_limit: 1024,
 			can_edit: true,
 			can_delete: true,
 			embeds: true,
+			events: true,
+			event_rules: ServerEvents::rules(),
 		);
 	}
 
 	/**
-	 * How Discord accounts connect: a form taking the webhook URL.
+	 * How Discord accounts connect: a form taking the bot's token and a channel's ID.
 	 *
 	 * @since 0.2.0
 	 *
@@ -177,18 +263,18 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	public function fields(): array {
 		return array(
 			array(
-				'name'     => 'webhook_url',
-				'label'    => __( 'Webhook URL', 'social-dispatch' ),
+				'name'     => 'bot_token',
+				'label'    => __( 'Bot token', 'social-dispatch' ),
 				'type'     => 'password',
-				'help'     => __( 'In Discord: channel settings, Integrations, Webhooks, New Webhook, Copy Webhook URL. Treat it like a password: anyone who has it can post to the channel.', 'social-dispatch' ),
+				'help'     => __( 'From the Bot page of your application in the Discord Developer Portal. Treat it like a password.', 'social-dispatch' ),
 				'required' => true,
 			),
 			array(
-				'name'     => 'thread_id',
-				'label'    => __( 'Thread ID (optional)', 'social-dispatch' ),
+				'name'     => 'channel_id',
+				'label'    => __( 'Channel ID', 'social-dispatch' ),
 				'type'     => 'text',
-				'help'     => __( 'Only for a forum or media channel, or to post into one thread: the numeric ID of the thread to post in.', 'social-dispatch' ),
-				'required' => false,
+				'help'     => __( 'The channel messages are posted in. Turn on Developer Mode in Discord (User Settings, Advanced), then right-click the channel and choose Copy Channel ID. For a forum, use the ID of one of its threads. Events are made in this channel\'s server.', 'social-dispatch' ),
+				'required' => true,
 			),
 		);
 	}
@@ -202,17 +288,23 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	 */
 	public function setup(): array {
 		return array(
-			'intro' => __( 'Discord posts through a channel webhook. Anyone who has the webhook URL can post to the channel, so treat it like a password. No developer app is needed.', 'social-dispatch' ),
+			'intro' => __( 'Discord is connected through a bot that you create yourself and invite to your server. One account is the bot and one channel: it posts messages in that channel and makes events in the channel\'s server.', 'social-dispatch' ),
 			'steps' => array(
-				__( 'In Discord, open Server Settings, Integrations, Webhooks (you need the Manage Webhooks permission) and choose New Webhook.', 'social-dispatch' ),
-				__( 'Give it a name, pick the channel, and choose Copy Webhook URL.', 'social-dispatch' ),
-				__( 'Paste the URL below and connect. To post into a forum or thread rather than the channel itself, also enter that thread\'s ID (turn on Developer Mode in Discord, then right-click the thread and choose Copy Thread ID).', 'social-dispatch' ),
+				__( 'In the Discord Developer Portal, choose New Application and give it a name. Open Bot, choose Reset Token and copy the token.', 'social-dispatch' ),
+				__( 'Open OAuth2, URL Generator. Tick the "bot" scope, then the permissions View Channels, Send Messages, Send Messages in Threads, Embed Links, Attach Files, Create Events and Manage Events. Open the generated URL and add the bot to your server (you need the Manage Server permission there).', 'social-dispatch' ),
+				__( 'In Discord, turn on Developer Mode (User Settings, Advanced), right-click the channel to post in and choose Copy Channel ID. If the channel is private, add the bot to it first.', 'social-dispatch' ),
+				__( 'Paste the token and the channel ID below and connect. To post in more channels, connect an account for each with the same token.', 'social-dispatch' ),
 			),
 			'notes' => array(
-				__( 'Limits: 2,000 characters; up to 10 files of at most 20 MiB each, images or video; alt text up to 1,024 characters. Mentions in the text (@everyone, roles, users) are never triggered.', 'social-dispatch' ),
-				__( 'To disconnect for good, also delete the webhook in Discord.', 'social-dispatch' ),
+				__( 'Messages: 2,000 characters; up to 10 files of at most 20 MiB each, images or video; alt text up to 1,024 characters. Mentions in the text (@everyone, roles, users) are never triggered.', 'social-dispatch' ),
+				__( 'Events, from the events of an events plugin such as Events Manager or The Events Calendar: name up to 100 characters, description up to 1,000, place up to 100; one cover image (JPEG, PNG or GIF). An event needs a start in the future, and a server holds at most 100 events to come.', 'social-dispatch' ),
+				__( 'An account that was connected with a webhook URL (before version 2.0.0) no longer posts. Reconnect it with a bot; its permissions and history are kept. The bot cannot change messages the webhook posted, and can delete them only when its role also has the Manage Messages permission.', 'social-dispatch' ),
+				__( 'To disconnect for good, also remove the bot from the server or reset its token.', 'social-dispatch' ),
 			),
-			'link'  => null,
+			'link'  => array(
+				'url'   => 'https://discord.com/developers/applications',
+				'label' => __( 'Discord Developer Portal', 'social-dispatch' ),
+			),
 		);
 	}
 
@@ -250,53 +342,73 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * Checks the webhook URL's shape, then asks Discord about the webhook.
+	 * Checks the token's and the ID's shape, then asks Discord for the channel as the bot.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @param ConnectRequest $request The form input.
-	 * @return list<ConnectedAccount> One account.
+	 * @return list<ConnectedAccount> One account: the channel.
 	 *
 	 * @throws ConnectException With a message for the user.
 	 */
 	public function complete( ConnectRequest $request ): array {
-		// Section 8: the URL is parsed and must match before anything is requested or stored.
-		if ( 1 !== preg_match( self::URL_PATTERN, $request->input( 'webhook_url' ), $match ) ) {
-			throw new ConnectException( esc_html__( 'That is not a Discord webhook URL. It starts with https://discord.com/api/webhooks/ followed by a number and a long token.', 'social-dispatch' ) );
+		$token   = $request->input( 'bot_token' );
+		$channel = $request->input( 'channel_id' );
+		// Section 8: both are checked before anything is requested or stored. A bot token is three dot-separated runs of URL-safe characters.
+		if ( 1 !== preg_match( '/\A[A-Za-z0-9_\-]{20,40}\.[A-Za-z0-9_\-]{4,12}\.[A-Za-z0-9_\-]{20,80}\z/', $token ) ) {
+			throw new ConnectException( esc_html__( 'That is not a Discord bot token. Copy it again from the Bot page of your application: it is a long line of letters and digits with two dots in it. A webhook URL can no longer be used to connect.', 'social-dispatch' ) );
 		}
-		$thread = $request->input( 'thread_id' );
-		if ( '' !== $thread && 1 !== preg_match( '/\A\d{5,25}\z/', $thread ) ) {
-			throw new ConnectException( esc_html__( 'A thread ID is a number. Leave it empty to post in the channel itself.', 'social-dispatch' ) );
+		if ( 1 !== preg_match( self::ID, $channel ) ) {
+			throw new ConnectException( esc_html__( 'A channel ID is a number. Copy it from Discord with Developer Mode on.', 'social-dispatch' ) );
 		}
 
-		$response = $this->api->send( 'GET', self::BASE . $match[1] . '/' . $match[2] );
+		$headers  = ServerEvents::headers( $token );
+		$response = $this->api->send( 'GET', self::CHANNELS . $channel, array( 'headers' => $headers ) );
 		if ( $response instanceof Failure ) {
 			// The message is escaped where it is shown.
 			$error = ConnectException::from( $response );
 			throw $error;
 		}
-		$webhook = $response->json();
-		if ( ! $response->ok() || Data::str( $webhook, 'id' ) !== $match[1] ) {
-			throw new ConnectException( esc_html__( 'Discord does not recognise that webhook. Copy the URL again from the channel settings.', 'social-dispatch' ) );
+		if ( 401 === $response->status ) {
+			throw new ConnectException( esc_html__( 'Discord does not accept that bot token. Reset the token in the Developer Portal and paste the new one.', 'social-dispatch' ) );
+		}
+		$found = $response->json();
+		$guild = Data::str( $found, 'guild_id' );
+		if ( ! $response->ok() || Data::str( $found, 'id' ) !== $channel || 1 !== preg_match( self::ID, $guild ) ) {
+			throw new ConnectException( esc_html__( 'The bot cannot see that channel. Invite the bot to the server, add it to the channel if the channel is private, and check the channel ID.', 'social-dispatch' ) );
+		}
+		$type = Data::int( $found, 'type' );
+		if ( in_array( $type, self::THREADS_ONLY, true ) ) {
+			throw new ConnectException( esc_html__( 'That is a forum or media channel, which only holds threads. Use the ID of the thread to post in: right-click the thread and choose Copy Thread ID.', 'social-dispatch' ) );
+		}
+		if ( ! in_array( $type, self::POSTABLE, true ) ) {
+			throw new ConnectException( esc_html__( 'Messages cannot be posted in that kind of channel. Choose a text or announcement channel, or a thread.', 'social-dispatch' ) );
 		}
 
-		$name = Data::str( $webhook, 'name' );
+		// The server's name is only for the label; the account works without it.
+		$server = $this->api->send( 'GET', self::GUILDS . $guild, array( 'headers' => $headers ) );
+		$place  = $server instanceof Failure || ! $server->ok() ? '' : Data::str( $server->json(), 'name' );
+		$name   = Data::str( $found, 'name' );
+		$name   = '' === $name ? __( 'Discord channel', 'social-dispatch' ) : '#' . $name;
 		return array(
 			new ConnectedAccount(
-				$match[1],
-				'' === $name ? __( 'Discord webhook', 'social-dispatch' ) : $name,
-				array( 'token' => $match[2] ),
+				$channel,
+				/* translators: 1: channel name, 2: server name. */
+				'' === $place ? $name : sprintf( __( '%1$s in %2$s', 'social-dispatch' ), $name, $place ),
+				array( 'token' => $token ),
 				null,
 				array(
-					'thread_id' => $thread,
-					'guild_id'  => Data::str( $webhook, 'guild_id' ),
+					'kind'      => self::BOT,
+					'guild_id'  => $guild,
+					// Emptied for an account whose webhook posted in a thread: a bot posts in a thread by giving the thread's ID as the channel.
+					'thread_id' => '',
 				)
 			),
 		);
 	}
 
 	/**
-	 * Checks content against Discord's limits.
+	 * Checks content against Discord's limits: an event's when the target makes one, a message's otherwise.
 	 *
 	 * @since 0.2.0
 	 *
@@ -304,11 +416,14 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	 * @return list<string> Problems.
 	 */
 	public function validate( Content $content ): array {
+		if ( null !== $content->event ) {
+			return $this->events->validate( $content );
+		}
 		return Validator::problems( $content, $this->capabilities(), $content->message_text() );
 	}
 
 	/**
-	 * Posts a message.
+	 * Posts a message in the account's channel, or makes an event in its server.
 	 *
 	 * @since 0.2.0
 	 *
@@ -317,15 +432,20 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	 * @return PublishResult Done or failed; Discord never leaves a post pending.
 	 */
 	public function publish( Content $content, Connection $connection ): PublishResult {
-		$query = array( 'wait' => 'true' );
-		if ( '' !== $connection->setting( 'thread_id' ) ) {
-			$query['thread_id'] = $connection->setting( 'thread_id' );
+		$retired = self::retired( $connection );
+		if ( null !== $retired ) {
+			return PublishResult::failed( $retired );
 		}
-		$url     = add_query_arg( $query, $this->webhook( $connection ) );
+		if ( null !== $content->event ) {
+			return $this->events->publish( $content, $connection );
+		}
+
+		$url     = self::CHANNELS . rawurlencode( $connection->account->remote_id ) . '/messages';
+		$headers = ServerEvents::headers( $connection->credential( 'token' ) );
 		$payload = self::payload( $content );
 
 		if ( array() === $content->media ) {
-			$response = $this->api->json( 'POST', $url, $payload );
+			$response = $this->api->json( 'POST', $url, $payload, $headers );
 		} else {
 			$files       = array();
 			$attachments = array();
@@ -353,7 +473,7 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 				'POST',
 				$url,
 				array(
-					'headers' => array( 'Content-Type' => $encoded['content_type'] ),
+					'headers' => array( 'Content-Type' => $encoded['content_type'] ) + $headers,
 					'body'    => $encoded['body'],
 					'upload'  => true,
 				)
@@ -363,14 +483,14 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 		if ( $response instanceof Failure ) {
 			return PublishResult::failed( $response );
 		}
-		$message = $response->json();
-		$id      = Data::str( $message, 'id' );
-		if ( ! $response->ok() || 1 !== preg_match( '/\A\d{5,25}\z/', $id ) ) {
+		$id = Data::str( $response->json(), 'id' );
+		if ( ! $response->ok() || 1 !== preg_match( self::ID, $id ) ) {
 			return PublishResult::failed( self::failure( $response ) );
 		}
 		$guild   = $connection->setting( 'guild_id' );
-		$channel = Data::str( $message, 'channel_id' );
-		$linked  = 1 === preg_match( '/\A\d{5,25}\z/', $guild ) && 1 === preg_match( '/\A\d{5,25}\z/', $channel );
+		$channel = $connection->account->remote_id;
+		$linked  = 1 === preg_match( self::ID, $guild ) && 1 === preg_match( self::ID, $channel );
+		// The address names the channel, which is how a later edit or delete finds the message again.
 		return PublishResult::done( $id, $linked ? "https://discord.com/channels/$guild/$channel/$id" : '' );
 	}
 
@@ -389,7 +509,7 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * Changes a message's text and embed. Its files stay as they are.
+	 * Changes a message's text and embed, or an event. A message's files stay as they are.
 	 *
 	 * @since 0.2.0
 	 *
@@ -399,7 +519,14 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	 * @return Result Success or failure.
 	 */
 	public function edit( Target $target, Content $content, Connection $connection ): Result {
-		$response = $this->api->json( 'PATCH', $this->message_url( $target, $connection ), self::payload( $content, true ) );
+		$retired = self::retired( $connection );
+		if ( null !== $retired ) {
+			return Result::failed( $retired );
+		}
+		if ( null !== $content->event ) {
+			return $this->events->edit( $target, $content, $connection );
+		}
+		$response = $this->api->json( 'PATCH', self::message_url( $target, $connection ), self::payload( $content, true ), ServerEvents::headers( $connection->credential( 'token' ) ) );
 		if ( $response instanceof Failure ) {
 			return Result::failed( $response );
 		}
@@ -416,16 +543,41 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	 * @return Result Success, also when the message was already gone.
 	 */
 	public function delete( Target $target, Connection $connection ): Result {
-		$response = $this->api->send( 'DELETE', $this->message_url( $target, $connection ) );
+		$retired = self::retired( $connection );
+		if ( null !== $retired ) {
+			return Result::failed( $retired );
+		}
+		$response = $this->api->send( 'DELETE', self::message_url( $target, $connection ), array( 'headers' => ServerEvents::headers( $connection->credential( 'token' ) ) ) );
 		if ( $response instanceof Failure ) {
 			return Result::failed( $response );
 		}
-		$gone = 404 === $response->status && self::UNKNOWN_WEBHOOK !== Data::int( $response->json(), 'code' );
-		return $response->ok() || $gone ? Result::ok() : Result::failed( self::failure( $response ) );
+		$code = Data::int( $response->json(), 'code' );
+		if ( $response->ok() || ( 404 === $response->status && self::UNKNOWN_MESSAGE === $code ) ) {
+			return Result::ok();
+		}
+		if ( self::MISSING_PERMISSIONS === $code ) {
+			// A bot deletes its own messages freely; this is a message the account's former webhook posted.
+			return Result::failed( Failure::permanent( __( 'The bot may not delete this message. A message that was posted before the account was connected with a bot can only be deleted by a bot whose role has the Manage Messages permission. Give it that permission in Discord and try again, or delete the message in Discord.', 'social-dispatch' ) ) );
+		}
+		return Result::failed( self::failure( $response ) );
 	}
 
 	/**
-	 * Checks that the webhook still exists.
+	 * Deletes an event from the account's server.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Target     $target     The target, pointing at the event.
+	 * @param Connection $connection The account.
+	 * @return Result Success, also when the event was already gone.
+	 */
+	public function delete_event( Target $target, Connection $connection ): Result {
+		$retired = self::retired( $connection );
+		return null !== $retired ? Result::failed( $retired ) : $this->events->delete( $target, $connection );
+	}
+
+	/**
+	 * Checks that the bot still sees the channel.
 	 *
 	 * @since 0.2.0
 	 *
@@ -433,7 +585,11 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	 * @return Result Success or failure.
 	 */
 	public function check_health( Connection $connection ): Result {
-		$response = $this->api->send( 'GET', $this->webhook( $connection ) );
+		$retired = self::retired( $connection );
+		if ( null !== $retired ) {
+			return Result::failed( $retired );
+		}
+		$response = $this->api->send( 'GET', self::CHANNELS . rawurlencode( $connection->account->remote_id ), array( 'headers' => ServerEvents::headers( $connection->credential( 'token' ) ) ) );
 		if ( $response instanceof Failure ) {
 			return Result::failed( $response );
 		}
@@ -528,33 +684,50 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * The account's webhook URL, always on discord.com.
+	 * Why an account that was connected with a webhook does nothing.
 	 *
-	 * @since 0.2.0
+	 * Webhooks are no longer used (since 2.0.0), and a webhook's token is not
+	 * a bot's, so there is nothing to call Discord with. An `auth` failure is
+	 * what marks an account as needing reconnection and tells administrators.
+	 *
+	 * @since 2.0.0
 	 *
 	 * @param Connection $connection The account.
-	 * @return string The URL.
+	 * @return Failure|null The failure; null for an account connected with a bot.
 	 */
-	private function webhook( Connection $connection ): string {
-		return self::BASE . rawurlencode( $connection->account->remote_id ) . '/' . rawurlencode( $connection->credential( 'token' ) );
+	private static function retired( Connection $connection ): ?Failure {
+		if ( self::BOT === $connection->setting( 'kind' ) ) {
+			return null;
+		}
+		return Failure::auth( __( 'This Discord account was connected with a webhook, which Social Dispatch no longer uses. Reconnect it with a bot token and the channel\'s ID. Its permissions and history are kept.', 'social-dispatch' ) );
 	}
 
 	/**
 	 * The URL of a target's live message.
 	 *
+	 * The message is looked for in the channel its own address names, and in
+	 * the account's channel when it has none. They differ for a message sent
+	 * before the account was reconnected to another channel, and for one its
+	 * former webhook posted in a thread.
+	 *
 	 * @since 0.2.0
 	 *
 	 * @param Target     $target     The target.
 	 * @param Connection $connection The account.
-	 * @return string The URL.
+	 * @return string The URL, always on discord.com.
 	 */
-	private function message_url( Target $target, Connection $connection ): string {
-		$url = $this->webhook( $connection ) . '/messages/' . rawurlencode( $target->remote_id ?? '' );
-		return '' === $connection->setting( 'thread_id' ) ? $url : add_query_arg( 'thread_id', $connection->setting( 'thread_id' ), $url );
+	private static function message_url( Target $target, Connection $connection ): string {
+		$message = $target->remote_id ?? '';
+		$channel = $connection->account->remote_id;
+		$found   = array();
+		if ( 1 === preg_match( '#\Ahttps://discord\.com/channels/\d{5,25}/(\d{5,25})/(\d{5,25})\z#', $target->remote_url ?? '', $found ) && $found[2] === $message ) {
+			$channel = $found[1];
+		}
+		return self::CHANNELS . rawurlencode( $channel ) . '/messages/' . rawurlencode( $message );
 	}
 
 	/**
-	 * Classifies an unsuccessful Discord response.
+	 * Classifies an unsuccessful Discord response to a call about the channel or a message.
 	 *
 	 * @since 0.2.0
 	 *
@@ -563,8 +736,21 @@ final class DiscordAdapter implements Adapter, AuthStrategy {
 	 */
 	private static function failure( Response $response ): Failure {
 		$body = $response->json();
-		if ( 401 === $response->status || ( 404 === $response->status && self::UNKNOWN_WEBHOOK === Data::int( $body, 'code' ) ) ) {
-			return Failure::auth( __( 'Discord no longer has this webhook. It was probably deleted in Discord. Reconnect the account with a new webhook URL.', 'social-dispatch' ) );
+		$code = Data::int( $body, 'code' );
+		if ( 401 === $response->status ) {
+			return Failure::auth( __( 'Discord no longer accepts this bot token. It was probably reset. Reconnect the account with the new token.', 'social-dispatch' ) );
+		}
+		if ( self::UNKNOWN_CHANNEL === $code ) {
+			return Failure::auth( __( 'Discord no longer has this channel. It was probably deleted. Reconnect the account with another channel.', 'social-dispatch' ) );
+		}
+		if ( self::MISSING_ACCESS === $code ) {
+			return Failure::auth( __( 'The bot can no longer see this channel. Invite the bot to the server again, or add it to the channel if the channel is private, then check the account.', 'social-dispatch' ) );
+		}
+		if ( self::MISSING_PERMISSIONS === $code ) {
+			return Failure::permanent( __( 'The bot may not post in this channel. Give its role the Send Messages, Embed Links and Attach Files permissions there (and Send Messages in Threads for a thread), then try again.', 'social-dispatch' ) );
+		}
+		if ( self::NOT_THE_AUTHOR === $code ) {
+			return Failure::permanent( __( 'Discord only lets a bot change its own messages, and this one was posted before the account was connected with a bot. Change it in Discord, or delete it and share again.', 'social-dispatch' ) );
 		}
 		$failure = Api::failure( $response, Data::str( $body, 'message' ) );
 		$wait    = Data::arr( $body )['retry_after'] ?? null;

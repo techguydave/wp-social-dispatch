@@ -75,14 +75,20 @@ export function changedSettings( stored, draft ) {
 export function pendingSettings( data, draft ) {
 	const { limits } = data;
 	const days = Number( draft.audit_retention_days );
+	// Since 2.0.0. A draft from before the server sent the setting keeps the stored value.
+	const dates = Number( draft.event_window ?? data.settings.event_window );
 	const valid =
 		Number.isInteger( days ) &&
 		days >= limits.audit_retention_min &&
-		days <= limits.audit_retention_max;
+		days <= limits.audit_retention_max &&
+		Number.isInteger( dates ) &&
+		dates >= limits.event_window_min &&
+		dates <= limits.event_window_max;
 	return {
 		changed: changedSettings( data.settings, {
 			...draft,
 			audit_retention_days: days,
+			event_window: dates,
 		} ),
 		valid,
 	};
@@ -132,6 +138,8 @@ export function rotatedText( result ) {
 export function GeneralSettings( { data, draft, onChange, busy, onRotate } ) {
 	const { limits, encryption } = data;
 	const set = onChange;
+	// Since 2.0.0: post types that belong to an events plugin, post type to the plugin's name.
+	const eventTypes = data.event_types || {};
 
 	return (
 		<Card className="socdis-settings">
@@ -158,7 +166,19 @@ export function GeneralSettings( { data, draft, onChange, busy, onRotate } ) {
 						<CheckboxControl
 							key={ type.name }
 							__nextHasNoMarginBottom
-							label={ type.label }
+							label={
+								eventTypes[ type.name ]
+									? sprintf(
+											/* translators: 1: name of a content type, such as Events, 2: name of an events plugin. */
+											__(
+												'%1$s (events of %2$s)',
+												'social-dispatch'
+											),
+											type.label,
+											eventTypes[ type.name ]
+										)
+									: type.label
+							}
 							checked={ draft.post_types.includes( type.name ) }
 							disabled={ busy }
 							onChange={ ( on ) =>
@@ -232,6 +252,32 @@ export function GeneralSettings( { data, draft, onChange, busy, onRotate } ) {
 						set( 'audit_retention_days', value )
 					}
 				/>
+				{ Object.keys( eventTypes ).length > 0 && (
+					<TextControl
+						__nextHasNoMarginBottom
+						__next40pxDefaultSize
+						className="socdis-settings__days"
+						type="number"
+						min={ limits.event_window_min }
+						max={ limits.event_window_max }
+						label={ __(
+							'Dates of a repeating event to keep on a platform',
+							'social-dispatch'
+						) }
+						help={ sprintf(
+							/* translators: 1: fewest dates, 2: most dates. */
+							__(
+								'Between %1$d and %2$d. A repeating event shared to a Discord server or a Ride with GPS club is made there one date at a time: this many dates ahead, with a new one added as each passes.',
+								'social-dispatch'
+							),
+							limits.event_window_min,
+							limits.event_window_max
+						) }
+						value={ String( draft.event_window ?? '' ) }
+						disabled={ busy }
+						onChange={ ( value ) => set( 'event_window', value ) }
+					/>
+				) }
 				<ToggleControl
 					__nextHasNoMarginBottom
 					label={ __(

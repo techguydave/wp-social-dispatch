@@ -17,6 +17,7 @@ namespace SocialDispatch\Rest;
 
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Audit\AuditLog;
+use SocialDispatch\Events\EventContent;
 use SocialDispatch\Permissions\Action;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\Permissions\TargetAbility;
@@ -296,8 +297,18 @@ final class TargetsController extends Controller {
 		}
 		$user_id = get_current_user_id();
 		if ( State::Sent === $target->state ) {
-			// A live post's files cannot be swapped, so its media and how each image was prepared stay as sent; its text, link and embed (since 1.5.0) can change.
-			$override = array_intersect_key( $override, array_flip( array( 'text', 'link', 'embed' ) ) ) + array_intersect_key( $target->override ?? array(), array_flip( array( 'media', 'alt', 'edits' ) ) );
+			// A live post's files cannot be swapped, so its media and how each image was prepared stay as sent; its text, link, embed (since 1.5.0) and event details (since 2.0.0) can change.
+			$override = array_intersect_key( $override, array_flip( array( 'text', 'link', 'embed', 'event' ) ) ) + array_intersect_key( $target->override ?? array(), array_flip( array( 'media', 'alt', 'edits' ) ) );
+			// What an event went out as (an event, a message or both) stays as sent too: it is what is live on the platform.
+			$event = is_array( $override['event'] ?? null ) ? $override['event'] : array();
+			$sent  = EventContent::settings( ( $target->override ?? array() )['event'] ?? null )['as'] ?? null;
+			unset( $event['as'], $override['event'] );
+			if ( null !== $sent ) {
+				$event['as'] = $sent;
+			}
+			if ( array() !== $event ) {
+				$override['event'] = $event;
+			}
 			return $this->respond( $this->workflow->apply( $id, Transition::Edit, $user_id, array( 'override' => $override ) ) );
 		}
 

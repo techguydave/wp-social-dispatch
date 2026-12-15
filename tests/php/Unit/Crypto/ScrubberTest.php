@@ -42,6 +42,10 @@ final class ScrubberTest extends TestCase {
 			'https://discord.com/api/webhooks/123456/AbC_def-9?wait=true' => 'https://discord.com/api/webhooks/123456/[redacted]?wait=true',
 			'https://discordapp.com/api/v10/webhooks/1/x'  => 'https://discordapp.com/api/v10/webhooks/1/[redacted]',
 			'password: hunter2'                            => 'password: [redacted]',
+			// Since 2.0.0: a Discord bot token, wherever it turns up.
+			'Authorization: Bot ' . str_repeat( 'a', 24 ) . '.' . str_repeat( 'b', 6 ) . '.' . str_repeat( 'c', 30 ) . ' sent' => 'Authorization: Bot [redacted] sent',
+			'The bot may not post in this channel.'        => 'The bot may not post in this channel.',
+			'https://example.org/uploads/a-photo-of-the-spring-ride.final.jpg' => 'https://example.org/uploads/a-photo-of-the-spring-ride.final.jpg',
 			'Nothing secret about a 2026-12-14 post'       => 'Nothing secret about a 2026-12-14 post',
 		);
 		foreach ( $cases as $input => $expected ) {

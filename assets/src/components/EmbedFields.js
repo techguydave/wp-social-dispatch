@@ -4,7 +4,10 @@
  *
  * The title and description follow the shared post until the author changes
  * them; the link and image are the account's own link and first image, set
- * in the fields above.
+ * in the fields above. Where the post gives neither a title nor a
+ * description (a social post written in the plugin, or a link to another
+ * site), turning the switch on fills them from the text already typed (since
+ * 2.0.0), so the card does not start out blank.
  */
 
 /**
@@ -93,6 +96,36 @@ export function embedOverride( embed ) {
 }
 
 /**
+ * Makes an embed of the text an account already posts.
+ *
+ * The first line becomes the title, which is what opens the account's link,
+ * and the rest the description. A first line too long for a title is body
+ * text, so all of it becomes the description.
+ *
+ * @param {string} text The text the account posts.
+ * @return {{title: ?string, description: ?string, color: null}} The embed's fields; null where the text gives nothing.
+ */
+export function embedFromText( text ) {
+	const lines = String( text || '' )
+		.trim()
+		.split( /\r?\n/ );
+	const first = lines[ 0 ].trim();
+	if ( Array.from( first ).length > EMBED_LIMITS.title ) {
+		return {
+			title: null,
+			description: lines.join( '\n' ).trim(),
+			color: null,
+		};
+	}
+	const rest = lines.slice( 1 ).join( '\n' ).trim();
+	return {
+		title: first === '' ? null : first,
+		description: rest === '' ? null : rest,
+		color: null,
+	};
+}
+
+/**
  * Shows how much of a limit a field uses.
  *
  * @param {Object} props       Component props.
@@ -127,6 +160,7 @@ function Count( { value, limit } ) {
  * @param {Object}                               props          Component props.
  * @param {?Object}                              props.embed    The embed, as `storedEmbed()` shapes it; null when off.
  * @param {{title: string, description: string}} props.defaults What the title and description show when left alone.
+ * @param {string}                               props.text     The text the account posts, which fills a card that would start out blank.
  * @param {boolean}                              props.hasLink  Whether the account posts a link, which the title then opens.
  * @param {boolean}                              props.hasImage Whether the account posts an image, which the card then shows.
  * @param {(embed: ?Object) => void}             props.onChange Called with the new embed, or null to turn it off.
@@ -135,6 +169,7 @@ function Count( { value, limit } ) {
 export function EmbedFields( {
 	embed,
 	defaults,
+	text = '',
 	hasLink,
 	hasImage,
 	onChange,
@@ -143,6 +178,18 @@ export function EmbedFields( {
 	const title = on ? ( embed.title ?? defaults.title ) : '';
 	const description = on ? ( embed.description ?? defaults.description ) : '';
 	const change = ( fields ) => onChange( { ...embed, ...fields } );
+	// Blank boxes are filled from what is already typed; boxes the post fills keep following the post.
+	const blank = ! defaults.title && ! defaults.description;
+
+	/**
+	 * The embed as it starts when the switch is turned on.
+	 *
+	 * @return {Object} Its fields: taken from the text where the card would be blank, otherwise all following the post.
+	 */
+	const turnedOn = () =>
+		blank
+			? embedFromText( text )
+			: { title: null, description: null, color: null };
 
 	return (
 		<div className="socdis-embed-fields">
@@ -155,11 +202,7 @@ export function EmbedFields( {
 				) }
 				checked={ on }
 				onChange={ ( checked ) =>
-					onChange(
-						checked
-							? { title: null, description: null, color: null }
-							: null
-					)
+					onChange( checked ? turnedOn() : null )
 				}
 			/>
 			{ on && (

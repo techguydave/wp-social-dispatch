@@ -18,6 +18,7 @@ namespace SocialDispatch\Rest;
 use SocialDispatch\Access\MetaCapabilities;
 use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Accounts\AccountRepository;
+use SocialDispatch\Events\EventContent;
 use SocialDispatch\Permissions\Action;
 use SocialDispatch\Permissions\TargetAbility;
 use SocialDispatch\PostTypes\Records;
@@ -51,6 +52,7 @@ final class ItemsController extends Controller {
 	 * @param AccountRepository $accounts   Accounts.
 	 * @param TargetAuthorizer  $authorizer Permission checks.
 	 * @param TargetPresenter   $presenter  Target serialisation.
+	 * @param EventContent|null $events     Tells events and the accounts that make them from the rest; since 2.0.0.
 	 */
 	public function __construct(
 		private readonly Workflow $workflow,
@@ -58,6 +60,7 @@ final class ItemsController extends Controller {
 		private readonly AccountRepository $accounts,
 		private readonly TargetAuthorizer $authorizer,
 		private readonly TargetPresenter $presenter,
+		private readonly ?EventContent $events = null,
 	) {
 	}
 
@@ -247,6 +250,10 @@ final class ItemsController extends Controller {
 			return self::denied();
 		}
 		$item = Records::item_for( $post->ID );
+		// An account that makes events has nothing to make of a post that is not an event. Said only to someone who could add the account; anyone else gets the Workflow's refusal below.
+		if ( null !== $this->events && $this->events->events_only( $account ) && ! $this->events->is_event( $post->ID ) && $this->authorizer->can_create( $user->ID, $account, $item > 0 ? $item : $post->ID ) ) {
+			return new WP_Error( 'socdis_events_only', __( 'This account makes events only. Share an event from an events plugin with it.', 'social-dispatch' ), array( 'status' => 400 ) );
+		}
 		if ( 0 === $item ) {
 			// Nobody gets an empty record: without the right to add this account, the Workflow refuses on the post itself and audits it.
 			$item = $this->authorizer->can_create( $user->ID, $account, $post->ID ) ? Records::ensure( $post->ID, $user->ID ) : $post->ID;
@@ -430,7 +437,12 @@ final class ItemsController extends Controller {
 		}
 
 		$available = array();
+		$is_event  = null !== $this->events && $this->events->is_event( $post->ID );
 		foreach ( $this->accounts->all() as $account ) {
+			// Accounts that make nothing but events are offered for events only.
+			if ( ! $is_event && null !== $this->events && $this->events->events_only( $account->id ) ) {
+				continue;
+			}
 			if ( ! in_array( $account->id, $used, true ) && $this->authorizer->can_create( $user_id, $account->id, $record > 0 ? $record : $post->ID ) ) {
 				$available[] = $account->to_public_array();
 			}
@@ -445,6 +457,8 @@ final class ItemsController extends Controller {
 				'source_id'          => $source,
 				'source_edit_url'    => $source > 0 && $can_edit ? (string) get_edit_post_link( $source, 'raw' ) : '',
 				'is_social_post'     => $social,
+				// Since 2.0.0: whether the shared post is an event of an events plugin.
+				'is_event'           => $is_event,
 				'title'              => TargetPresenter::item_title( $record > 0 ? $record : $post->ID ),
 				// The text of someone else's draft is content: only its editors and those who may view a target's content get it, and the latter read it from the target.
 				'text'               => $social && $can_edit ? $post->post_content : null,
@@ -493,6 +507,7 @@ final class ItemsController extends Controller {
 				'source_id'          => Records::source( $record ),
 				'source_edit_url'    => '',
 				'is_social_post'     => false,
+				'is_event'           => false,
 				'title'              => TargetPresenter::item_title( $record ),
 				'text'               => null,
 				'can_edit'           => false,

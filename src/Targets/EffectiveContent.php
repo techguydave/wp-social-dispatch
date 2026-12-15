@@ -15,6 +15,7 @@ namespace SocialDispatch\Targets;
 
 use SocialDispatch\Adapters\Embed;
 use SocialDispatch\Database\Schema;
+use SocialDispatch\Events\EventContent;
 use SocialDispatch\Media\ImageEdit;
 use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
@@ -31,12 +32,22 @@ use SocialDispatch\Workflow\ContentInspector;
 final class EffectiveContent implements ContentInspector {
 
 	/**
+	 * Builds the resolver.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param EventContent|null $events Reads the event behind an item; null where events play no part.
+	 */
+	public function __construct( private readonly ?EventContent $events = null ) {
+	}
+
+	/**
 	 * The resolved content: text, ordered media attachment IDs, alt text by attachment, and link.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @param Target $target The target.
-	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>, embed?: array{title?: string, description?: string, color?: int}} The content; `edits` only when an image is converted or cropped, `embed` only when the message is sent as an embed.
+	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>, embed?: array{title?: string, description?: string, color?: int}, event?: array<string, mixed>} The content; `edits` only when an image is converted or cropped, `embed` only when the message is sent as an embed, `event` only when the target makes an event.
 	 */
 	public function resolve( Target $target ): array {
 		$base     = self::base( $target->item_id );
@@ -79,6 +90,11 @@ final class EffectiveContent implements ContentInspector {
 		$embed = Embed::settings( $override['embed'] ?? null );
 		if ( null !== $embed ) {
 			$resolved['embed'] = $embed;
+		}
+		// Since 2.0.0, only for an event shared to an account that makes events: when and where it is are part of what is approved.
+		$event = null === $this->events ? null : $this->events->resolve( $target, $link );
+		if ( null !== $event ) {
+			$resolved['event'] = $event;
 		}
 		return $resolved;
 	}
@@ -154,6 +170,36 @@ final class EffectiveContent implements ContentInspector {
 	}
 
 	/**
+	 * A post's title as plain text, the way its author typed it.
+	 *
+	 * `get_the_title()` gives the title as a web page shows it: with curly
+	 * quotes and dashes as HTML entities (`&#8211;`), and with "Private:" in
+	 * front. A platform takes text, not HTML, and would show those entities
+	 * letter by letter.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param \WP_Post $post The post.
+	 * @return string The title without tags, with its HTML entities turned into the characters they stand for.
+	 */
+	public static function plain_title( \WP_Post $post ): string {
+		return self::plain( $post->post_title );
+	}
+
+	/**
+	 * Turns a piece of a post into plain text.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param string $html Text as WordPress stores it, which may hold tags and HTML entities.
+	 * @return string The text without tags, with its HTML entities turned into the characters they stand for.
+	 */
+	public static function plain( string $html ): string {
+		// Tags go first, so that a tag an author typed as text (`&lt;b&gt;`) stays text.
+		return trim( html_entity_decode( wp_strip_all_tags( $html, true ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+	}
+
+	/**
 	 * The item's base content.
 	 *
 	 * @since 0.2.0
@@ -184,7 +230,7 @@ final class EffectiveContent implements ContentInspector {
 		}
 		$link = get_permalink( $post );
 		return array(
-			'text'  => get_the_title( $post ),
+			'text'  => self::plain_title( $post ),
 			'media' => $thumbnail > 0 ? array( $thumbnail ) : array(),
 			'link'  => false === $link ? '' : $link,
 		);

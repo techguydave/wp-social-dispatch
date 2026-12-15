@@ -51,6 +51,51 @@ import { TargetCard, isChanged, overrideFor, storedEdit } from './TargetCard';
 export const ITEM_EVENT = 'socdis-item-changed';
 
 /**
+ * Loads the accounts a post is shared to, and keeps them current while an
+ * item panel on the same screen changes them.
+ *
+ * @param {number}  postId  The post.
+ * @param {boolean} isNew   Whether the post was never saved, so it cannot be shared yet.
+ * @param {number}  refresh Change it to load the accounts again.
+ * @return {?Object[]} The targets; null while loading, or when the user may not see the item.
+ */
+export function useItemTargets( postId, isNew = false, refresh = 0 ) {
+	const [ targets, setTargets ] = useState( null );
+
+	useEffect( () => {
+		if ( isNew || ! postId ) {
+			return undefined;
+		}
+		let current = true;
+		get( `/items/${ postId }` )
+			.then( ( item ) => current && setTargets( item.targets ) )
+			.catch( () => current && setTargets( null ) );
+		/**
+		 * Takes the item from the panel when it loads or changes it.
+		 *
+		 * @param {Event} event The panel's event, carrying the item.
+		 * @return {void}
+		 */
+		const follow = ( event ) => {
+			const { detail } = event;
+			if (
+				detail &&
+				( detail.id === postId || detail.source_id === postId )
+			) {
+				setTargets( detail.targets );
+			}
+		};
+		window.addEventListener( ITEM_EVENT, follow );
+		return () => {
+			current = false;
+			window.removeEventListener( ITEM_EVENT, follow );
+		};
+	}, [ postId, isNew, refresh ] );
+
+	return targets;
+}
+
+/**
  * Describes what "publish" did, for a notice.
  *
  * @param {Object} result The API response, with `done` and `skipped` lists.

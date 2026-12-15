@@ -83,12 +83,13 @@ final class Uninstaller {
 
 		// Queued jobs go first, so none runs against a table that no longer exists.
 		if ( function_exists( 'as_unschedule_all_actions' ) ) {
-			foreach ( array( 'socdis_job_send', 'socdis_job_poll', 'socdis_job_edit', 'socdis_job_delete', 'socdis_job_health', 'socdis_job_prune_audit' ) as $hook ) {
-				as_unschedule_all_actions( $hook, array(), 'social-dispatch' );
+			foreach ( array( 'socdis_job_send', 'socdis_job_poll', 'socdis_job_edit', 'socdis_job_delete', 'socdis_job_health', 'socdis_job_prune_audit', 'socdis_job_events' ) as $hook ) {
+				// By hook alone: asked by hook and group together, Action Scheduler would only match jobs queued without arguments.
+				as_unschedule_all_actions( $hook );
 			}
 		}
 
-		foreach ( array( 'socdis_accounts', 'socdis_targets', 'socdis_grants', 'socdis_audit_log' ) as $table ) {
+		foreach ( array( 'socdis_accounts', 'socdis_targets', 'socdis_grants', 'socdis_audit_log', 'socdis_event_occurrences' ) as $table ) {
 			$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $wpdb->prefix . $table ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange -- removing the plugin's own tables is the point of uninstalling with data removal on.
 		}
 
@@ -107,6 +108,8 @@ final class Uninstaller {
 		// Their kind and source go with each record; this also catches any left on a post that changed type.
 		delete_post_meta_by_key( 'socdis_kind' );
 		delete_post_meta_by_key( 'socdis_source' );
+		// Since 2.0.0: the updates of live events that were waiting for approval.
+		delete_post_meta_by_key( 'socdis_event_review' );
 
 		// The media collection (since 1.4.0): its term, and which attachments were in it. The attachments themselves stay in the Media Library.
 		$term_taxonomy_ids = $wpdb->get_col( $wpdb->prepare( 'SELECT term_taxonomy_id FROM %i WHERE taxonomy = %s', $wpdb->term_taxonomy, 'socdis_media_collection' ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- the taxonomy is not registered while uninstalling, so the term API cannot remove it.

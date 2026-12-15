@@ -1387,3 +1387,121 @@
 		width: 14px;
 	}
 }
+
+// An event as an events account lists it, and the dates of an event with what became of each. Since 2.0.0.
+.socdis-event-card {
+	background: #fff;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+	overflow: hidden;
+
+	&__cover {
+		aspect-ratio: 5 / 2;
+		display: block;
+		object-fit: cover;
+		width: 100%;
+	}
+
+	&__body {
+		padding: 12px 14px;
+
+		p {
+			margin: 0 0 6px;
+		}
+	}
+
+	&__when {
+		color: #50575e;
+		font-size: 12px;
+		font-weight: 600;
+		text-transform: uppercase;
+	}
+
+	&__name {
+		font-size: 16px;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+
+	&__where {
+		color: #50575e;
+	}
+
+	&__text {
+		overflow-wrap: anywhere;
+		white-space: pre-wrap;
+	}
+}
+
+// What an event becomes on an account that also posts messages (since 2.0.0).
+// The box on the classic edit screen, and the dialog it opens.
+.socdis-share-box {
+
+	.socdis-summary {
+
+		&__list li {
+			margin-bottom: 8px;
+		}
+	}
+
+	&__behind {
+		color: #996800;
+		flex-basis: 100%;
+		font-size: 12px;
+	}
+}
+
+// The warning that comes up after a save on the classic edit screen, where the block editor's own toasts do not exist.
+// Fixed to the bottom of the window so it is seen wherever the page is scrolled to; above the admin bar, below a dialog.
+.socdis-toast {
+	bottom: 24px;
+	left: 50%;
+	max-width: calc(100vw - 32px);
+	position: fixed;
+	transform: translateX(-50%);
+	z-index: 99999;
+
+	&__warning {
+		border-left: 4px solid #dba617;
+	}
+}
+
+// The item panel's own sections are white cards, so the dialog behind them is the admin's grey, as on the Social Posts page.
+.socdis-share-modal {
+	background: #f0f0f1;
+}
+
+.socdis-event-choice {
+	margin-bottom: 16px;
+}
+
+.socdis-event-dates {
+	margin: 12px 0;
+
+	&__list {
+		list-style: none;
+		margin: 0 0 8px;
+		padding: 0;
+
+		li {
+			border-top: 1px solid #f0f0f1;
+			margin: 0;
+			padding: 6px 0;
+		}
+	}
+
+	// The words carry the meaning; the weight only sets the status apart from the date.
+	&__status {
+		color: #50575e;
+		font-size: 12px;
+
+		&::before {
+			content: "· ";
+		}
+
+		&--live {
+			color: #1d2327;
+			font-weight: 600;
+		}
+	}
+}

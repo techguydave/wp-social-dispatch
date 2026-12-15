@@ -205,7 +205,13 @@ log and fail the job instead of being uploaded to code scanning.
 - **The `socdis_` prefix** is checked twice. WPCS's `PrefixAllGlobals` sniff
   covers global functions, constants, variables and hooks. The Semgrep rule
   `socdis-prefix` also covers option, transient, meta and scheduled-action keys,
-  which the sniff does not see.
+  which the sniff does not see. Since 2.0.0 the meta rule is two rules: writes
+  (`socdis-prefix-meta-key`) are checked everywhere, and reads
+  (`socdis-prefix-meta-key-read`) everywhere except the three files that read an
+  events plugin's own post meta (`src/Events/EventsManagerSource.php`,
+  `src/Events/EventsCalendarSource.php`, `src/Events/DiviEventsSource.php`),
+  whose keys are that plugin's. No
+  file may write a meta key without the prefix.
 - **Casts and Semgrep.** Semgrep's PHP parser does not reliably keep casts, so
   the `socdis-unescaped-output` rule asks for `absint()` or `intval()` rather than
   `(int)`. PHPCS's `EscapeOutput` sniff is the main escaping check.

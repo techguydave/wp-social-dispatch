@@ -46,6 +46,12 @@ environment, add `define( 'SOCDIS_ENABLE_MOCK_ADAPTER', true );` to its
 `wp-config.php`; a form to add a mock account then appears under
 Settings. Never define it on a live site.
 
+It also loads `tests/e2e/mu-plugins/socdis-e2e-events.php` (since 2.0.0),
+which stands in for an events plugin and an events platform: a post type
+"E2E events" whose posts are events on 1 January 2100 (weekly when the title
+says "weekly"), and the scripted "Fake events" platform of the PHP tests.
+Neither file is in the release ZIP.
+
 A mock account imitates no particular network. The text you type is only its
 label (any name, no `@` needed); the plugin gives it its own internal ID, so
 several mock accounts can exist side by side. Nothing shared to one leaves the

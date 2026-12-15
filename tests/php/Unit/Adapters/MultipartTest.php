@@ -50,6 +50,32 @@ final class MultipartTest extends TestCase {
 	}
 
 	/**
+	 * Rule: a list is sent as one part per value under `name[]`, and a form that takes plain values gets parts without a content type. Since 2.0.0.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_lists_repeat_and_plain_fields_have_no_type(): void {
+		$built = Multipart::build(
+			array(
+				'event[name]'      => 'Ride',
+				'event[route_ids]' => array( '11', '22' ),
+			),
+			array(),
+			'B',
+			''
+		);
+		$this->assertSame(
+			"--B\r\nContent-Disposition: form-data; name=\"event[name]\"\r\n\r\nRide\r\n"
+			. "--B\r\nContent-Disposition: form-data; name=\"event[route_ids][]\"\r\n\r\n11\r\n"
+			. "--B\r\nContent-Disposition: form-data; name=\"event[route_ids][]\"\r\n\r\n22\r\n"
+			. "--B--\r\n",
+			$built['body']
+		);
+	}
+
+	/**
 	 * Rule: quotes, backslashes and line breaks in a file name cannot end the parameter or add a header.
 	 *
 	 * @since 0.2.0

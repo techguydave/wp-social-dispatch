@@ -10,19 +10,20 @@ import { __, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { platformFacts } from '../api';
+import { eventFacts, platformFacts } from '../api';
 import { textLength } from '../labels';
 
 /**
  * Shows how much of a platform's text limit is used.
  *
- * @param {Object} props          Component props.
- * @param {string} props.platform The platform slug.
- * @param {string} props.text     The text.
+ * @param {Object}  props          Component props.
+ * @param {string}  props.platform The platform slug.
+ * @param {string}  props.text     The text.
+ * @param {boolean} props.event    Whether the text is an event's name, which has a limit of its own where a platform also posts messages.
  * @return {?Element} The counter; nothing for a platform without a known limit.
  */
-export function Counter( { platform, text } ) {
-	const facts = platformFacts( platform );
+export function Counter( { platform, text, event = false } ) {
+	const facts = event ? eventFacts( platform ) : platformFacts( platform );
 	if ( ! facts.text_limit ) {
 		return null;
 	}

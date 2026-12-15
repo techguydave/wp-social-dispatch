@@ -20,9 +20,19 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { get, platformFacts, send } from '../api';
+import { eventFacts, get, platformFacts, send } from '../api';
 import { Counter } from './Counter';
 import { EmbedFields, embedOverride, storedEmbed } from './EmbedFields';
+import {
+	EventChoice,
+	EventDates,
+	EventFields,
+	EventMessageFields,
+	EventOutOfDate,
+	EventPreview,
+	eventOverride,
+	storedEvent,
+} from './EventFields';
 import { MediaEdits } from './MediaEdits';
 import { Preview } from './Preview';
 
@@ -126,7 +136,7 @@ export async function pickMedia() {
  * `null` for a field means the target uses the item's own content there.
  *
  * @param {Object} target The target, as the API returned it.
- * @return {{text: ?string, link: ?string, media: ?number[], edits: Object, embed: ?Object}} The overridden fields, how images are converted or cropped for this account (by attachment ID), and the embed (null when off).
+ * @return {{text: ?string, link: ?string, media: ?number[], edits: Object, embed: ?Object, event: Object}} The overridden fields, how images are converted or cropped for this account (by attachment ID), the embed (null when off), and the account's own event description and routes.
  */
 export function storedEdit( target ) {
 	const override = target.override || {};
@@ -141,6 +151,7 @@ export function storedEdit( target ) {
 				? override.edits
 				: {},
 		embed: storedEmbed( override.embed ),
+		event: storedEvent( override.event ),
 	};
 }
 
@@ -169,6 +180,10 @@ export function overrideFor( target, edit ) {
 	}
 	if ( edit.embed ) {
 		override.embed = embedOverride( edit.embed );
+	}
+	const event = edit.event ? eventOverride( edit.event ) : null;
+	if ( event ) {
+		override.event = event;
 	}
 	return override;
 }
@@ -236,7 +251,7 @@ export function keepEdits( edits, ids ) {
  * Tells whether an account's version differs from the item's.
  *
  * @param {Object} edit The fields overridden for this account, as `storedEdit()` shapes them.
- * @return {boolean} True when the text, link or media is the account's own, an image is converted or cropped for it, or it is sent as an embed.
+ * @return {boolean} True when the text, link or media is the account's own, an image is converted or cropped for it, it is sent as an embed, or its event has a description or routes of its own.
  */
 export function isChanged( edit ) {
 	return (
@@ -244,7 +259,8 @@ export function isChanged( edit ) {
 		edit.link !== null ||
 		edit.media !== null ||
 		Object.keys( edit.edits || {} ).length > 0 ||
-		Boolean( edit.embed )
+		Boolean( edit.embed ) ||
+		Boolean( edit.event && eventOverride( edit.event ) )
 	);
 }
 
@@ -275,7 +291,7 @@ export function TargetCard( {
 	onMedia,
 	onSaveLive,
 } ) {
-	const facts = platformFacts( target.platform );
+	const messageFacts = platformFacts( target.platform );
 	const actions = target.actions || [];
 	const canEdit = actions.includes( 'edit_content' );
 	// A live post keeps the media it was sent with: no platform lets it be swapped, and the server ignores it.
@@ -284,18 +300,50 @@ export function TargetCard( {
 		contentOf( target, edit, itemText, mediaInfo );
 	const dirty =
 		JSON.stringify( edit ) !== JSON.stringify( storedEdit( target ) );
+	// Set when the post is an event and the account can make one (since 2.0.0).
+	const possible = target.event || null;
+	const eventEdit = edit.event || storedEvent( null );
+	// An account that also posts messages lets the author choose: an event, a message, or both (since 2.0.0).
+	const as = possible && possible.choice ? eventEdit.as : 'event';
+	// Set only when this account makes an event of the post; the fields below are then the event's.
+	const event = possible && as !== 'message' ? possible : null;
+	const withMessage = Boolean( event ) && as === 'both';
+	const facts = event ? eventFacts( target.platform ) : messageFacts;
+	const announcement = eventEdit.announcement ?? text;
 
 	return (
 		<div className="socdis-target">
 			<div className="socdis-target__fields">
+				{ event && event.out_of_date && live && (
+					<EventOutOfDate
+						series={ event.series }
+						sending={ Boolean( event.sending ) }
+						requested={ event.requested }
+						canEdit={ canEdit }
+						busy={ busy }
+						onUpdate={ onSaveLive }
+					/>
+				) }
+				{ canEdit && possible && possible.choice && (
+					<EventChoice
+						platform={ target.platform }
+						value={ eventEdit }
+						live={ live }
+						onChange={ ( value ) => onEdit( { event: value } ) }
+					/>
+				) }
 				{ canEdit ? (
 					<>
 						<TextareaControl
 							__nextHasNoMarginBottom
-							label={ __(
-								'Text for this account',
-								'social-dispatch'
-							) }
+							label={
+								event
+									? __( 'Event name', 'social-dispatch' )
+									: __(
+											'Text for this account',
+											'social-dispatch'
+										)
+							}
 							value={ text }
 							onChange={ ( value ) =>
 								onEdit( {
@@ -303,19 +351,25 @@ export function TargetCard( {
 										value === inheritedText ? null : value,
 								} )
 							}
-							rows={ 4 }
+							rows={ event ? 2 : 4 }
 						/>
 						<p className="socdis-under">
 							<span className="socdis-muted">
-								{ edit.text === null
-									? __(
-											'Follows the post’s own text.',
-											'social-dispatch'
-										)
-									: __(
-											'Changed for this account.',
-											'social-dispatch'
-										) }{ ' ' }
+								{ edit.text === null &&
+									( event
+										? __(
+												'Follows the event’s title.',
+												'social-dispatch'
+											)
+										: __(
+												'Follows the post’s own text.',
+												'social-dispatch'
+											) ) }
+								{ edit.text !== null &&
+									__(
+										'Changed for this account.',
+										'social-dispatch'
+									) }{ ' ' }
 								{ edit.text !== null && (
 									<Button
 										variant="link"
@@ -323,22 +377,36 @@ export function TargetCard( {
 											onEdit( { text: null } )
 										}
 									>
-										{ __(
-											'Use the post’s text again',
-											'social-dispatch'
-										) }
+										{ event
+											? __(
+													'Use the event’s title again',
+													'social-dispatch'
+												)
+											: __(
+													'Use the post’s text again',
+													'social-dispatch'
+												) }
 									</Button>
 								) }
 							</span>
 							<Counter
 								platform={ target.platform }
 								text={ text }
+								event={ Boolean( event ) }
 							/>
 						</p>
 						<TextControl
 							__next40pxDefaultSize
 							__nextHasNoMarginBottom
 							label={ __( 'Link', 'social-dispatch' ) }
+							help={
+								event
+									? __(
+											'Added under the event’s description.',
+											'social-dispatch'
+										)
+									: undefined
+							}
 							type="url"
 							value={ link }
 							onChange={ ( value ) =>
@@ -369,7 +437,29 @@ export function TargetCard( {
 								</span>
 							</p>
 						) }
-						{ facts.embeds && (
+						{ event && (
+							<EventFields
+								platform={ target.platform }
+								event={ event }
+								value={ eventEdit }
+								onChange={ ( value ) =>
+									onEdit( { event: value } )
+								}
+							/>
+						) }
+						{ withMessage && (
+							<EventMessageFields
+								platform={ target.platform }
+								name={ text }
+								value={ eventEdit }
+								onChange={ ( value ) =>
+									onEdit( { event: value } )
+								}
+							/>
+						) }
+						{ ( withMessage
+							? messageFacts.embeds
+							: facts.embeds ) && (
 							<EmbedFields
 								embed={ edit.embed }
 								defaults={
@@ -378,6 +468,7 @@ export function TargetCard( {
 										description: '',
 									}
 								}
+								text={ withMessage ? announcement : text }
 								hasLink={ Boolean( link ) }
 								hasImage={ Boolean( embed && embed.image ) }
 								onChange={ ( value ) =>
@@ -397,7 +488,9 @@ export function TargetCard( {
 				{ canEdit && ! live && (
 					<>
 						<p className="socdis-label">
-							{ __( 'Media', 'social-dispatch' ) }
+							{ event
+								? __( 'Cover image', 'social-dispatch' )
+								: __( 'Media', 'social-dispatch' ) }
 						</p>
 						{ mediaItems.length > 0 && (
 							<MediaEdits
@@ -495,10 +588,15 @@ export function TargetCard( {
 				{ canEdit && live && (
 					<>
 						<p className="socdis-muted">
-							{ __(
-								'This post is live. Saving changes its text on the platform; its media stays as it was sent.',
-								'social-dispatch'
-							) }
+							{ event
+								? __(
+										'This event is live. Saving changes it on the platform; its cover image stays as it was sent.',
+										'social-dispatch'
+									)
+								: __(
+										'This post is live. Saving changes its text on the platform; its media stays as it was sent.',
+										'social-dispatch'
+									) }
 						</p>
 						<p>
 							<Button
@@ -506,13 +604,33 @@ export function TargetCard( {
 								disabled={ busy || ! dirty }
 								onClick={ onSaveLive }
 							>
-								{ __(
-									'Save and update the live post',
-									'social-dispatch'
-								) }
+								{ event
+									? __(
+											'Save and update the live event',
+											'social-dispatch'
+										)
+									: __(
+											'Save and update the live post',
+											'social-dispatch'
+										) }
 							</Button>
 						</p>
 					</>
+				) }
+				{ event && <EventDates event={ event } /> }
+				{ event && event.message_url && (
+					<p className="socdis-muted">
+						<a
+							href={ event.message_url }
+							target="_blank"
+							rel="noreferrer"
+						>
+							{ __(
+								'View the message posted with this event',
+								'social-dispatch'
+							) }
+						</a>
+					</p>
 				) }
 				{ live && ! canEdit && target.platform_can_edit === false && (
 					<p className="socdis-muted">
@@ -524,16 +642,46 @@ export function TargetCard( {
 				) }
 			</div>
 			<div className="socdis-target__preview">
-				<Preview
-					platform={ target.platform }
-					label={ target.account_label }
-					text={ text }
-					link={ link }
-					media={ mediaItems }
-					title={ itemTitle }
-					embed={ embed }
-					counter={ ! canEdit }
-				/>
+				{ withMessage && (
+					<Preview
+						platform={ target.platform }
+						label={ target.account_label }
+						text={ announcement }
+						link={ link }
+						media={ mediaItems }
+						title={ itemTitle }
+						embed={ embed }
+						counter={ ! canEdit }
+					/>
+				) }
+				{ event ? (
+					<EventPreview
+						platform={ target.platform }
+						label={ target.account_label }
+						name={ text }
+						description={
+							eventEdit.description ?? event.description ?? ''
+						}
+						link={ link }
+						event={ event }
+						cover={
+							mediaItems.find( ( item ) =>
+								String( item.mime || '' ).startsWith( 'image/' )
+							) || null
+						}
+					/>
+				) : (
+					<Preview
+						platform={ target.platform }
+						label={ target.account_label }
+						text={ text }
+						link={ link }
+						media={ mediaItems }
+						title={ itemTitle }
+						embed={ embed }
+						counter={ ! canEdit }
+					/>
+				) }
 			</div>
 		</div>
 	);

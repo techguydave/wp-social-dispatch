@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Adapters;
 
+use SocialDispatch\Events\EventContent;
 use SocialDispatch\Media\ImageEdit;
 use SocialDispatch\Media\Preparer;
 use SocialDispatch\Targets\EffectiveContent;
@@ -30,12 +31,14 @@ final class ContentBuilder {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param EffectiveContent $effective Base content merged with the target's override.
-	 * @param Preparer|null    $preparer  Makes converted and cropped images; since 1.4.0.
+	 * @param EffectiveContent  $effective Base content merged with the target's override.
+	 * @param Preparer|null     $preparer  Makes converted and cropped images; since 1.4.0.
+	 * @param EventContent|null $events    Reads the event behind a target; since 2.0.0.
 	 */
 	public function __construct(
 		private readonly EffectiveContent $effective,
 		private ?Preparer $preparer = null,
+		private readonly ?EventContent $events = null,
 	) {
 	}
 
@@ -49,7 +52,46 @@ final class ContentBuilder {
 	 * @return Content Its content.
 	 */
 	public function build( Target $target, ?Capabilities $caps = null ): Content {
+		return $this->make( $this->effective->resolve( $target ), $target, $caps );
+	}
+
+	/**
+	 * The message that goes out beside a target's event, where its author chose both an event and a message.
+	 *
+	 * It is the post the target would be as a message alone: the same link,
+	 * media and embed, with the event's name as its text unless the author
+	 * wrote one for it.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Target            $target The target.
+	 * @param Capabilities|null $caps   The platform's rules.
+	 * @return Content|null The message; null when the target makes no message beside an event.
+	 */
+	public function announcement( Target $target, ?Capabilities $caps = null ): ?Content {
 		$resolved = $this->effective->resolve( $target );
+		$text     = null === $this->events || ! isset( $resolved['event'] ) ? null : $this->events->announcement( $target, $resolved['text'] );
+		if ( null === $text ) {
+			return null;
+		}
+		unset( $resolved['event'] );
+		$resolved['text'] = $text;
+		return $this->make( $resolved, $target, $caps );
+	}
+
+	/**
+	 * Builds content from what a target resolves to.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>, embed?: array{title?: string, description?: string, color?: int}, event?: array<string, mixed>} $resolved The resolved content.
+	 * @param Target                                                                                                                                                                                                                 $target   The target.
+	 * @param Capabilities|null                                                                                                                                                                                                      $caps     The platform's rules.
+	 * @return Content The content.
+	 */
+	private function make( array $resolved, Target $target, ?Capabilities $caps ): Content {
+		// On a platform that does both, an event's cover follows the event's rules, not a message's.
+		$caps     = isset( $resolved['event'] ) ? $caps?->for_event() : $caps;
 		$edits    = $resolved['edits'] ?? array();
 		$media    = array();
 		$missing  = array();
@@ -75,7 +117,8 @@ final class ContentBuilder {
 
 		$card  = self::link_card( $resolved['link'] );
 		$embed = null;
-		if ( isset( $resolved['embed'] ) ) {
+		// An event is not a message, so it carries no embed; a message that goes out beside it does.
+		if ( isset( $resolved['embed'] ) && ! isset( $resolved['event'] ) ) {
 			$settings = $resolved['embed'];
 			$images   = array_values( array_filter( $media, static fn ( Media $item ): bool => $item->is_image() ) );
 			// Fields the author left alone follow the shared post; the link and the image are the account's own.
@@ -97,7 +140,8 @@ final class ContentBuilder {
 			$card['description'],
 			str_replace( '_', '-', get_locale() ),
 			$problems,
-			$embed
+			$embed,
+			null === $this->events ? null : $this->events->event( $target, $resolved['event'] ?? null )
 		);
 	}
 
@@ -120,8 +164,8 @@ final class ContentBuilder {
 			);
 		}
 		return array(
-			'title'       => wp_strip_all_tags( get_the_title( $post ), true ),
-			'description' => wp_trim_words( wp_strip_all_tags( strip_shortcodes( '' !== $post->post_excerpt ? $post->post_excerpt : $post->post_content ), true ), 40, '…' ),
+			'title'       => EffectiveContent::plain_title( $post ),
+			'description' => wp_trim_words( EffectiveContent::plain( strip_shortcodes( '' !== $post->post_excerpt ? $post->post_excerpt : $post->post_content ) ), 40, '…' ),
 		);
 	}
 

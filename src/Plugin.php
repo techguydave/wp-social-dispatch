@@ -25,6 +25,7 @@ use SocialDispatch\Accounts\ConnectService;
 use SocialDispatch\Adapters\Adapter;
 use SocialDispatch\Adapters\AppCredentials;
 use SocialDispatch\Adapters\Bluesky\BlueskyAdapter;
+use SocialDispatch\Adapters\Capabilities;
 use SocialDispatch\Adapters\ContentBuilder;
 use SocialDispatch\Adapters\ContentValidator;
 use SocialDispatch\Adapters\Discord\DiscordAdapter;
@@ -36,11 +37,13 @@ use SocialDispatch\Adapters\Meta\ThreadsAdapter;
 use SocialDispatch\Adapters\Meta\UnifiedLogin;
 use SocialDispatch\Adapters\Mock\MockAdapter;
 use SocialDispatch\Adapters\Registry;
+use SocialDispatch\Adapters\RideWithGps\RideWithGpsAdapter;
 use SocialDispatch\Admin\HelpTabs;
 use SocialDispatch\Admin\ItemLifecycle;
 use SocialDispatch\Admin\Notices;
 use SocialDispatch\Admin\OAuthCallback;
 use SocialDispatch\Admin\DashboardWidget;
+use SocialDispatch\Admin\ShareBox;
 use SocialDispatch\Admin\SharedTo;
 use SocialDispatch\Admin\SocialPostsScreen;
 use SocialDispatch\Audit\AuditLog;
@@ -49,6 +52,11 @@ use SocialDispatch\Crypto\KeyHealth;
 use SocialDispatch\Crypto\KeyRing;
 use SocialDispatch\Crypto\Rotator;
 use SocialDispatch\Database\Migrator;
+use SocialDispatch\Events\EventContent;
+use SocialDispatch\Events\EventSync;
+use SocialDispatch\Events\EventWatcher;
+use SocialDispatch\Events\OccurrenceRepository;
+use SocialDispatch\Events\Sources;
 use SocialDispatch\Grants\GrantRepository;
 use SocialDispatch\Grants\GrantService;
 use SocialDispatch\Health\AccountMonitor;
@@ -236,6 +244,7 @@ final class Plugin {
 		Records::register();
 		( new SocialPostsScreen( $this->shared_to() ) )->register();
 		add_action( 'admin_init', array( $this->shared_to(), 'register' ) );
+		( new ShareBox( $this->shared_to() ) )->register();
 		( new DashboardWidget() )->register();
 		( new Collection() )->register();
 		$this->meta_capabilities()->register();
@@ -248,6 +257,7 @@ final class Plugin {
 		add_action( ActionSchedulerQueue::EDIT, array( $this, 'run_edit_job' ), 10, 2 );
 		add_action( ActionSchedulerQueue::DELETE, array( $this, 'run_delete_job' ), 10, 3 );
 		add_action( ActionSchedulerQueue::HEALTH, array( $this, 'run_health_job' ) );
+		$this->event_watcher()->register();
 		$this->notifier()->register();
 		( new Notices( $this->notice_store() ) )->register();
 		( new ItemLifecycle( $this->targets(), $this->notice_store(), $this->audit() ) )->register();
@@ -534,6 +544,7 @@ final class Plugin {
 	 * @since 0.1.0
 	 * @since 0.2.0 Also on the "Add" and "Edit Social Post" screens.
 	 * @since 1.1.0 Also on WordPress's Dashboard, for the widget.
+	 * @since 2.0.0 Also on the classic edit screen of a shareable post, for the Social Dispatch box.
 	 *
 	 * @param string $hook_suffix The current admin page's hook suffix.
 	 * @return void
@@ -545,7 +556,7 @@ final class Plugin {
 			return;
 		}
 		$editing = in_array( $hook_suffix, array( 'post.php', 'post-new.php' ), true ) && SocialPostsScreen::is_screen();
-		if ( ! self::is_plugin_screen( $hook_suffix ) && ! $editing ) {
+		if ( ! self::is_plugin_screen( $hook_suffix ) && ! $editing && ! ShareBox::wanted( $hook_suffix ) ) {
 			return;
 		}
 		// Each account's media comes from the Media Library (threat 16), which the block editor already loads for itself.
@@ -581,7 +592,7 @@ final class Plugin {
 	 */
 	public function register_rest_routes(): void {
 		$limiter   = new RateLimiter( new SystemClock() );
-		$presenter = new TargetPresenter( $this->authorizer(), $this->accounts(), new EffectiveContent(), $this->registry() );
+		$presenter = new TargetPresenter( $this->authorizer(), $this->accounts(), $this->effective(), $this->registry(), $this->event_sync() );
 
 		$controllers = array(
 			new AccountsController( $this->accounts(), $this->resolver(), $this->audit(), $this->monitor(), $limiter ),
@@ -589,7 +600,7 @@ final class Plugin {
 			new ConnectController( $this->registry(), $this->connect_service(), $this->app_credentials(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
 			new GrantsController( $this->grant_service(), $this->grants(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
 			new SettingsController( $this->rotator(), $this->audit(), $limiter ),
-			new ItemsController( $this->workflow(), $this->targets(), $this->accounts(), $this->authorizer(), $presenter ),
+			new ItemsController( $this->workflow(), $this->targets(), $this->accounts(), $this->authorizer(), $presenter, $this->event_content() ),
 			new TargetsController( $this->workflow(), $this->targets(), $this->accounts(), $this->resolver(), $presenter, $this->audit(), $limiter ),
 			new MediaController( new Collection() ),
 		);
@@ -697,24 +708,41 @@ final class Plugin {
 		$facts = array();
 		foreach ( $this->registry()->all() as $slug => $adapter ) {
 			$caps           = $adapter->capabilities();
-			$facts[ $slug ] = array(
-				'name'           => $adapter->name(),
-				'text_limit'     => $caps->text_limit,
-				'text_unit'      => $caps->text_unit,
-				'text_bytes'     => $caps->text_bytes,
-				'max_media'      => $caps->max_media,
-				'requires_media' => $caps->requires_media,
-				'can_edit'       => $caps->can_edit,
-				// Since 1.4.0, for the edit screen's Convert and Crop controls.
-				'image_types'    => $caps->image_types,
-				'image_bytes'    => $caps->image_bytes,
-				'ratio_min'      => $caps->image_ratio_min,
-				'ratio_max'      => $caps->image_ratio_max,
-				// Since 1.5.0, for the "Send as an embed" switch.
-				'embeds'         => $caps->embeds,
-			);
+			$facts[ $slug ] = array( 'name' => $adapter->name() ) + self::facts( $caps );
+			// Since 2.0.0, where one account posts messages and makes events: an event's own limits, which replace the message's while a target makes an event.
+			$facts[ $slug ]['event'] = null === $caps->event_rules ? null : self::facts( $caps->event_rules );
 		}
 		return $facts;
+	}
+
+	/**
+	 * The limits of one kind of post, as the screens read them.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Capabilities $caps The platform's rules for a message, or for an event.
+	 * @return array<string, mixed> The facts.
+	 */
+	private static function facts( Capabilities $caps ): array {
+		return array(
+			'text_limit'     => $caps->text_limit,
+			'text_unit'      => $caps->text_unit,
+			'text_bytes'     => $caps->text_bytes,
+			'max_media'      => $caps->max_media,
+			'requires_media' => $caps->requires_media,
+			'can_edit'       => $caps->can_edit,
+			// Since 1.4.0, for the edit screen's Convert and Crop controls.
+			'image_types'    => $caps->image_types,
+			'image_bytes'    => $caps->image_bytes,
+			'ratio_min'      => $caps->image_ratio_min,
+			'ratio_max'      => $caps->image_ratio_max,
+			// Since 1.5.0, for the "Send as an embed" switch.
+			'embeds'         => $caps->embeds,
+			// Since 2.0.0, for an account that makes events: the text is the event's name.
+			'events'         => $caps->events,
+			'event_limit'    => $caps->event_description,
+			'event_routes'   => $caps->event_routes,
+		);
 	}
 
 	/**
@@ -838,6 +866,8 @@ final class Plugin {
 	public function run_health_job(): void {
 		$this->monitor()->run();
 		$this->sync_job()->release_stuck();
+		// Since 2.0.0: repeating events get the dates that have entered their window.
+		$this->event_sync()->top_up_all();
 	}
 
 	/**
@@ -863,6 +893,67 @@ final class Plugin {
 	}
 
 	/**
+	 * Works out what a target posts, with the event behind it where there is one.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return EffectiveContent The service.
+	 */
+	public function effective(): EffectiveContent {
+		return $this->service( EffectiveContent::class, fn (): EffectiveContent => new EffectiveContent( $this->event_content() ) );
+	}
+
+	/**
+	 * Reads the event behind a target.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return EventContent The service.
+	 */
+	public function event_content(): EventContent {
+		return $this->service( EventContent::class, fn (): EventContent => new EventContent( Sources::shared(), $this->accounts(), $this->registry() ) );
+	}
+
+	/**
+	 * Keeps a target's events on its platform in step with WordPress.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return EventSync The service.
+	 */
+	public function event_sync(): EventSync {
+		return $this->service(
+			EventSync::class,
+			fn (): EventSync => new EventSync(
+				new OccurrenceRepository(),
+				$this->event_content(),
+				$this->effective(),
+				$this->content_builder(),
+				$this->targets(),
+				$this->accounts(),
+				$this->registry(),
+				$this->authorizer(),
+				$this->audit(),
+				new SystemClock()
+			)
+		);
+	}
+
+	/**
+	 * Carries a change of a WordPress event to the platforms it is live on.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return EventWatcher The service.
+	 */
+	public function event_watcher(): EventWatcher {
+		return $this->service(
+			EventWatcher::class,
+			fn (): EventWatcher => new EventWatcher( $this->event_content(), $this->event_sync(), $this->targets(), $this->authorizer(), $this->workflow(), new ActionSchedulerQueue(), $this->notifier(), $this->audit() )
+		);
+	}
+
+	/**
 	 * Resolves a target's content for an adapter.
 	 *
 	 * @since 0.2.0
@@ -870,7 +961,7 @@ final class Plugin {
 	 * @return ContentBuilder The service.
 	 */
 	public function content_builder(): ContentBuilder {
-		return $this->service( ContentBuilder::class, static fn (): ContentBuilder => new ContentBuilder( new EffectiveContent() ) );
+		return $this->service( ContentBuilder::class, fn (): ContentBuilder => new ContentBuilder( $this->effective(), null, $this->event_content() ) );
 	}
 
 	/**
@@ -913,7 +1004,8 @@ final class Plugin {
 				$this->content_builder(),
 				new ActionSchedulerQueue(),
 				$this->monitor(),
-				new SystemClock()
+				new SystemClock(),
+				$this->event_sync()
 			)
 		);
 	}
@@ -938,7 +1030,8 @@ final class Plugin {
 				$this->authorizer(),
 				$this->monitor(),
 				$this->audit(),
-				new SystemClock()
+				new SystemClock(),
+				$this->event_sync()
 			)
 		);
 	}
@@ -988,11 +1081,12 @@ final class Plugin {
 	 */
 	private function core_adapters(): array {
 		$adapters = array(
-			DiscordAdapter::SLUG   => static fn (): Adapter => new DiscordAdapter( Client::for_hosts( DiscordAdapter::HOSTS ) ),
-			BlueskyAdapter::SLUG   => static fn (): Adapter => new BlueskyAdapter( Client::for_hosts( BlueskyAdapter::HOSTS ), Client::public_fetch() ),
-			FacebookAdapter::SLUG  => fn (): Adapter => new FacebookAdapter( $this->meta_graph(), new MetaLogin( $this->meta_graph(), $this->app_credentials() ) ),
-			InstagramAdapter::SLUG => fn (): Adapter => new InstagramAdapter( $this->meta_graph(), new UnifiedLogin( $this->meta_graph(), $this->app_credentials() ) ),
-			ThreadsAdapter::SLUG   => fn (): Adapter => new ThreadsAdapter( new Graph( Client::for_hosts( ThreadsAdapter::HOSTS ), ThreadsAdapter::BASE, false ), new Graph( Client::for_hosts( ThreadsAdapter::HOSTS ), ThreadsAdapter::TOKEN_BASE, false ), $this->app_credentials() ),
+			DiscordAdapter::SLUG     => static fn (): Adapter => new DiscordAdapter( Client::for_hosts( DiscordAdapter::HOSTS ) ),
+			RideWithGpsAdapter::SLUG => static fn (): Adapter => new RideWithGpsAdapter( Client::for_hosts( RideWithGpsAdapter::HOSTS ) ),
+			BlueskyAdapter::SLUG     => static fn (): Adapter => new BlueskyAdapter( Client::for_hosts( BlueskyAdapter::HOSTS ), Client::public_fetch() ),
+			FacebookAdapter::SLUG    => fn (): Adapter => new FacebookAdapter( $this->meta_graph(), new MetaLogin( $this->meta_graph(), $this->app_credentials() ) ),
+			InstagramAdapter::SLUG   => fn (): Adapter => new InstagramAdapter( $this->meta_graph(), new UnifiedLogin( $this->meta_graph(), $this->app_credentials() ) ),
+			ThreadsAdapter::SLUG     => fn (): Adapter => new ThreadsAdapter( new Graph( Client::for_hosts( ThreadsAdapter::HOSTS ), ThreadsAdapter::BASE, false ), new Graph( Client::for_hosts( ThreadsAdapter::HOSTS ), ThreadsAdapter::TOKEN_BASE, false ), $this->app_credentials() ),
 		);
 		if ( MockPlatform::enabled() ) {
 			$adapters[ MockAdapter::SLUG ] = static fn (): Adapter => new MockAdapter();
@@ -1053,7 +1147,7 @@ final class Plugin {
 				$this->authorizer(),
 				$this->audit(),
 				new ActionSchedulerQueue(),
-				new ContentValidator( new EffectiveContent(), $this->content_builder(), $this->accounts(), $this->registry() ),
+				new ContentValidator( $this->effective(), $this->content_builder(), $this->accounts(), $this->registry() ),
 				new SystemClock(),
 				new TransitionHooks()
 			)

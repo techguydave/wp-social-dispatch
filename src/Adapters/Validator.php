@@ -83,6 +83,57 @@ final class Validator {
 	}
 
 	/**
+	 * Checks an event against a platform's rules.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Content      $content The content.
+	 * @param Capabilities $caps    The platform's rules; `text_limit` is the longest event name.
+	 * @return list<string> Problems, in user-safe words; empty when the event can be made.
+	 */
+	public static function event_problems( Content $content, Capabilities $caps ): array {
+		$event = $content->event;
+		if ( null === $event ) {
+			return array( __( 'This account makes events only. Share an event from an events plugin, such as Events Manager or The Events Calendar, with it.', 'social-dispatch' ) );
+		}
+		$problems = array();
+		$name     = TextMeter::characters( trim( $content->text ) );
+		if ( 0 === $name ) {
+			$problems[] = __( 'The event needs a name.', 'social-dispatch' );
+		} elseif ( $name > $caps->text_limit ) {
+			/* translators: 1: length of the name, 2: longest name the platform allows. */
+			$problems[] = sprintf( __( 'The event name is too long: %1$d of %2$d characters.', 'social-dispatch' ), $name, $caps->text_limit );
+		}
+		$description = TextMeter::characters( $content->event_description() );
+		if ( $caps->event_description > 0 && $description > $caps->event_description ) {
+			/* translators: 1: length of the description with its link, 2: longest description the platform allows. */
+			$problems[] = sprintf( __( 'The event description, with its link, is too long: %1$d of %2$d characters.', 'social-dispatch' ), $description, $caps->event_description );
+		}
+		if ( $event->start <= 0 ) {
+			$problems[] = $event->series
+				? __( 'This repeating event has no dates to come.', 'social-dispatch' )
+				: __( 'This event has no date yet.', 'social-dispatch' );
+		}
+		foreach ( $content->problems as $problem ) {
+			$problems[] = $problem;
+		}
+		foreach ( $content->missing as $id ) {
+			/* translators: %d: attachment ID. */
+			$problems[] = sprintf( __( 'Media item %d is no longer in the Media Library.', 'social-dispatch' ), $id );
+		}
+		if ( count( $content->media ) > $caps->max_media || array() !== $content->videos() ) {
+			$problems[] = __( 'An event takes one image as its cover, and no video.', 'social-dispatch' );
+		}
+		foreach ( $content->images() as $item ) {
+			$problem = self::media_problem( $item, $caps );
+			if ( null !== $problem ) {
+				$problems[] = $problem;
+			}
+		}
+		return $problems;
+	}
+
+	/**
 	 * Checks an embed against Discord's limits (docs/PLATFORM-CAPABILITIES.md).
 	 *
 	 * @since 1.5.0

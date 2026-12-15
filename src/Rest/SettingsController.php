@@ -17,6 +17,7 @@ namespace SocialDispatch\Rest;
 
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\Rotator;
+use SocialDispatch\Events\Sources;
 use SocialDispatch\Settings;
 use SocialDispatch\Support\RateLimiter;
 use WP_Error;
@@ -82,6 +83,11 @@ final class SettingsController extends Controller {
 							'maxItems' => 50,
 							'items'    => array( 'type' => 'string' ),
 						),
+						'event_window'             => array(
+							'type'    => 'integer',
+							'minimum' => Settings::WINDOW_MIN,
+							'maximum' => Settings::WINDOW_MAX,
+						),
 					),
 				),
 			)
@@ -114,14 +120,18 @@ final class SettingsController extends Controller {
 		}
 		return new WP_REST_Response(
 			array(
-				'settings'   => Settings::to_array(),
-				'post_types' => $types,
-				'limits'     => array(
+				'settings'    => Settings::to_array(),
+				'post_types'  => $types,
+				// Since 2.0.0: which of the post types above belong to an events plugin, and to which, by post type.
+				'event_types' => (object) Sources::shared()->post_types(),
+				'limits'      => array(
 					'audit_retention_min' => Settings::RETENTION_MIN,
 					'audit_retention_max' => Settings::RETENTION_MAX,
+					'event_window_min'    => Settings::WINDOW_MIN,
+					'event_window_max'    => Settings::WINDOW_MAX,
 				),
 				// Counts and the kind of key in use; never a key, a key ID or a credential.
-				'encryption' => $this->rotator->status(),
+				'encryption'  => $this->rotator->status(),
 			)
 		);
 	}

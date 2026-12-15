@@ -78,6 +78,11 @@ final class ContentValidator implements ContentInspector {
 			return null;
 		}
 		$problems = $adapter->validate( $this->builder->build( $target, $adapter->capabilities() ) );
+		// Since 2.0.0: where a message goes out beside an event, it has to pass as a message too.
+		$message = $this->builder->announcement( $target, $adapter->capabilities() );
+		if ( null !== $message ) {
+			$problems = array_values( array_unique( array_merge( $problems, $adapter->validate( $message ) ) ) );
+		}
 		return array() === $problems ? null : implode( ' ', $problems );
 	}
 }
