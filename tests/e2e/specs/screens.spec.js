@@ -7,8 +7,11 @@
  * nothing is stored until Save changes; an account's health can be checked; a
  * social post is sent where the user holds Send (Example 3); a bulk action
  * reports what it changed (Example 15); the queue's row actions, the calendar
- * and the audit log show the same posts; a post can be shared from the block
- * editor; and a general setting is stored only by its own Save button.
+ * and the audit log show the same posts, the calendar once per post with a
+ * card per account and the audit log with the platform's icon; the WordPress
+ * Dashboard widget sums up the queue; a post can be shared from the block
+ * editor; and a general setting is stored only by the Settings screen's one
+ * Save bar.
  *
  * The test site turns on the mock platform (tests/e2e/mu-plugins), so an
  * account can be added without a real platform.
@@ -324,11 +327,15 @@ test.describe( 'Social Dispatch screens', () => {
 			'admin.php',
 			'page=social-dispatch-calendar'
 		);
+		const entryOnDay = page
+			.locator( '.socdis-calendar__post' )
+			.filter( { hasText: POST_TEXT } );
+		await expect( entryOnDay ).toBeVisible();
+		// Rule: one entry per post per day, with an icon for each account it goes to.
+		await expect( entryOnDay ).toHaveCount( 1 );
 		await expect(
-			page
-				.locator( '.socdis-calendar__post' )
-				.filter( { hasText: POST_TEXT } )
-		).toBeVisible();
+			entryOnDay.locator( '.socdis-calendar__icons svg' )
+		).toHaveCount( 1 );
 
 		// Selecting a post shows it in a dialog and leaves the calendar where it is.
 		await page
@@ -337,6 +344,13 @@ test.describe( 'Social Dispatch screens', () => {
 			.click();
 		const popup = page.getByRole( 'dialog' );
 		await expect( popup ).toContainText( 'Scheduled' );
+		// The dialog repeats the card for each account; this post goes to one.
+		await expect( popup.locator( '.socdis-popup__account' ) ).toHaveCount(
+			1
+		);
+		await expect(
+			popup.locator( '.socdis-popup__account' ).first()
+		).toContainText( ACCOUNT );
 		await expect(
 			popup.getByRole( 'link', { name: /Edit|Open/ } )
 		).toHaveAttribute( 'target', '_blank' );
@@ -361,6 +375,10 @@ test.describe( 'Social Dispatch screens', () => {
 		await expect(
 			entry.getByRole( 'link', { name: 'Open the post' } )
 		).toBeVisible();
+		// The account carries its platform's icon.
+		await expect(
+			entry.locator( '.socdis-account-name svg.socdis-icon' )
+		).toBeVisible();
 		await page.getByLabel( 'Filter by platform' ).selectOption( 'mock' );
 		await expect( entry ).toContainText( 'target.withdraw' );
 		await page
@@ -369,6 +387,21 @@ test.describe( 'Social Dispatch screens', () => {
 			.click();
 		await expect( page ).toHaveURL( /orderby=event&order=asc/ );
 		await expect( entry ).toContainText( 'target.withdraw' );
+	} );
+
+	test( 'the WordPress Dashboard widget sums up the queue', async ( {
+		admin,
+		page,
+	} ) => {
+		await admin.visitAdminPage( 'index.php' );
+		const widget = page.locator( '#socdis_dashboard_widget' );
+		await expect( widget ).toContainText( 'Social Dispatch' );
+		await expect( widget ).toContainText( 'Scheduled next' );
+		await expect( widget ).toContainText( POST_TEXT );
+		await expect( widget ).toContainText( 'Failed' );
+		await expect(
+			widget.getByRole( 'link', { name: 'Social Queue' } )
+		).toHaveAttribute( 'href', /page=social-dispatch-queue/ );
 	} );
 
 	test( 'a post is shared from the block editor sidebar', async ( {
@@ -422,7 +455,7 @@ test.describe( 'Social Dispatch screens', () => {
 		).toContainText( 'Draft' );
 	} );
 
-	test( 'a general setting is stored only by Save settings, and the key tool reports nothing to do', async ( {
+	test( 'a general setting is stored only by the Save bar, and the key tool reports nothing to do', async ( {
 		admin,
 		page,
 	} ) => {
@@ -431,10 +464,29 @@ test.describe( 'Social Dispatch screens', () => {
 			'page=social-dispatch-accounts'
 		);
 		const settings = page.locator( '.socdis-settings' );
+		const bar = page.locator( '.socdis-savebar' );
 		const days = settings.getByLabel( 'Days to keep audit log entries' );
-		const save = settings.getByRole( 'button', { name: 'Save settings' } );
+		const save = bar.getByRole( 'button', { name: 'Save changes' } );
 		await expect( days ).toBeVisible();
 		await expect( save ).toBeDisabled();
+		// The general settings have no Save button of their own any more, and an idle bar says nothing.
+		await expect(
+			settings.getByRole( 'button', { name: 'Save settings' } )
+		).toHaveCount( 0 );
+		await expect( bar ).not.toContainText( 'No unsaved changes.' );
+
+		// The accounts have their own section, with Connect an account in it, above the bar.
+		await expect(
+			page.getByRole( 'heading', { name: 'Accounts', exact: true } )
+		).toBeVisible();
+		await expect(
+			page
+				.locator( '.socdis-accounts' )
+				.getByRole( 'button', { name: 'Connect an account' } )
+		).toBeVisible();
+		await expect(
+			page.locator( '.socdis-accounts ~ .socdis-savebar' )
+		).toHaveCount( 1 );
 
 		// A value the server would refuse cannot be saved.
 		await days.fill( '5' );
@@ -442,15 +494,18 @@ test.describe( 'Social Dispatch screens', () => {
 
 		const chosen = String( 100 + ( Date.now() % 200 ) );
 		await days.fill( chosen );
-		await expect( settings ).toContainText( 'Unsaved settings.' );
+		await expect( bar ).toContainText( '1 unsaved change.' );
 
-		// Not stored yet: a reload shows the old value.
+		// Not stored yet: a reload shows the old value, after the browser asked.
+		page.once( 'dialog', ( dialog ) => dialog.accept() );
 		await page.reload();
 		await expect( days ).not.toHaveValue( chosen );
 
 		await days.fill( chosen );
 		await save.click();
-		await expect( settings ).toContainText( 'Settings saved.' );
+		await expect(
+			page.locator( '.socdis-notice .components-notice__content' )
+		).toContainText( 'Changes saved.' );
 		await page.reload();
 		await expect( days ).toHaveValue( chosen );
 

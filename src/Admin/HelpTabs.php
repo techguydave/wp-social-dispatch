@@ -106,7 +106,7 @@ final class HelpTabs {
 				'overview' => array(
 					'title'      => __( 'Overview', 'social-dispatch' ),
 					'paragraphs' => array(
-						__( 'The calendar shows the posts you may see on the day they are scheduled for, in the site\'s time zone. Select a post to open it.', 'social-dispatch' ),
+						__( 'The calendar shows the posts you may see on the day they are scheduled for, in the site\'s time zone. A post sent to several accounts on one day is one entry, with an icon for each account. Select it to see every account\'s part.', 'social-dispatch' ),
 						__( 'Posts without a time, such as drafts, are not on the calendar. Find them in the Social Queue.', 'social-dispatch' ),
 					),
 				),
@@ -117,7 +117,7 @@ final class HelpTabs {
 					'title'      => __( 'Overview', 'social-dispatch' ),
 					'paragraphs' => array(
 						__( 'Each connected account has a card. Open a card to rename the account, to decide who may do what on it, and to check that its connection still works.', 'social-dispatch' ),
-						__( 'Changes to names, rights and the different-approver setting are kept on this screen until you select Save changes. Connecting, reconnecting, checking and disconnecting an account happen at once.', 'social-dispatch' ),
+						__( 'Changes to the general settings, names, rights and the different-approver setting are kept on this screen until you select Save changes at the bottom. Connecting, reconnecting, checking and disconnecting an account, and re-encrypting, happen at once.', 'social-dispatch' ),
 					),
 				),
 				'rights'   => $rights,

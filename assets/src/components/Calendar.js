@@ -1,6 +1,7 @@
 /**
  * The schedule calendar: a month of the posts the user may view, each on the
- * day it is scheduled for, in the site's time zone.
+ * day it is scheduled for, in the site's time zone. A post takes one entry on
+ * a day however many accounts it goes to; two posts on a day are two entries.
  *
  * It reads the same route as the Social Queue, so it shows exactly the rows
  * the queue would (docs/ARCHITECTURE.md, section 4.4).
@@ -17,7 +18,7 @@ import { __, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { errorMessage, get, itemUrl } from '../api';
+import { errorMessage, get, itemUrl, platformFacts } from '../api';
 import { formatTime, siteTimeZone, stateLabel, toUtc } from '../labels';
 import { useFeedback } from './Feedback';
 import { AccountName, PlatformIcon } from './PlatformIcon';
@@ -66,100 +67,149 @@ export function monthWeeks( year, month, startOfWeek ) {
 }
 
 /**
+ * Groups one day's targets by the post they belong to, so a post that goes to
+ * several accounts takes one place on the day.
+ *
+ * @param {Object[]} rows The day's targets, as the queue returns them.
+ * @return {Object[][]} One list of targets per post, each list and the lists in order of their earliest time.
+ */
+export function groupByPost( rows ) {
+	const posts = new Map();
+	[ ...rows ]
+		.sort( ( a, b ) => a.scheduled_at.localeCompare( b.scheduled_at ) )
+		.forEach( ( row ) => {
+			posts.set( row.item_id, [
+				...( posts.get( row.item_id ) || [] ),
+				row,
+			] );
+		} );
+	return [ ...posts.values() ];
+}
+
+/**
+ * Names the link to a post on its platform: "View on Bluesky".
+ *
+ * @param {string} platform The platform slug.
+ * @return {string} The link text.
+ */
+export function viewOnLabel( platform ) {
+	return sprintf(
+		/* translators: %s: platform name, such as "Bluesky". */
+		__( 'View on %s', 'social-dispatch' ),
+		platformFacts( platform ).name
+	);
+}
+
+/**
+ * Shows what one account of a post will send or has sent.
+ *
+ * @param {Object} props     Component props.
+ * @param {Object} props.row The target, as the queue returns it.
+ * @return {Element} The card.
+ */
+function AccountCard( { row } ) {
+	const content = row.content || {};
+	const media = row.media_preview || [];
+	return (
+		<section className="socdis-popup__account">
+			<h3>
+				<AccountName
+					platform={ row.platform }
+					label={ row.account_label }
+				/>
+			</h3>
+			<dl className="socdis-popup">
+				<dt>{ __( 'State', 'social-dispatch' ) }</dt>
+				<dd>
+					<span
+						className={ `socdis-state socdis-state--${ row.state }` }
+					>
+						{ stateLabel( row.state ) }
+					</span>
+				</dd>
+				<dt>{ __( 'Scheduled', 'social-dispatch' ) }</dt>
+				<dd>{ formatTime( row.scheduled_at ) }</dd>
+				{ row.author_name && (
+					<>
+						<dt>{ __( 'Author', 'social-dispatch' ) }</dt>
+						<dd>{ row.author_name }</dd>
+					</>
+				) }
+				<dt>{ __( 'Text', 'social-dispatch' ) }</dt>
+				<dd className="socdis-popup__text">
+					{ content.text || __( '(no text)', 'social-dispatch' ) }
+				</dd>
+				{ content.link && (
+					<>
+						<dt>{ __( 'Link', 'social-dispatch' ) }</dt>
+						<dd className="socdis-popup__text">{ content.link }</dd>
+					</>
+				) }
+				{ media.length > 0 && (
+					<>
+						<dt>{ __( 'Media', 'social-dispatch' ) }</dt>
+						<dd className="socdis-popup__media">
+							{ media.map( ( item ) => (
+								<img
+									key={ item.id }
+									src={ item.thumb }
+									alt={ item.title || '' }
+								/>
+							) ) }
+						</dd>
+					</>
+				) }
+				{ row.last_error && (
+					<>
+						<dt>{ __( 'Error', 'social-dispatch' ) }</dt>
+						<dd>{ row.last_error }</dd>
+					</>
+				) }
+			</dl>
+			{ row.remote_url && (
+				<p className="socdis-popup__remote">
+					<a href={ row.remote_url } target="_blank" rel="noreferrer">
+						{ viewOnLabel( row.platform ) }
+						<span className="screen-reader-text">
+							{ __( '(opens in a new tab)', 'social-dispatch' ) }
+						</span>
+					</a>
+				</p>
+			) }
+		</section>
+	);
+}
+
+/**
  * Shows one post of the calendar in a dialog, read-only, so a look at it does
- * not leave the calendar. The full post opens in a new tab.
+ * not leave the calendar: one card per account it goes to on that day. The
+ * full post opens in a new tab.
  *
  * @param {Object}     props         Component props.
- * @param {Object}     props.row     The target, as the queue returns it.
+ * @param {Object[]}   props.rows    The post's targets on that day, as the queue returns them.
  * @param {() => void} props.onClose Called when the dialog is closed.
  * @return {Element} The dialog.
  */
-export function PostPopup( { row, onClose } ) {
-	const content = row.content || {};
-	const media = row.media_preview || [];
-	const canEdit = ( row.actions || [] ).includes( 'edit_content' );
+export function PostPopup( { rows, onClose } ) {
+	const first = rows[ 0 ];
+	const canEdit = rows.some( ( row ) =>
+		( row.actions || [] ).includes( 'edit_content' )
+	);
 	return (
 		<Modal
 			className="socdis-popup-modal"
-			title={ row.item_title || __( '(no title)', 'social-dispatch' ) }
+			title={ first.item_title || __( '(no title)', 'social-dispatch' ) }
 			onRequestClose={ onClose }
 			size="medium"
 		>
 			<div className="socdis-app">
-				<dl className="socdis-popup">
-					<dt>{ __( 'Account', 'social-dispatch' ) }</dt>
-					<dd>
-						<AccountName
-							platform={ row.platform }
-							label={ row.account_label }
-						/>
-					</dd>
-					<dt>{ __( 'State', 'social-dispatch' ) }</dt>
-					<dd>
-						<span
-							className={ `socdis-state socdis-state--${ row.state }` }
-						>
-							{ stateLabel( row.state ) }
-						</span>
-					</dd>
-					<dt>{ __( 'Scheduled', 'social-dispatch' ) }</dt>
-					<dd>{ formatTime( row.scheduled_at ) }</dd>
-					{ row.author_name && (
-						<>
-							<dt>{ __( 'Author', 'social-dispatch' ) }</dt>
-							<dd>{ row.author_name }</dd>
-						</>
-					) }
-					<dt>{ __( 'Text', 'social-dispatch' ) }</dt>
-					<dd className="socdis-popup__text">
-						{ content.text || __( '(no text)', 'social-dispatch' ) }
-					</dd>
-					{ content.link && (
-						<>
-							<dt>{ __( 'Link', 'social-dispatch' ) }</dt>
-							<dd className="socdis-popup__text">
-								{ content.link }
-							</dd>
-						</>
-					) }
-					{ media.length > 0 && (
-						<>
-							<dt>{ __( 'Media', 'social-dispatch' ) }</dt>
-							<dd className="socdis-popup__media">
-								{ media.map( ( item ) => (
-									<img
-										key={ item.id }
-										src={ item.thumb }
-										alt={ item.title || '' }
-									/>
-								) ) }
-							</dd>
-						</>
-					) }
-					{ row.last_error && (
-						<>
-							<dt>{ __( 'Error', 'social-dispatch' ) }</dt>
-							<dd>{ row.last_error }</dd>
-						</>
-					) }
-				</dl>
+				{ rows.map( ( row ) => (
+					<AccountCard key={ row.id } row={ row } />
+				) ) }
 				<div className="socdis-row socdis-confirm__buttons">
-					{ row.remote_url && (
-						<Button
-							variant="tertiary"
-							href={ row.remote_url }
-							target="_blank"
-							rel="noreferrer"
-						>
-							{ __(
-								'View on the platform (opens in a new tab)',
-								'social-dispatch'
-							) }
-						</Button>
-					) }
 					<Button
 						variant="primary"
-						href={ itemUrl( row.item_id ) }
+						href={ itemUrl( first.item_id ) }
 						target="_blank"
 						rel="noreferrer"
 					>
@@ -173,6 +223,61 @@ export function PostPopup( { row, onClose } ) {
 				</div>
 			</div>
 		</Modal>
+	);
+}
+
+/**
+ * Shows one post on a day of the calendar: its earliest time, its title and
+ * the icon of each account it goes to.
+ *
+ * @param {Object}     props        Component props.
+ * @param {Object[]}   props.post   The post's targets on that day, earliest first.
+ * @param {() => void} props.onOpen Called when the entry is selected without a modifier key.
+ * @return {Element} The entry.
+ */
+function CalendarEntry( { post, onOpen } ) {
+	const first = post[ 0 ];
+	const states = new Set( post.map( ( row ) => row.state ) );
+	// One shared state colours the entry; a mix stays neutral, and the states are spelled out for screen readers.
+	const tone = states.size === 1 ? ` socdis-state--${ first.state }` : '';
+	return (
+		<a
+			href={ itemUrl( first.item_id ) }
+			className={ `socdis-calendar__post${ tone }` }
+			onClick={ ( click ) => {
+				// A plain click looks at the post here; with a modifier key the browser opens the link itself.
+				if ( click.metaKey || click.ctrlKey || click.shiftKey ) {
+					return;
+				}
+				click.preventDefault();
+				onOpen();
+			} }
+		>
+			<span className="socdis-calendar__icons">
+				{ post.map( ( row ) => (
+					<PlatformIcon
+						key={ row.id }
+						platform={ row.platform }
+						size={ 14 }
+						decorative
+					/>
+				) ) }
+			</span>
+			<span>
+				{ dateI18n( getSettings().formats.time, first.scheduled_at ) }{ ' ' }
+				{ first.item_title || __( '(no title)', 'social-dispatch' ) }
+			</span>
+			<span className="screen-reader-text">
+				{ post
+					.map(
+						( row ) =>
+							`, ${ row.account_label } (${
+								platformFacts( row.platform ).name
+							}), ${ stateLabel( row.state ) }`
+					)
+					.join( '' ) }
+			</span>
+		</a>
 	);
 }
 
@@ -247,9 +352,9 @@ export function Calendar() {
 		const day = date( 'Y-m-d', row.scheduled_at );
 		byDay[ day ] = [ ...( byDay[ day ] || [] ), row ];
 	} );
-	Object.values( byDay ).forEach( ( list ) =>
-		list.sort( ( a, b ) => a.scheduled_at.localeCompare( b.scheduled_at ) )
-	);
+	Object.keys( byDay ).forEach( ( day ) => {
+		byDay[ day ] = groupByPost( byDay[ day ] );
+	} );
 
 	/**
 	 * Moves the calendar by a number of months.
@@ -376,57 +481,18 @@ export function Calendar() {
 												<ul>
 													{ (
 														byDay[ day ] || []
-													).map( ( row ) => (
-														<li key={ row.id }>
-															<a
-																href={ itemUrl(
-																	row.item_id
-																) }
-																className={ `socdis-calendar__post socdis-state--${ row.state }` }
-																onClick={ (
-																	click
-																) => {
-																	// A plain click looks at the post here; with a modifier key the browser opens the link itself.
-																	if (
-																		click.metaKey ||
-																		click.ctrlKey ||
-																		click.shiftKey
-																	) {
-																		return;
-																	}
-																	click.preventDefault();
+													).map( ( post ) => (
+														<li
+															key={ `${ post[ 0 ].item_id }` }
+														>
+															<CalendarEntry
+																post={ post }
+																onOpen={ () =>
 																	setOpened(
-																		row
-																	);
-																} }
-															>
-																<PlatformIcon
-																	platform={
-																		row.platform
-																	}
-																	size={ 14 }
-																/>
-																<span>
-																	{ dateI18n(
-																		getSettings()
-																			.formats
-																			.time,
-																		row.scheduled_at
-																	) }{ ' ' }
-																	{ row.item_title ||
-																		__(
-																			'(no title)',
-																			'social-dispatch'
-																		) }
-																</span>
-																<span className="screen-reader-text">
-																	{ `, ${
-																		row.account_label
-																	}, ${ stateLabel(
-																		row.state
-																	) }` }
-																</span>
-															</a>
+																		post
+																	)
+																}
+															/>
 														</li>
 													) ) }
 												</ul>
@@ -440,7 +506,10 @@ export function Calendar() {
 				</tbody>
 			</table>
 			{ opened && (
-				<PostPopup row={ opened } onClose={ () => setOpened( null ) } />
+				<PostPopup
+					rows={ opened }
+					onClose={ () => setOpened( null ) }
+				/>
 			) }
 		</div>
 	);

@@ -6,7 +6,8 @@
  * calendar, Settings (accounts and permissions), or the audit log. The shell says which
  * (`data-screen`); the server has already checked that the user may open it,
  * and every route checks again. On WordPress's own edit screen for a social
- * post it mounts the item panel instead.
+ * post it mounts the item panel instead, and on WordPress's Dashboard the
+ * Social Dispatch widget.
  */
 
 /**
@@ -22,7 +23,7 @@ import { addQueryArgs, removeQueryArgs } from '@wordpress/url';
 import { boot } from './api';
 import { AuditLog } from './components/AuditLog';
 import { Calendar } from './components/Calendar';
-import { Dashboard } from './components/Dashboard';
+import { Dashboard, DashboardWidget } from './components/Dashboard';
 import { ItemPanel } from './components/ItemPanel';
 import { Permissions } from './components/Permissions';
 import { Queue } from './components/Queue';
@@ -172,8 +173,8 @@ export function EditScreen( { itemId } ) {
 }
 
 /**
- * Mounts the app, or the item panel, into its root element, if the current
- * page has one.
+ * Mounts the app, the Dashboard widget or the item panel into its root
+ * element, if the current page has one.
  *
  * @param {Document} doc The document to mount into.
  * @return {boolean} Whether anything was mounted.
@@ -203,6 +204,16 @@ export function mount( doc ) {
 		}
 		createRoot( root ).render(
 			<App screen={ root.dataset.screen || 'queue' } />
+		);
+		return true;
+	}
+
+	const widget = doc.getElementById( 'social-dispatch-widget' );
+	if ( widget ) {
+		createRoot( widget ).render(
+			<div className="socdis-app">
+				<DashboardWidget />
+			</div>
 		);
 		return true;
 	}
