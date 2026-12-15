@@ -365,10 +365,17 @@
 	}
 
 	.socdis-tabs [role="tab"] {
-		gap: 6px;
+		gap: 10px;
+		isolation: isolate;
 
 		.socdis-icon {
 			flex: none;
+		}
+
+		// Newer WordPress draws the hover and focus shade inset from the edges; it covers the whole tab here.
+		&::before {
+			border-radius: 0;
+			inset: 0;
 		}
 	}
 
