@@ -130,7 +130,7 @@ final class TargetPresenter {
 	 * @since 0.2.0
 	 *
 	 * @param array<mixed, mixed> $ids Attachment IDs.
-	 * @return list<array{id: int, thumb: string, title: string, mime: string}> One entry per attachment that still exists.
+	 * @return list<array{id: int, thumb: string, title: string, mime: string, url: string, width: int, height: int, bytes: int}> One entry per attachment that still exists.
 	 */
 	public static function media_preview( array $ids ): array {
 		$out = array();
@@ -142,11 +142,20 @@ final class TargetPresenter {
 			// For a video WordPress has no small image of its own; the icon stands in.
 			$thumb = wp_get_attachment_image_url( $id, 'thumbnail', true );
 			$mime  = get_post_mime_type( $id );
+			$url   = wp_get_attachment_url( $id );
+			$meta  = wp_get_attachment_metadata( $id );
+			$file  = get_attached_file( $id );
+			$bytes = is_string( $file ) && is_file( $file ) ? filesize( $file ) : false;
 			$out[] = array(
-				'id'    => $id,
-				'thumb' => false === $thumb ? '' : $thumb,
-				'title' => get_the_title( $id ),
-				'mime'  => false === $mime ? '' : $mime,
+				'id'     => $id,
+				'thumb'  => false === $thumb ? '' : $thumb,
+				'title'  => get_the_title( $id ),
+				'mime'   => false === $mime ? '' : $mime,
+				// Since 1.4.0: what the Convert and Crop controls need. The address is the Media Library's own public one.
+				'url'    => false === $url ? '' : $url,
+				'width'  => is_array( $meta ) ? absint( $meta['width'] ?? 0 ) : 0,
+				'height' => is_array( $meta ) ? absint( $meta['height'] ?? 0 ) : 0,
+				'bytes'  => false === $bytes ? 0 : $bytes,
 			);
 		}
 		return $out;

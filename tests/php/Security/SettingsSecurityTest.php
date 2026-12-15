@@ -26,6 +26,8 @@ use SocialDispatch\Settings;
 use SocialDispatch\Support\RateLimiter;
 use SocialDispatch\Tests\Integration\IntegrationTestCase;
 use SocialDispatch\Uninstaller;
+use SocialDispatch\Media\Collection;
+use SocialDispatch\Media\Preparer;
 use WP_REST_Request;
 
 /**
@@ -38,6 +40,7 @@ use WP_REST_Request;
  * @covers \SocialDispatch\Settings
  * @covers \SocialDispatch\Crypto\Rotator
  * @covers \SocialDispatch\Uninstaller
+ * @covers \SocialDispatch\Media\Collection
  */
 final class SettingsSecurityTest extends IntegrationTestCase {
 
@@ -358,6 +361,15 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		update_option( Migrator::LOCK_OPTION, '1' );
 		// A kind left on a post that is not a record, such as one whose type was changed by hand.
 		update_post_meta( $other, Records::KIND_META, Records::ATTACHED );
+		// Since 1.4.0: the media collection and the prepared files.
+		$picked = self::factory()->attachment->create( array( 'post_mime_type' => 'image/jpeg' ) );
+		( new Collection() )->add( array( $picked ) );
+		$folder = Preparer::dir();
+		$this->assertNotNull( $folder );
+		$prepared = $folder['path'] . '/' . str_repeat( 'a', 32 ) . '.jpg';
+		$theirs   = $folder['path'] . '/notes.txt';
+		file_put_contents( $prepared, 'x' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- test fixture.
+		file_put_contents( $theirs, 'x' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- test fixture.
 
 		// Setting off: nothing goes.
 		$this->assertFalse( Uninstaller::run() );
@@ -383,6 +395,12 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		$this->assertNull( get_post( $attached ), 'Attached records go with the standalone ones.' );
 		$this->assertSame( '', get_post_meta( $other, Records::KIND_META, true ) );
 		$this->assertFalse( self::administrators()->has_cap( Plugin::CAP_MANAGE_SETTINGS ) );
+		$this->assertFileDoesNotExist( $prepared );
+		$this->assertFileExists( $theirs, 'Only files the plugin names itself are deleted.' );
+		unlink( $theirs ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- test cleanup.
+		wp_cache_flush();
+		$this->assertNull( term_exists( Collection::TERM, Collection::TAXONOMY ) );
+		$this->assertSame( array(), wp_get_object_terms( $picked, Collection::TAXONOMY, array( 'fields' => 'ids' ) ) );
 
 		// The role object outlives the test's database rollback, so the capability is put back by hand.
 		self::administrators()->add_cap( Plugin::CAP_MANAGE_SETTINGS );

@@ -20,50 +20,101 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { platformFacts } from '../api';
+import { get, platformFacts, send } from '../api';
 import { Counter } from './Counter';
+import { MediaEdits } from './MediaEdits';
 import { Preview } from './Preview';
+
+/**
+ * Describes a Media Library attachment the way the edit screen uses it.
+ *
+ * @param {Object} data The attachment, as `wp.media` gives it.
+ * @return {Object} `id`, `thumb`, `title`, `mime`, `alt`, `url`, `width`, `height` and `bytes`.
+ */
+function describe( data ) {
+	return {
+		id: data.id,
+		thumb:
+			data.sizes?.thumbnail?.url ||
+			data.sizes?.medium?.url ||
+			( data.type === 'image' ? data.url : '' ) ||
+			data.icon ||
+			'',
+		title: data.title || data.filename || '',
+		mime: data.mime || '',
+		alt: data.alt || '',
+		url: data.url || '',
+		width: data.width || 0,
+		height: data.height || 0,
+		bytes: data.filesizeInBytes || 0,
+	};
+}
 
 /**
  * Opens the Media Library and resolves with the chosen attachments.
  *
- * Media comes only from the Media Library, by attachment ID (threat 16).
+ * Media comes only from the Media Library, by attachment ID (threat 16). The
+ * picker opens on the Social Dispatch collection, with a second tab for all
+ * media; whatever is chosen joins the collection.
  *
- * @return {Promise<Object[]>} The chosen attachments, each with `id`, `thumb`, `title`, `mime` and `alt`; empty when the library is not available or nothing was chosen.
+ * @return {Promise<Object[]>} The chosen attachments, as `describe()` shapes them; empty when the library is not available or nothing was chosen.
  */
-export function pickMedia() {
+export async function pickMedia() {
+	const media = window.wp && window.wp.media;
+	if ( ! media ) {
+		return [];
+	}
+	let ids = [];
+	try {
+		ids = ( await get( '/media/collection' ) ).ids || [];
+	} catch {
+		// Without the collection the picker still offers all media.
+	}
 	return new Promise( ( resolve ) => {
-		if ( ! window.wp || ! window.wp.media ) {
-			resolve( [] );
-			return;
-		}
-		const frame = window.wp.media( {
+		const type = [ 'image', 'video' ];
+		const frame = media( {
 			title: __( 'Choose media', 'social-dispatch' ),
 			multiple: true,
-			library: { type: [ 'image', 'video' ] },
+			state: 'socdis-collection',
+			states: [
+				new media.controller.Library( {
+					id: 'socdis-collection',
+					title: __( 'Social Dispatch', 'social-dispatch' ),
+					priority: 10,
+					// Show the files, not the upload area that a user's last choice may have left open.
+					content: 'browse',
+					contentUserSetting: false,
+					multiple: true,
+					// An empty collection must show nothing, not everything.
+					library: media.query( {
+						type,
+						post__in: ids.length ? ids : [ 0 ],
+					} ),
+				} ),
+				new media.controller.Library( {
+					id: 'library',
+					title: __( 'All media', 'social-dispatch' ),
+					priority: 20,
+					// Show the files, not the upload area that a user's last choice may have left open.
+					content: 'browse',
+					contentUserSetting: false,
+					multiple: true,
+					library: media.query( { type } ),
+				} ),
+			],
 		} );
-		frame.on( 'select', () =>
-			resolve(
-				frame
-					.state()
-					.get( 'selection' )
-					.map( ( attachment ) => {
-						const data = attachment.toJSON();
-						return {
-							id: data.id,
-							thumb:
-								data.sizes?.thumbnail?.url ||
-								data.sizes?.medium?.url ||
-								( data.type === 'image' ? data.url : '' ) ||
-								data.icon ||
-								'',
-							title: data.title || data.filename || '',
-							mime: data.mime || '',
-							alt: data.alt || '',
-						};
-					} )
-			)
-		);
+		frame.on( 'select', () => {
+			const chosen = frame
+				.state()
+				.get( 'selection' )
+				.map( ( attachment ) => describe( attachment.toJSON() ) );
+			if ( chosen.length ) {
+				send( '/media/collection', {
+					ids: chosen.map( ( item ) => item.id ),
+				} ).catch( () => {} );
+			}
+			resolve( chosen );
+		} );
 		frame.open();
 	} );
 }
@@ -74,7 +125,7 @@ export function pickMedia() {
  * `null` for a field means the target uses the item's own content there.
  *
  * @param {Object} target The target, as the API returned it.
- * @return {{text: ?string, link: ?string, media: ?number[]}} The overridden fields.
+ * @return {{text: ?string, link: ?string, media: ?number[], edits: Object}} The overridden fields, and how images are converted or cropped for this account, by attachment ID.
  */
 export function storedEdit( target ) {
 	const override = target.override || {};
@@ -82,6 +133,12 @@ export function storedEdit( target ) {
 		text: typeof override.text === 'string' ? override.text : null,
 		link: typeof override.link === 'string' ? override.link : null,
 		media: Array.isArray( override.media ) ? override.media : null,
+		edits:
+			override.edits &&
+			typeof override.edits === 'object' &&
+			! Array.isArray( override.edits )
+				? override.edits
+				: {},
 	};
 }
 
@@ -105,6 +162,9 @@ export function overrideFor( target, edit ) {
 			override[ field ] = edit[ field ];
 		}
 	} );
+	if ( edit.edits && Object.keys( edit.edits ).length ) {
+		override.edits = edit.edits;
+	}
 	return override;
 }
 
@@ -128,20 +188,43 @@ export function contentOf( target, edit, itemText, mediaInfo ) {
 		text: edit.text ?? inheritedText,
 		link: edit.link ?? inherited.link,
 		media,
-		mediaItems: media.map(
-			( id ) => mediaInfo[ id ] || { id, thumb: '', title: `#${ id }` }
-		),
+		mediaItems: media.map( ( id ) => ( {
+			...( mediaInfo[ id ] || { id, thumb: '', title: `#${ id }` } ),
+			edit: ( edit.edits || {} )[ id ] || null,
+		} ) ),
 	};
+}
+
+/**
+ * Keeps only the edits of images an account still posts.
+ *
+ * @param {Object}   edits Edits by attachment ID.
+ * @param {number[]} ids   The attachments posted.
+ * @return {Object} The edits that still apply.
+ */
+export function keepEdits( edits, ids ) {
+	const kept = {};
+	Object.keys( edits || {} ).forEach( ( id ) => {
+		if ( ids.includes( Number( id ) ) ) {
+			kept[ id ] = edits[ id ];
+		}
+	} );
+	return kept;
 }
 
 /**
  * Tells whether an account's version differs from the item's.
  *
  * @param {Object} edit The fields overridden for this account, as `storedEdit()` shapes them.
- * @return {boolean} True when the text, link or media is the account's own.
+ * @return {boolean} True when the text, link or media is the account's own, or an image is converted or cropped for it.
  */
 export function isChanged( edit ) {
-	return edit.text !== null || edit.link !== null || edit.media !== null;
+	return (
+		edit.text !== null ||
+		edit.link !== null ||
+		edit.media !== null ||
+		Object.keys( edit.edits || {} ).length > 0
+	);
 }
 
 /**
@@ -280,25 +363,12 @@ export function TargetCard( {
 							{ __( 'Media', 'social-dispatch' ) }
 						</p>
 						{ mediaItems.length > 0 && (
-							<ul
-								className="socdis-media"
-								aria-label={ __( 'Media', 'social-dispatch' ) }
-							>
-								{ mediaItems.map( ( item ) => (
-									<li key={ item.id }>
-										{ item.thumb ? (
-											<img
-												src={ item.thumb }
-												alt={
-													item.alt || item.title || ''
-												}
-											/>
-										) : (
-											<span>{ item.title }</span>
-										) }
-									</li>
-								) ) }
-							</ul>
+							<MediaEdits
+								items={ mediaItems }
+								edits={ edit.edits || {} }
+								facts={ facts }
+								onChange={ ( edits ) => onEdit( { edits } ) }
+							/>
 						) }
 						<p className="socdis-row socdis-row--tight">
 							<Button
@@ -311,6 +381,12 @@ export function TargetCard( {
 											media: chosen.map(
 												( item ) => item.id
 											),
+											edits: keepEdits(
+												edit.edits,
+												chosen.map(
+													( item ) => item.id
+												)
+											),
 										} );
 									}
 								} }
@@ -322,7 +398,9 @@ export function TargetCard( {
 							{ media.length > 0 && (
 								<Button
 									variant="tertiary"
-									onClick={ () => onEdit( { media: [] } ) }
+									onClick={ () =>
+										onEdit( { media: [], edits: {} } )
+									}
 								>
 									{ __( 'Remove media', 'social-dispatch' ) }
 								</Button>
@@ -330,7 +408,15 @@ export function TargetCard( {
 							{ edit.media !== null && (
 								<Button
 									variant="link"
-									onClick={ () => onEdit( { media: null } ) }
+									onClick={ () =>
+										onEdit( {
+											media: null,
+											edits: keepEdits(
+												edit.edits,
+												inherited.media || []
+											),
+										} )
+									}
 								>
 									{ __(
 										'Use the post’s media again',

@@ -39,6 +39,10 @@ final class Validator {
 			$problems[] = __( 'The text is too long for this platform.', 'social-dispatch' );
 		}
 
+		// An image the author asked to convert or crop that could not be prepared is sent as nothing at all.
+		foreach ( $content->problems as $problem ) {
+			$problems[] = $problem;
+		}
 		foreach ( $content->missing as $id ) {
 			/* translators: %d: attachment ID. */
 			$problems[] = sprintf( __( 'Media item %d is no longer in the Media Library.', 'social-dispatch' ), $id );
@@ -98,6 +102,12 @@ final class Validator {
 			/* translators: 1: file name, 2: file size, 3: size limit. */
 			return sprintf( __( '%1$s is too large: %2$s, and the limit is %3$s.', 'social-dispatch' ), $name, size_format( $item->bytes, 1 ), size_format( $limit, 1 ) );
 		}
+		$ratio = $item->is_image() && $item->width > 0 && $item->height > 0 ? $item->width / $item->height : 0.0;
+		// Two decimals, as the platforms state their limits, so a 1080 x 1350 image counts as exactly 4:5.
+		if ( $ratio > 0 && ( ( $caps->image_ratio_min > 0 && round( $ratio, 2 ) < $caps->image_ratio_min ) || ( $caps->image_ratio_max > 0 && round( $ratio, 2 ) > $caps->image_ratio_max ) ) ) {
+			/* translators: 1: file name, 2: narrowest shape as width:height, 3: widest shape as width:height. */
+			return sprintf( __( '%1$s has a shape this platform does not take: crop it to between %2$s and %3$s.', 'social-dispatch' ), $name, self::ratio( $caps->image_ratio_min ), self::ratio( $caps->image_ratio_max ) );
+		}
 		if ( $caps->alt_limit > 0 && TextMeter::characters( $item->alt ) > $caps->alt_limit ) {
 			/* translators: 1: file name, 2: longest alternative text allowed. */
 			return sprintf( __( 'The alternative text of %1$s is longer than %2$d characters.', 'social-dispatch' ), $name, $caps->alt_limit );
@@ -107,5 +117,27 @@ final class Validator {
 			return sprintf( __( '%s has no public HTTPS address, which this platform needs to fetch it.', 'social-dispatch' ), $name );
 		}
 		return null;
+	}
+
+	/**
+	 * Writes an image shape the way people read it.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param float $ratio Width divided by height; 0 for no limit.
+	 * @return string Such as "4:5" or "1.91:1"; "any shape" for no limit.
+	 */
+	private static function ratio( float $ratio ): string {
+		if ( $ratio <= 0 ) {
+			return __( 'any shape', 'social-dispatch' );
+		}
+		// A shape with small whole numbers is written as one, such as 4:5; any other as a decimal, such as 1.91:1.
+		for ( $height = 1; $height <= 20; $height++ ) {
+			$width = $ratio * $height;
+			if ( abs( $width - round( $width ) ) < 0.01 ) {
+				return (int) round( $width ) . ':' . $height;
+			}
+		}
+		return number_format_i18n( $ratio, 2 ) . ':1';
 	}
 }

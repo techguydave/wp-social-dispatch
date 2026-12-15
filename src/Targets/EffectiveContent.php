@@ -14,6 +14,7 @@ declare( strict_types = 1 );
 namespace SocialDispatch\Targets;
 
 use SocialDispatch\Database\Schema;
+use SocialDispatch\Media\ImageEdit;
 use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Workflow\ContentInspector;
@@ -34,7 +35,7 @@ final class EffectiveContent implements ContentInspector {
 	 * @since 0.2.0
 	 *
 	 * @param Target $target The target.
-	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string} The content.
+	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>} The content; `edits` only when an image is converted or cropped.
 	 */
 	public function resolve( Target $target ): array {
 		$base     = self::base( $target->item_id );
@@ -62,12 +63,44 @@ final class EffectiveContent implements ContentInspector {
 			ksort( $alt );
 		}
 
-		return array(
+		$resolved = array(
 			'text'  => $text,
 			'media' => $media,
 			'alt'   => $alt,
 			'link'  => $link,
 		);
+		// Since 1.4.0. Left out when there are none, so content approved before then keeps its hash.
+		$edits = self::edits( $override['edits'] ?? null, $media );
+		if ( array() !== $edits ) {
+			$resolved['edits'] = $edits;
+		}
+		return $resolved;
+	}
+
+	/**
+	 * Reads how each image is converted or cropped, for the images the target posts.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param mixed $stored The override's `edits`.
+	 * @param int[] $media  The attachment IDs the target posts.
+	 * @return array<int, array<string, mixed>> Each edit in its stored shape, by attachment ID, in ID order.
+	 */
+	private static function edits( mixed $stored, array $media ): array {
+		if ( ! is_array( $stored ) ) {
+			return array();
+		}
+		$edits = array();
+		foreach ( $stored as $id => $data ) {
+			$id   = absint( $id );
+			$edit = ImageEdit::from( $data );
+			// An edit of an image the target no longer posts changes nothing that is sent.
+			if ( null !== $edit && in_array( $id, $media, true ) ) {
+				$edits[ $id ] = $edit->to_array();
+			}
+		}
+		ksort( $edits );
+		return $edits;
 	}
 
 	/**

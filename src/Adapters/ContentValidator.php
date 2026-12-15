@@ -77,7 +77,7 @@ final class ContentValidator implements ContentInspector {
 		if ( null === $adapter ) {
 			return null;
 		}
-		$problems = $adapter->validate( $this->builder->build( $target ) );
+		$problems = $adapter->validate( $this->builder->build( $target, $adapter->capabilities() ) );
 		return array() === $problems ? null : implode( ' ', $problems );
 	}
 }

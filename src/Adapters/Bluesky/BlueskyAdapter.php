@@ -708,7 +708,7 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 		foreach ( $content->media as $item ) {
 			$media[] = $item->is_image() && $item->bytes > self::IMAGE_BYTES ? self::smaller( $item ) : $item;
 		}
-		return new Content( $content->text, $content->link, $media, $content->missing, $content->link_title, $content->link_description, $content->locale );
+		return new Content( $content->text, $content->link, $media, $content->missing, $content->link_title, $content->link_description, $content->locale, $content->problems );
 	}
 
 	/**
