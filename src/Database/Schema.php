@@ -64,6 +64,17 @@ final class Schema {
 	}
 
 	/**
+	 * The table of event dates made on platforms.
+	 *
+	 * @since 1.6.0
+	 *
+	 * @return string Prefixed name.
+	 */
+	public static function occurrences(): string {
+		return self::prefixed( 'socdis_event_occurrences' );
+	}
+
+	/**
 	 * Every table, for uninstall.
 	 *
 	 * @since 0.2.0
@@ -71,7 +82,7 @@ final class Schema {
 	 * @return list<string> Prefixed names.
 	 */
 	public static function all(): array {
-		return array( self::accounts(), self::targets(), self::grants(), self::audit_log() );
+		return array( self::accounts(), self::targets(), self::grants(), self::audit_log(), self::occurrences() );
 	}
 
 	/**

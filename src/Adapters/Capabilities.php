@@ -68,6 +68,9 @@ final class Capabilities {
 	 * @param float    $image_ratio_min    Narrowest image the platform takes, as width divided by height; 0 for no limit. Since 1.4.0.
 	 * @param float    $image_ratio_max    Widest image the platform takes, as width divided by height; 0 for no limit. Since 1.4.0.
 	 * @param bool     $embeds             Whether a message can carry an embed (a card with title, description, link and image). Since 1.5.0.
+	 * @param bool     $events             Whether the account makes calendar events, and only events, out of the events of an events plugin. The text is then the event's name. Since 1.6.0.
+	 * @param int      $event_description  Longest event description, with its link; 0 for no limit. Since 1.6.0.
+	 * @param bool     $event_routes       Whether routes of the platform can be attached to an event. Since 1.6.0.
 	 */
 	public function __construct(
 		public readonly int $text_limit,
@@ -89,6 +92,9 @@ final class Capabilities {
 		public readonly float $image_ratio_min = 0.0,
 		public readonly float $image_ratio_max = 0.0,
 		public readonly bool $embeds = false,
+		public readonly bool $events = false,
+		public readonly int $event_description = 0,
+		public readonly bool $event_routes = false,
 	) {
 	}
 
@@ -120,6 +126,9 @@ final class Capabilities {
 			'image_ratio_min'    => $this->image_ratio_min,
 			'image_ratio_max'    => $this->image_ratio_max,
 			'embeds'             => $this->embeds,
+			'events'             => $this->events,
+			'event_description'  => $this->event_description,
+			'event_routes'       => $this->event_routes,
 		);
 	}
 }

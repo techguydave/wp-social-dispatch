@@ -98,4 +98,39 @@ final class Target {
 			$this->remote_state
 		);
 	}
+
+	/**
+	 * A copy of the target that points at another live post or event.
+	 *
+	 * An event target can have several events on a platform, one per date; an
+	 * adapter is handed the target as if the date in hand were its only one.
+	 *
+	 * @since 1.6.0
+	 *
+	 * @param string|null $remote_id  The platform's ID of the post or event.
+	 * @param string|null $remote_url Its address.
+	 * @return Target The copy.
+	 */
+	public function with_remote( ?string $remote_id, ?string $remote_url ): Target {
+		return new self(
+			$this->id,
+			$this->item_id,
+			$this->account_id,
+			$this->author_id,
+			$this->author_name,
+			$this->last_draft_editor_id,
+			$this->state,
+			$this->override,
+			$this->scheduled_at,
+			$this->authorized_by,
+			$this->authorized_via,
+			$this->authorized_hash,
+			$this->attempts,
+			$remote_id,
+			$remote_url,
+			$this->last_error,
+			$this->rejection_comment,
+			$this->remote_state
+		);
+	}
 }

@@ -35,7 +35,7 @@ final class SetupGuideTest extends IntegrationTestCase {
 	 */
 	public function test_every_platform_has_steps_and_app_platforms_link_to_app_creation(): void {
 		$adapters = Plugin::instance()->registry()->all();
-		foreach ( array( 'discord', 'bluesky', 'facebook', 'instagram', 'threads' ) as $slug ) {
+		foreach ( array( 'discord', 'bluesky', 'facebook', 'instagram', 'threads', 'discord_events', 'ridewithgps' ) as $slug ) {
 			$this->assertArrayHasKey( $slug, $adapters );
 			$strategy = $adapters[ $slug ]->auth();
 			$setup    = $strategy->setup();
@@ -54,6 +54,15 @@ final class SetupGuideTest extends IntegrationTestCase {
 			}
 		}
 		$this->assertNull( $adapters['discord']->auth()->setup()['link'], 'Discord has no app and no page to link to.' );
+		// Since 1.6.0: the two events platforms link to the page where their credentials are made, on the platform's own site.
+		$this->assertSame( 'https://discord.com/developers/applications', $adapters['discord_events']->auth()->setup()['link']['url'] ?? null );
+		$this->assertSame( 'https://ridewithgps.com/api/api_clients', $adapters['ridewithgps']->auth()->setup()['link']['url'] ?? null );
+		foreach ( array( 'discord_events', 'ridewithgps' ) as $slug ) {
+			$this->assertTrue( $adapters[ $slug ]->capabilities()->events, $slug );
+			foreach ( $adapters[ $slug ]->auth()->fields() as $field ) {
+				$this->assertSame( 'password', 'guild_id' === $field['name'] ? 'password' : $field['type'], "$slug: a credential is typed into a password field." );
+			}
+		}
 	}
 
 	/**

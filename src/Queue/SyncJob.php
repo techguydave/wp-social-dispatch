@@ -19,6 +19,7 @@ use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Adapters\Result;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\Scrubber;
+use SocialDispatch\Events\EventSync;
 use SocialDispatch\Health\AccountMonitor;
 use SocialDispatch\Permissions\Action;
 use SocialDispatch\Targets\Target;
@@ -89,6 +90,7 @@ final class SyncJob {
 	 * @param AccountMonitor       $monitor  Account health.
 	 * @param AuditLog             $audit    The audit log.
 	 * @param Clock                $clock    Time source.
+	 * @param EventSync|null       $events   Changes and removes the events of an event target, one per date; since 1.6.0.
 	 */
 	public function __construct(
 		private readonly Workflow $workflow,
@@ -101,6 +103,7 @@ final class SyncJob {
 		private readonly AccountMonitor $monitor,
 		private readonly AuditLog $audit,
 		private readonly Clock $clock,
+		private readonly ?EventSync $events = null,
 	) {
 	}
 
@@ -141,7 +144,10 @@ final class SyncJob {
 			return;
 		}
 
-		$failure = $adapter->edit( $target, $content, $connection )->failure;
+		// An event target has one event per date; EventSync works out which of them changed.
+		$failure = null !== $content->event && null !== $this->events
+			? $this->events->edit( $adapter, $target, $content, $connection, $actor_id )->failure
+			: $adapter->edit( $target, $content, $connection )->failure;
 		if ( null === $failure ) {
 			$this->end_edit( $target, $actor_id, null );
 			return;
@@ -253,6 +259,10 @@ final class SyncJob {
 	 * @return Result The outcome.
 	 */
 	private function delete_remote( Adapter $adapter, Target $target, Connection $connection ): Result {
+		// Told by what was made, not by what the item is now: the events must go even if the WordPress event no longer exists.
+		if ( null !== $this->events && $this->events->tracks( $target->id ) ) {
+			return $this->events->delete( $adapter, $target, $connection );
+		}
 		if ( null === $target->remote_id || '' === $target->remote_id ) {
 			return Result::failed( Failure::permanent( __( 'This target has no record of a live post to delete.', 'social-dispatch' ) ) );
 		}

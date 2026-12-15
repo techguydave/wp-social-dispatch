@@ -14,6 +14,7 @@ declare( strict_types = 1 );
 namespace SocialDispatch;
 
 use SocialDispatch\Database\Schema;
+use SocialDispatch\Events\Sources;
 use SocialDispatch\PostTypes\SocialPost;
 
 /**
@@ -76,6 +77,17 @@ final class Settings {
 	}
 
 	/**
+	 * How many dates of a repeating event an account keeps live at once (default 4).
+	 *
+	 * @since 1.6.0
+	 *
+	 * @return int Between WINDOW_MIN and WINDOW_MAX.
+	 */
+	public static function event_window(): int {
+		return min( self::WINDOW_MAX, max( self::WINDOW_MIN, Schema::int( self::all()['event_window'] ?? 4 ) ) );
+	}
+
+	/**
 	 * The WordPress post types whose items may be shared, besides social posts (default: posts).
 	 *
 	 * @since 0.2.0
@@ -110,11 +122,27 @@ final class Settings {
 	public const RETENTION_MAX = 3650;
 
 	/**
+	 * Fewest dates of a repeating event kept live.
+	 *
+	 * @since 1.6.0
+	 * @var int
+	 */
+	public const WINDOW_MIN = 1;
+
+	/**
+	 * Most dates of a repeating event kept live. Discord allows a server 100 events to come in all.
+	 *
+	 * @since 1.6.0
+	 * @var int
+	 */
+	public const WINDOW_MAX = 12;
+
+	/**
 	 * Every setting with its value in effect, as the settings screen shows them.
 	 *
 	 * @since 0.2.0
 	 *
-	 * @return array{admins_get_all: bool, audit_retention_days: int, remove_data_on_uninstall: bool, email_notifications: bool, post_types: list<string>} The settings.
+	 * @return array{admins_get_all: bool, audit_retention_days: int, remove_data_on_uninstall: bool, email_notifications: bool, post_types: list<string>, event_window: int} The settings.
 	 */
 	public static function to_array(): array {
 		return array(
@@ -123,6 +151,7 @@ final class Settings {
 			'remove_data_on_uninstall' => self::remove_data_on_uninstall(),
 			'email_notifications'      => self::email_notifications(),
 			'post_types'               => self::post_types(),
+			'event_window'             => self::event_window(),
 		);
 	}
 
@@ -132,6 +161,7 @@ final class Settings {
 	 * Social posts are always shareable and are not a choice, so they are not listed.
 	 *
 	 * @since 0.2.0
+	 * @since 1.6.0 Also the post types of the known events plugins, public or not: Events Manager keeps repeating events in one that is not.
 	 *
 	 * @return array<string, string> Post type name to its label.
 	 */
@@ -140,6 +170,12 @@ final class Settings {
 		foreach ( get_post_types( array( 'public' => true ), 'objects' ) as $type ) {
 			if ( 'attachment' !== $type->name && SocialPost::TYPE !== $type->name ) {
 				$types[ $type->name ] = $type->label;
+			}
+		}
+		foreach ( array_keys( Sources::shared()->post_types() ) as $name ) {
+			$type = get_post_type_object( $name );
+			if ( null !== $type && ! isset( $types[ $name ] ) ) {
+				$types[ $name ] = $type->label;
 			}
 		}
 		return $types;
@@ -168,11 +204,14 @@ final class Settings {
 		if ( is_int( $input['audit_retention_days'] ?? null ) ) {
 			$after['audit_retention_days'] = min( self::RETENTION_MAX, max( self::RETENTION_MIN, $input['audit_retention_days'] ) );
 		}
+		if ( is_int( $input['event_window'] ?? null ) ) {
+			$after['event_window'] = min( self::WINDOW_MAX, max( self::WINDOW_MIN, $input['event_window'] ) );
+		}
 		if ( is_array( $input['post_types'] ?? null ) ) {
 			$known = self::shareable_post_types();
 			$types = array();
 			foreach ( $input['post_types'] as $type ) {
-				// Only a type that exists and is public can be chosen, so a typed name cannot expose another plugin's private posts.
+				// Only a type that exists and is public, or is an events plugin's, can be chosen, so a typed name cannot expose another plugin's private posts.
 				if ( is_string( $type ) && isset( $known[ $type ] ) && ! in_array( $type, $types, true ) ) {
 					$types[] = $type;
 				}

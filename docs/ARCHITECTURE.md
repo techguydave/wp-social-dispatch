@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 3, the REST routes and screens marked in section 9 as of Phase 4, the send and poll job handlers, the five platform adapters, the mock adapter and account connection as of Phase 5, and the edit and delete jobs, the daily health job, notifications and the trash rules (threat 23) as of Phase 6, and one record per share with the Social Posts list as of Phase 10 (1.2.0). Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
+Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 3, the REST routes and screens marked in section 9 as of Phase 4, the send and poll job handlers, the five platform adapters, the mock adapter and account connection as of Phase 5, and the edit and delete jobs, the daily health job, notifications and the trash rules (threat 23) as of Phase 6, and one record per share with the Social Posts list as of Phase 10 (1.2.0), and event sync (section 13) as of Phase 14 (1.6.0). Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
 
 **Baseline:** WordPress 7.2 is the current stable release. Plugin header: `Requires at least: 7.2`, `Requires PHP: 8.2`, `Update URI: false`. CI tests PHP 8.2 to 8.5 against WordPress 7.2 and trunk (see [Decisions made](#12-decisions-made)).
 
@@ -16,16 +16,16 @@ Services:  TargetService · Workflow (state machine) · Permissions · Notifier 
                  ▼
 Queue (Action Scheduler) ── jobs carry target ID + actor user ID, re-check permissions
                  ▼
-Adapter registry ──► Adapter (Discord | Bluesky | Facebook | Instagram | Threads | Mock)
+Adapter registry ──► Adapter (Discord | Discord events | Ride with GPS | Bluesky | Facebook | Instagram | Threads | Mock)
                  ▼
 Http\Client (the only outbound path; SSRF guard) ──► platform APIs
 ```
 
-PHP namespace `SocialDispatch\`, PSR-4 from `src/`. Sub-namespaces: `Access` (WordPress glue for permissions: `map_meta_cap`, the target authoriser), `Accounts`, `Adapters`, `Admin`, `Audit`, `Crypto`, `Database` (schema and migrations), `Grants`, `Http`, `Permissions`, `PostTypes`, `Queue`, `Rest`, `Support`, `Targets`, `Workflow`. `Permissions` and `Workflow` hold only rules with no WordPress calls, so the unit suite covers them fully; mutation testing covers them.
+PHP namespace `SocialDispatch\`, PSR-4 from `src/`. Sub-namespaces: `Access` (WordPress glue for permissions: `map_meta_cap`, the target authoriser), `Accounts`, `Adapters`, `Admin`, `Audit`, `Crypto`, `Database` (schema and migrations), `Events` (events plugins and the dates made on platforms, section 13), `Grants`, `Http`, `Permissions`, `PostTypes`, `Queue`, `Rest`, `Support`, `Targets`, `Workflow`. `Permissions` and `Workflow` hold only rules with no WordPress calls, so the unit suite covers them fully; mutation testing covers them.
 
 ## 2. Data model
 
-Four custom tables, created with `dbDelta` and versioned by the `socdis_db_version` option. Each migration is a numbered class run in order.
+Five custom tables, created with `dbDelta` and versioned by the `socdis_db_version` option. Each migration is a numbered class run in order.
 
 ### `{prefix}socdis_accounts`
 
@@ -97,13 +97,17 @@ Append-only. `id`, `created_at`, `user_id`, `user_login` (snapshot), `event`, `a
 
 **Embeds (since 1.5.0, Phase 13).** On a platform whose `Capabilities::embeds` is true (Discord, and the mock platform for tests), an author can send the post as one embed: a card with a title, a description, a colour, the account's link and its first image. The setting lives in the target's `override.embed`; its title and description follow the post (`ContentBuilder::link_card`: title and excerpt of a published post on this site, nothing for drafts, threat 20) until changed for that account. `EffectiveContent` adds `embed` to the resolved content only when it is on, so the content hash covers it (a change after approval needs approval again, threat 6) and targets without one keep their hash. `Validator` checks it against Discord's limits. A live post's embed can be changed with its text and link; its files and image edits stay as sent.
 
+### `{prefix}socdis_event_occurrences`
+
+Since 1.6.0 (migration 3, `CreateOccurrences`). One row per date of an event that a target made on its platform (section 13); a single event has one row. `id`, `target_id`, `occurrence_key` (`single`, or `dYYYYMMDD` in the event's own time zone, with `-2`, `-3` for further dates on the same day), `starts_at`, `ends_at` (UTC), `remote_id`, `remote_url`, `status` (`live`, `deleted`, or `orphaned` for a date that is gone from WordPress but still on the platform), `content_hash` (the target's hash when the date was last sent), `created_at`, `updated_at`. Unique on (`target_id`, `occurrence_key`). The target's own `remote_id` and `remote_url` point at the first date still to come.
+
 ### Other storage
 
 - **Post type `socdis_social_post`:** `public => false`, `publicly_queryable => false`, `exclude_from_search => true`, `has_archive => false`, `rewrite => false`, `query_var => false`, `show_in_rest => false`, `show_in_nav_menus => false`, `can_export => false`, `show_ui => true` under the plugin's menu. Excluded from core sitemaps by filter. Reachable only through the plugin's REST routes and, in the admin, the Social Posts screens (section 9).
 - **Taxonomy `socdis_media_collection`** (since 1.4.0): one term, "Social Dispatch", on attachments chosen in the plugin's picker. Not public, no UI of its own; the Media Library's list view gains a filter for it. Removed at uninstall.
 - **Files:** `uploads/social-dispatch/` holds prepared images (above) and an empty `index.php`. Removed at uninstall.
 - **Post meta:** `socdis_kind` and `socdis_source` on records (above). Removed at uninstall with the records.
-- **Options:** settings, per-platform templates, enabled post types, app credentials (encrypted), `socdis_db_version`, `socdis_migration_lock` while a migration runs.
+- **Options:** settings (since 1.6.0 also `event_window`, how many dates of a repeating event are kept on a platform: 1 to 12, default 4), per-platform templates, enabled post types, app credentials (encrypted), `socdis_db_version`, `socdis_migration_lock` while a migration runs.
 - **Transients:** OAuth `state` records, per-user rate-limit counters.
 - **User meta:** `socdis_notices`, each user's pending admin notices (at most 20; dismissing one removes it). Removed at uninstall.
 
@@ -314,7 +318,8 @@ Action Scheduler is bundled through Composer. All hooks use the group `social-di
 | `socdis_job_poll` | target ID, attempt | Follow-up for Instagram and Threads containers; attempt 0 is the watchdog for a send that never reported back |
 | `socdis_job_edit` | target ID, actor ID | T15 |
 | `socdis_job_delete` | target ID, actor ID, repost flag | T17, T18, T19 |
-| `socdis_job_health` | (recurring, daily) | Token expiry warnings, revoked-access detection, quota snapshots; also releases edits and deletes stuck for over two hours |
+| `socdis_job_health` | (recurring, daily) | Token expiry warnings, revoked-access detection, quota snapshots; also releases edits and deletes stuck for over two hours, and since 1.6.0 gives live repeating events their next dates (section 13) |
+| `socdis_job_events` | event post ID, saving user ID | Since 1.6.0: queued 20 seconds after a shared event is saved in WordPress, once per event and user; starts an update of its live targets or makes new dates (section 13) |
 | `socdis_job_prune_audit` | (recurring, daily) | Audit retention |
 
 **Every job, before doing anything:**
@@ -370,10 +375,11 @@ interface AuthStrategy {
 - Failures carry one of three kinds, `retryable`, `auth` or `permanent`, and an optional wait (`Failure`). One `Result` type serves edit, delete and health; the separate result classes sketched in Phase 1 had nothing to tell apart.
 - `connect/authorize` from the brief lives on `AuthStrategy`. This is what lets Bluesky add an OAuth strategy later beside the app-password one without touching the adapter's publishing code.
 - Adapters register through the `socdis_register_adapters` filter, which receives and returns a map of slug to a factory callable or a class name. Core never names a platform outside `Plugin::core_adapters()`.
-- Adapters receive an `Http\Requester` (the guarded `Http\Client`) bound to their own host allowlist: `discord.com`, `bsky.social` and `video.bsky.app`, `graph.facebook.com`, `graph.threads.com`. They cannot call `wp_remote_*` directly; a Semgrep rule enforces this. Bluesky also gets the public-fetch client, to read a linked page's title for its link card.
+- Adapters receive an `Http\Requester` (the guarded `Http\Client`) bound to their own host allowlist: `discord.com`, `ridewithgps.com`, `bsky.social` and `video.bsky.app`, `graph.facebook.com`, `graph.threads.com`. They cannot call `wp_remote_*` directly; a Semgrep rule enforces this. Bluesky also gets the public-fetch client, to read a linked page's title for its link card.
 - Facebook Pages logs in through `Meta\MetaLogin` (Facebook Login, permissions sent as `scope`) and Instagram through `Meta\UnifiedLogin` (the Instagram API with unified login: the permissions live in a configuration in the Meta app, named by its ID). Both use `Meta\Graph` (requests and error classification); Instagram and Threads share `Meta\ContainerFlow` (create containers, wait, publish). App IDs and secrets are stored encrypted by `AppCredentials` in the options `socdis_app_meta`, `socdis_app_instagram` and `socdis_app_threads`; Instagram's also holds its configuration ID, which is not a secret and is shown again on the form. A strategy says it needs such a setting with `AuthStrategy::app_config()`.
 - `Capabilities` is a value object (limits, `can_edit`, `can_delete`, `async`, `counts_graphemes`, `needs_public_media`, media rules). The editor's counters, previews and validation read it through REST, so a new adapter needs no JavaScript changes for basic support.
 - `MockAdapter` implements everything in memory or to a log, can be told to fail, delay or go async, and is registered only when the mock platform is on. `Support\MockPlatform` is the one place that decides: `SOCDIS_ENABLE_MOCK_ADAPTER` wins when it is defined (`true` turns it on, anything else off); otherwise it is on only in a CI development build, recognised by the `X.Y.Z-dev.<run>.g<sha>` version that `bin/build-zip.sh --dev` stamps. `bin/version.php` refuses to bump to or tag such a version, so a stable, beta or release-candidate build never turns it on by itself. Tests and dry runs use it. A mock account is added with `POST /accounts/mock` or its form on the permissions screen. Text containing `[fail]`, `[retry]`, `[auth]` or `[async]` makes the mock adapter answer with that outcome; what it "posted" is kept in the option `socdis_mock_log`. Edits and deletes work on that log: `[fail-edit]` or `[retry-edit]` in the new text of an edit, and `[fail-delete]`, `[retry-delete]` or `[auth-delete]` in the text of a live post, make those fail. Its health check always passes and reports a made-up quota (50 posts, 10 deletes a day, counting what the log holds and the option `socdis_mock_deletes`).
+- **Events (since 1.6.0).** A platform whose `Capabilities::events` is true makes an event instead of a post: `Content::$event` (`Adapters\Event`: start, end, time zone, all-day, place, coordinates, description, routes) is set, the text is the event's name, and `publish`, `edit` and `delete` each handle exactly one event. `event_description` is the description's limit and `event_routes` says the platform attaches routes. Which dates need a call is decided outside the adapter, by `Events\EventSync` (section 13). `DiscordEventsAdapter` (slug `discord_events`, a bot token and a server ID) and `RideWithGpsAdapter` (slug `ridewithgps`, an API key and an authentication token) are both form strategies.
 - `Access\AdapterFeatures` tells the permission layer which platforms can edit and delete, from each adapter's `Capabilities`, so an Edit or Delete button appears only where the platform has the feature.
 - Future adapters fit the same shape. Strava, for example, would report `can_delete` as true and implement `publish` and `delete` as "append to activity description" and "restore original".
 
@@ -425,7 +431,7 @@ Namespace `social-dispatch/v1`. Cookie authentication with the REST nonce. Every
 | `POST /items` (a standalone social post) | `edit_posts` and Create on an active account | Phase 4 |
 | `GET`, `POST /media/collection` (the attachment IDs in the collection; add up to 50 chosen ones) | Any grant holder with `upload_files`; only attachments the user can read are listed or added | Phase 12 |
 | `GET`, `POST /items/{id}`, `POST /items/{id}/targets`, `POST /items/{id}/publish` | Per section 4.4. `GET` also answers for an item in the trash or deleted, to users who can view at least one of its targets | Phase 4, removed items Phase 6 |
-| `GET`, `POST /targets/{id}` and `POST /targets/{id}/{transition}` | The matching target-level capability. The `edit`, `delete` and `delete_and_repost` transitions queue the jobs of section 5; editing a live post changes its text only | Phase 4, jobs Phase 6 |
+| `GET`, `POST /targets/{id}` and `POST /targets/{id}/{transition}` | The matching target-level capability. The `edit`, `delete` and `delete_and_repost` transitions queue the jobs of section 5; editing a live post changes its text only. Since 1.6.0 a target that makes an event carries `event` (its dates, their state and links, the place, and `out_of_date` when the platform is behind WordPress) and takes `override.event` (`description`, `routes`) | Phase 4, jobs Phase 6 |
 | `admin-post.php?action=socdis_dismiss_notice` (not REST: the Dismiss button of a notice) | Logged in, nonce; removes only the current user's own notices | Phase 6 |
 | `admin-ajax.php?action=socdis_dismiss_notice` (not REST: the same Dismiss button when JavaScript runs, so the page is not reloaded) | The same checks as the row above | Phase 7 |
 | `POST /targets/bulk` | Checked per target; at most 50 targets a call | Phase 4 |
@@ -564,6 +570,7 @@ Each entry point was read against the table above. "Tests" names the suite that 
 | Notice dismissal (`admin-post.php`, `admin-ajax.php`) | 9, 11 | nonce; only the current user's own notices; text escaped | `NotificationsSecurityTest` |
 | Admin pages, Social Posts screens, "Shared to" column | 1, 11, 20 | capability re-checked at render; escaping; own posts only without `edit_others_posts` | `AdminPageAccessTest`, `SocialPostsScreenTest`, `ScreensSecurityTest` |
 | Jobs (send, poll, edit, delete, health, prune) | 7, 8, 22 | state and permission re-checked at run time; arguments are IDs only | `SendJobTest`, `SyncJobTest`, `AccountMonitorTest` |
+| Event sync (1.6.0): the event check job, the daily top-up, events plugins' data | 6, 7, 12, 23 | an update goes through `Workflow` (T14) as the saving user; new dates go out only while the series' approval stands (unchanged hash, authoriser still holds the right); a platform event is deleted only for a user who holds Delete; events plugins' meta and tables are read with prepared queries and never written | `EventSyncTest`, `EventsApiTest`, `EventSourcesTest` |
 | Outbound HTTP | 13, 17, 22, 26 | `Http\Client` only (Semgrep rule); allowlists, pinned public addresses, size caps | `HttpClientTest`, adapter suites |
 | Post trash and delete, user delete | 23 | targets kept, nothing sent, removal audited; for attached records also when the announced post is trashed (Phase 10) | `ItemLifecycleTest`, `RecordsTest` |
 | Uninstall | 24 | `Uninstaller`, per-site setting | `SettingsSecurityTest` |
@@ -602,3 +609,29 @@ Decided on 2026-12-13 after the Phase 1 review.
 4. **Mutation score gate:** at least 85% MSI and 90% covered-code MSI on `Permissions` and `Workflow`.
 5. **Instagram tokens:** since 2026-12-14 (Dave's decision) Instagram connects through the Instagram API with unified login and stores the Business Integration System User token it returns, with an expiry only when the app's configuration gives it one. Nothing about it has been run against Meta, and delete is documented for the older login only (PLATFORM-CAPABILITIES.md, "Items to confirm with live calls").
 6. **Send holders may reschedule, unschedule and retry;** Create-based access requires `edit_post` on the item; approved content is not edited in place (section 4.2 additions 1 to 3).
+7. **Events (2026-12-15, Dave's decisions; section 13):** events come from events plugins, never from an editor of the plugin's own; sync is one way, WordPress to platform; Ride with GPS is for club accounts; a repeating event becomes one platform event per date, the next four dates are kept live (a setting) and the series is approved once; Discord's own repeat rule is not used.
+
+## 13. Events
+
+As built in Phase 14 (1.6.0; `src/Events/`, `Adapters\Event`, `Adapters\Discord\DiscordEventsAdapter`, `Adapters\RideWithGps\RideWithGpsAdapter`).
+
+**What an event is.** The plugin has no event editor. An event is a post of an events plugin, read by an `Events\EventSource`: `EventsManagerSource` (Events Manager, post types `event` and `event-recurring`) and `EventsCalendarSource` (The Events Calendar, `tribe_events`), plus any source added through the `socdis_event_sources` filter (docs/HOOKS.md). A source answers with `EventDetails`: description, time zone, all-day, place, coordinates, whether it repeats, its rule, and its dates to come (`Occurrence`: a key, a start and an end). Sources read the other plugin's post meta and tables and never write them. The event's post type must be ticked under "Content that can be shared" like any other; the settings screen marks which types are events, and an events plugin's type can be ticked even when it is not public (Events Manager keeps a series in such a type).
+
+**Which targets make events.** A target makes an event when its item is an event and its account's platform has `Capabilities::events`. Such accounts are offered for events only (`POST /items/{id}/targets` refuses them for anything else), and an event shared to an ordinary account is posted there as a message like any other post. Everything else is the target's: the same states, permissions, approval, scheduling, audit entries and jobs.
+
+**Content and hash.** `EventContent::resolve()` adds `event` to the target's resolved content: description, place, coordinates, time zone, all-day, routes, and `when`. For a single event `when` holds its start and end, so moving it after approval needs approval again (threat 6). For a repeating event `when` holds the rule, time of day and duration but no dates, so the series is approved once and later dates go out under that approval; changing the rule, the time, the place or the description changes the hash. A target without an event part resolves exactly as before 1.6.0. The text is the event's name (the post's title until changed for the account); `override.event` holds a description and routes of the account's own. The account's link is added under the description, and `EventContent::fit()` shortens the description, never the link, to the platform's limit.
+
+**One platform event per date.** Neither platform is given a repeat rule: Ride with GPS has none, and Discord's cannot express an end or a count. `EventSync` wraps the adapter call of the send, edit and delete jobs and decides which dates need one:
+
+- **Send** makes the dates in the window (the next `event_window` dates; one for a single event) that are not on the platform yet. It is safe to repeat: a retry after a failure half-way carries on with the dates still missing.
+- **Edit** (T14) updates each live date to come whose content or time changed, makes dates that entered the window, and treats a date that is gone from WordPress by the right of the acting user: deleted on the platform when they hold Delete on the account, otherwise marked `orphaned` and shown as "no longer in WordPress".
+- **Delete** removes the dates to come. Dates of a series that are over stay, as the platform's record of what took place.
+- **Top-up.** The daily health job, and the event check job after a save, make the dates of a live series that have entered the window. They go out only while the approval stands: the target's hash equals the hash last sent, and whoever authorised it still holds Send or Approve (as the send job checks, threat 7). Otherwise nothing is made and the refusal is audited (`event.top_up`). A top-up never changes or deletes anything.
+
+**When the event changes in WordPress.** `EventWatcher` hooks `save_post` late and queues `socdis_job_events`. For each sent target of the event that is behind (`EventSync::needs_update()`), the job does what the saving user could do by hand: if that user holds Manage on the account it applies `Transition::Edit` through `Workflow`, which checks and audits it like the button; if not, the target is left alone, its screens say the platform is behind, and someone who holds Manage can press "Update it on the platform". A target that is not yet sent simply resolves to the new details, and the usual hash check decides whether an approval still holds.
+
+**Trash.** Trashing or deleting an event in WordPress, or a date dropping out of a series, never deletes anything on a platform by itself (threat 23). Removal happens only through the Delete button or an update asked for by a user who holds Delete.
+
+**Screens.** The account's card on the edit screen shows the event's name, description (with the platform's counter), routes where the platform takes them, a cover image (the first image), the dates with their state and a link to each live one, the place and time zone, and a preview card. Events plugins mostly use the classic edit screen, which has no sidebar, so `Admin\ShareBox` adds a "Social Dispatch" box there that lists where the post is shared and links to its Social Posts page.
+
+**What the sources read.** Events Manager: post meta `_event_id`, `_event_type`, `_event_start` and `_event_end` (UTC), `_event_timezone`, `_event_all_day` and `_location_id`; for a series the rules in `{prefix}em_event_recurrences` and its dates in `{prefix}em_events`; the place from `{prefix}em_locations` and the location post's address meta. The Events Calendar: `_EventStartDateUTC`, `_EventEndDateUTC`, `_EventTimezone`, `_EventAllDay`, `_EventVenueID` and the venue's address meta; a series of Events Calendar Pro is recognised by `_EventRecurrence` and its dates are read from `{prefix}tec_occurrences` when that table exists. Neither plugin was installed in a build session: the layouts are laid out in `EventSourcesTest` as each plugin's code writes them, and are on the list to confirm (PLATFORM-CAPABILITIES.md).

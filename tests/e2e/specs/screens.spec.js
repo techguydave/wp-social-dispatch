@@ -65,7 +65,9 @@ test.describe( 'Social Dispatch screens', () => {
 			.click();
 
 		// The mock platform is one of the platforms in the connect form, where the server turned it on.
-		await page.getByLabel( 'Platform' ).selectOption( 'mock' );
+		await page
+			.getByLabel( 'Platform', { exact: true } )
+			.selectOption( 'mock' );
 		await page
 			.locator( '.socdis-connect' )
 			.getByLabel( 'Label' )
@@ -149,7 +151,7 @@ test.describe( 'Social Dispatch screens', () => {
 		await page
 			.getByRole( 'button', { name: 'Connect an account' } )
 			.click();
-		const platform = page.getByLabel( 'Platform' );
+		const platform = page.getByLabel( 'Platform', { exact: true } );
 		await expect( platform.getByRole( 'option' ) ).toContainText( [
 			'Discord',
 			'Bluesky',

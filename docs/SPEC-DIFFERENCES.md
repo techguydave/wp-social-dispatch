@@ -49,3 +49,18 @@ The platform-by-platform detail is in [PLATFORM-CAPABILITIES.md, "Differences fr
 29. **A logged-in user with no rights who sends malformed arguments gets WordPress's `400`** instead of the uniform `403`. It reveals only argument names, which are documented.
 30. **Multisite is supported but lightly tested.** Tables, options and settings are per site and one key serves the network; the test suites run on a single site.
 31. **Translations.** Every string is translation-ready, but no translation ships.
+
+## Event sync (added after the brief, 1.6.0)
+
+Event sync was not in the original brief; the owner asked for it on 2026-12-15 for Discord, Facebook, Ride with GPS and Strava. Platform detail is in [PLATFORM-CAPABILITIES.md, "Events"](PLATFORM-CAPABILITIES.md#events-since-160).
+
+32. **Facebook and Strava events are not synced.** Neither has an official API that can make an event: Meta's Graph API cannot create Page events and removed its Groups API in 2024, and Strava's API has no event endpoints. Scraping or driving a browser is ruled out by the project's rules, so only Discord and Ride with GPS are built.
+33. **Discord events need a second kind of account.** A channel webhook cannot make events, so "Discord server events" is its own account, connected with a bot token and a server ID. Webhook accounts are unchanged.
+34. **A repeating event becomes one platform event per date** (the owner's decision). Ride with GPS has no repeat rule and Discord's cannot hold an end date, so neither platform's own repeat is used. The next four dates are kept on the platform (a setting, 1 to 12) and a new one is made each day as dates pass; the series is approved once.
+35. **"Club account only" on Ride with GPS is by instruction, not enforced.** The plugin does not check that the token belongs to an organization, because the endpoint that would tell returns the club's member list, which the plugin has no reason to fetch. A personal token would make personal events.
+36. **Ride with GPS events are created public**, and an update never changes the visibility or, when the share names none, the routes, so changes made on Ride with GPS survive.
+37. **Events come from events plugins only** (Events Manager and The Events Calendar, others through a hook). There is no event editor in the plugin, and nothing is read back from a platform: sync is one way.
+38. **Repeating events of The Events Calendar need its paid Pro add-on**, which could not be installed; its reader follows Pro's stored data as documented and is untested. Events Manager was read from its source code, not run. See "Items to confirm with live calls", items 14 to 16.
+39. **Ride with GPS has no bundled logo.** The icon set the plugin bundles (Simple Icons) has none, so its accounts show the generic icon.
+40. **A change saved in WordPress reaches the platform only when the person saving holds Manage on the account.** Otherwise the event's page says the platform is behind and someone with Manage presses "Update it on the platform". A date removed in WordPress is removed from the platform only for someone who holds Delete.
+

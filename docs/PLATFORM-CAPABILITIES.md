@@ -194,6 +194,78 @@ All rows are **[P]**, read from the `discord/discord-api-docs` repository, unles
 
 ---
 
+## Events (since 1.6.0)
+
+Researched on 2026-12-15 from the platforms' own documentation. Events are read from an events plugin in WordPress and made on a platform, one way; [ARCHITECTURE.md, section 13](ARCHITECTURE.md#13-events) has the design.
+
+| | Discord server events | Ride with GPS | Facebook (Pages, groups) | Strava |
+|---|---|---|---|---|
+| Create, change, delete through an official API | Yes | Yes | **No** | **No** |
+| Auth | Bot token and server ID | API key and authentication token of a club's API client | n/a | n/a |
+| Name | 1 to 100 characters | 255 characters (the plugin's own cap; none is documented) | | |
+| Description | Up to 1,000 characters | No limit documented | | |
+| Place | Up to 100 characters (required for an external event) | Text, plus latitude and longitude | | |
+| Cover image | One, sent inside the request (JPEG, PNG, GIF) | One banner, uploaded (JPEG, PNG) | | |
+| Routes | n/a | Yes, routes the club owns | | |
+| Repeat rule | Restricted: no end date and no count can be set | None | | |
+
+### Discord server events (bot)
+
+**Docs:** [Guild Scheduled Event resource](https://docs.discord.com/developers/resources/guild-scheduled-event)
+
+All rows are **[P]** unless marked.
+
+| Item | Detail |
+|---|---|
+| Auth | A bot token, sent as `Authorization: Bot …` and stored encrypted. A channel webhook cannot make events, so this is a second kind of Discord account (slug `discord_events`); webhook accounts are unchanged. |
+| Permissions | `CREATE_EVENTS` to make an event; `CREATE_EVENTS` or `MANAGE_EVENTS` to change or delete one the bot made. The setup asks for both. No gateway connection and no privileged intent is used. |
+| Connect | `GET /guilds/{id}` as the bot proves the token and that the bot is in the server; the server's name becomes the account's label. |
+| Create | `POST /guilds/{id}/scheduled-events` with `entity_type` 3 (external), `privacy_level` 2 (guild only), `name`, `description`, `entity_metadata.location`, `scheduled_start_time`, `scheduled_end_time` (required for external events) and `image` as a data URI. |
+| Change | `PATCH /guilds/{id}/scheduled-events/{event-id}` with the same fields. |
+| Delete | `DELETE /guilds/{id}/scheduled-events/{event-id}`; an event that is already gone (code 10070) counts as deleted. |
+| Limits | 100 scheduled or active events per server (code 30038). The plugin caps the cover at 8 MiB because it travels inside the request. |
+| Errors | 401: the token was reset (the account needs reconnecting). Code 50013: the bot's role lacks the event permissions. 403, or 404 on the server: the bot was removed. 429: the wait Discord names is followed. |
+| Repeat rule | `recurrence_rule` exists but an app cannot set `count`, `end` or `by_year_day`, and it allows one weekday a week. Not used: the plugin makes one event per date. |
+
+**Gotchas**
+
+- An external event needs a place. When the events plugin has none, the account's link is used as the place if it fits in 100 characters; otherwise the plugin refuses the event before sending and says why.
+- A place longer than 100 characters is cut with an ellipsis, because it is read from the events plugin, not written for the account.
+- An event whose start has passed cannot be made, so a series only ever gets dates to come.
+
+### Ride with GPS (club events)
+
+**Docs:** [API v1: events](https://ridewithgps.com/api/v1/doc/endpoints/events) · [API v1: authentication](https://ridewithgps.com/api/v1/doc/authentication)
+
+All rows are **[P]** unless marked.
+
+| Item | Detail |
+|---|---|
+| Auth | Headers `x-rwgps-api-key` and `x-rwgps-auth-token`: the key of an API client and an authentication token made for it, both created by an administrator of the club on the club's organization account. No approval by Ride with GPS and no OAuth. Both are stored encrypted. |
+| Connect | `GET /api/v1/users/current.json` proves the pair and names the account. |
+| Create | `POST /api/v1/events.json`, fields under `event`: `name`, `description`, `location`, `lat`, `lng`, `time_zone`, `start_date`, `start_time`, `end_date`, `end_time`, `visibility`, `route_ids`. Sent as multipart when there is a banner (`event[banner]`), as JSON otherwise. |
+| Change | `PUT /api/v1/events/{id}.json` with the same fields. |
+| Delete | `DELETE /api/v1/events/{id}.json`; a 404 counts as deleted. |
+| Routes | `route_ids` attaches routes owned by the organization; others are left out without an error. |
+| Rate limits | None published; a 429 is retried with the usual delays. |
+| Repeat rule | None: one event per date. |
+
+**Gotchas**
+
+- Events are created `public`. An update leaves the visibility alone, and leaves the routes alone when the target names none, so a change made on Ride with GPS by hand survives an update from WordPress.
+- Dates and times are sent in the event's own time zone with its name; an event stored with a bare UTC offset is sent without a zone and takes the account's.
+- "Club account only" is by instruction: the plugin does not ask the API whether the token belongs to an organization, because the only endpoint that tells returns the club's members.
+
+### No event API: Facebook and Strava
+
+- **Facebook Pages.** Meta's Event reference says events cannot be created, updated or deleted through the Graph API; Page events are limited to Marketing Partners and the Official Events API is partner-gated.
+- **Facebook groups.** The Groups API was removed for every version on 22 April 2024 (Graph API v19.0 changelog). No third-party app can post or make events in a group.
+- **Strava.** The API has no event endpoints at all: clubs have `GET /clubs/{id}` and `GET /athlete/clubs` only, and the club activity, member and admin endpoints were removed on 1 September 2026.
+
+Neither is synced; the plugin does not scrape or automate a browser instead ([SPEC-DIFFERENCES.md](SPEC-DIFFERENCES.md)).
+
+---
+
 ## Items to confirm with live calls
 
 Phases 5 and 6 were built and tested against recorded answers shaped like the documentation's examples; no live account or app was available. Everything below is therefore still open, and the first real post on each platform should be treated as a test.
@@ -211,3 +283,6 @@ Phases 5 and 6 were built and tested against recorded answers shaped like the do
 11. Instagram and Threads (Phase 6): that `content_publishing_limit` and `threads_publishing_limit` answer with the stored token and the fields the health check asks for.
 12. Facebook and Discord (Phase 6): editing a live post's text with the token or webhook the plugin holds. All five platforms: deleting.
 13. Discord embeds (Phase 13): that an `attachment://` image reference in an edit, which sends no files, still finds the file already on the message; that an edit with an empty `embeds` list lets Discord draw its own link card again for a link in the text.
+14. Discord server events (Phase 14): that Discord accepts the plugin's usual `User-Agent` (`SocialDispatch/<version>`) from a bot, where its reference asks libraries for `DiscordBot (url, version)`; the largest cover a data URI may carry; that `GET /guilds/{id}` is allowed to a bot with only the event permissions; the event's address (`https://discord.com/events/{server}/{event}`).
+15. Ride with GPS (Phase 14): the multipart field names (`event[route_ids][]`, `event[banner]`); the longest name; the banner's size limit; that `html_url` is in the answer; what a personal (non-club) token does with `route_ids`; how a time zone given as an offset is treated.
+16. Events plugins (Phase 14): Events Manager's rows for a `recurring` and a `repeating` series on a real site (`em_events`, `em_event_recurrences`); The Events Calendar Pro's `tec_occurrences` and `_EventRecurrence`, which could not be installed at all (paid).

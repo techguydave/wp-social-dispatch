@@ -23,6 +23,14 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 import { get, platformFacts, send } from '../api';
 import { Counter } from './Counter';
 import { EmbedFields, embedOverride, storedEmbed } from './EmbedFields';
+import {
+	EventDates,
+	EventFields,
+	EventOutOfDate,
+	EventPreview,
+	eventOverride,
+	storedEvent,
+} from './EventFields';
 import { MediaEdits } from './MediaEdits';
 import { Preview } from './Preview';
 
@@ -126,7 +134,7 @@ export async function pickMedia() {
  * `null` for a field means the target uses the item's own content there.
  *
  * @param {Object} target The target, as the API returned it.
- * @return {{text: ?string, link: ?string, media: ?number[], edits: Object, embed: ?Object}} The overridden fields, how images are converted or cropped for this account (by attachment ID), and the embed (null when off).
+ * @return {{text: ?string, link: ?string, media: ?number[], edits: Object, embed: ?Object, event: Object}} The overridden fields, how images are converted or cropped for this account (by attachment ID), the embed (null when off), and the account's own event description and routes.
  */
 export function storedEdit( target ) {
 	const override = target.override || {};
@@ -141,6 +149,7 @@ export function storedEdit( target ) {
 				? override.edits
 				: {},
 		embed: storedEmbed( override.embed ),
+		event: storedEvent( override.event ),
 	};
 }
 
@@ -169,6 +178,10 @@ export function overrideFor( target, edit ) {
 	}
 	if ( edit.embed ) {
 		override.embed = embedOverride( edit.embed );
+	}
+	const event = edit.event ? eventOverride( edit.event ) : null;
+	if ( event ) {
+		override.event = event;
 	}
 	return override;
 }
@@ -236,7 +249,7 @@ export function keepEdits( edits, ids ) {
  * Tells whether an account's version differs from the item's.
  *
  * @param {Object} edit The fields overridden for this account, as `storedEdit()` shapes them.
- * @return {boolean} True when the text, link or media is the account's own, an image is converted or cropped for it, or it is sent as an embed.
+ * @return {boolean} True when the text, link or media is the account's own, an image is converted or cropped for it, it is sent as an embed, or its event has a description or routes of its own.
  */
 export function isChanged( edit ) {
 	return (
@@ -244,7 +257,8 @@ export function isChanged( edit ) {
 		edit.link !== null ||
 		edit.media !== null ||
 		Object.keys( edit.edits || {} ).length > 0 ||
-		Boolean( edit.embed )
+		Boolean( edit.embed ) ||
+		Boolean( edit.event && eventOverride( edit.event ) )
 	);
 }
 
@@ -284,18 +298,33 @@ export function TargetCard( {
 		contentOf( target, edit, itemText, mediaInfo );
 	const dirty =
 		JSON.stringify( edit ) !== JSON.stringify( storedEdit( target ) );
+	// Set only when this account makes an event of the post, not a message (since 1.6.0).
+	const event = target.event || null;
+	const eventEdit = edit.event || storedEvent( null );
 
 	return (
 		<div className="socdis-target">
 			<div className="socdis-target__fields">
+				{ event && event.out_of_date && live && (
+					<EventOutOfDate
+						series={ event.series }
+						canEdit={ canEdit }
+						busy={ busy }
+						onUpdate={ onSaveLive }
+					/>
+				) }
 				{ canEdit ? (
 					<>
 						<TextareaControl
 							__nextHasNoMarginBottom
-							label={ __(
-								'Text for this account',
-								'social-dispatch'
-							) }
+							label={
+								event
+									? __( 'Event name', 'social-dispatch' )
+									: __(
+											'Text for this account',
+											'social-dispatch'
+										)
+							}
 							value={ text }
 							onChange={ ( value ) =>
 								onEdit( {
@@ -303,19 +332,25 @@ export function TargetCard( {
 										value === inheritedText ? null : value,
 								} )
 							}
-							rows={ 4 }
+							rows={ event ? 2 : 4 }
 						/>
 						<p className="socdis-under">
 							<span className="socdis-muted">
-								{ edit.text === null
-									? __(
-											'Follows the post’s own text.',
-											'social-dispatch'
-										)
-									: __(
-											'Changed for this account.',
-											'social-dispatch'
-										) }{ ' ' }
+								{ edit.text === null &&
+									( event
+										? __(
+												'Follows the event’s title.',
+												'social-dispatch'
+											)
+										: __(
+												'Follows the post’s own text.',
+												'social-dispatch'
+											) ) }
+								{ edit.text !== null &&
+									__(
+										'Changed for this account.',
+										'social-dispatch'
+									) }{ ' ' }
 								{ edit.text !== null && (
 									<Button
 										variant="link"
@@ -323,10 +358,15 @@ export function TargetCard( {
 											onEdit( { text: null } )
 										}
 									>
-										{ __(
-											'Use the post’s text again',
-											'social-dispatch'
-										) }
+										{ event
+											? __(
+													'Use the event’s title again',
+													'social-dispatch'
+												)
+											: __(
+													'Use the post’s text again',
+													'social-dispatch'
+												) }
 									</Button>
 								) }
 							</span>
@@ -339,6 +379,14 @@ export function TargetCard( {
 							__next40pxDefaultSize
 							__nextHasNoMarginBottom
 							label={ __( 'Link', 'social-dispatch' ) }
+							help={
+								event
+									? __(
+											'Added under the event’s description.',
+											'social-dispatch'
+										)
+									: undefined
+							}
 							type="url"
 							value={ link }
 							onChange={ ( value ) =>
@@ -369,6 +417,16 @@ export function TargetCard( {
 								</span>
 							</p>
 						) }
+						{ event && (
+							<EventFields
+								platform={ target.platform }
+								event={ event }
+								value={ eventEdit }
+								onChange={ ( value ) =>
+									onEdit( { event: value } )
+								}
+							/>
+						) }
 						{ facts.embeds && (
 							<EmbedFields
 								embed={ edit.embed }
@@ -397,7 +455,9 @@ export function TargetCard( {
 				{ canEdit && ! live && (
 					<>
 						<p className="socdis-label">
-							{ __( 'Media', 'social-dispatch' ) }
+							{ event
+								? __( 'Cover image', 'social-dispatch' )
+								: __( 'Media', 'social-dispatch' ) }
 						</p>
 						{ mediaItems.length > 0 && (
 							<MediaEdits
@@ -495,10 +555,15 @@ export function TargetCard( {
 				{ canEdit && live && (
 					<>
 						<p className="socdis-muted">
-							{ __(
-								'This post is live. Saving changes its text on the platform; its media stays as it was sent.',
-								'social-dispatch'
-							) }
+							{ event
+								? __(
+										'This event is live. Saving changes it on the platform; its cover image stays as it was sent.',
+										'social-dispatch'
+									)
+								: __(
+										'This post is live. Saving changes its text on the platform; its media stays as it was sent.',
+										'social-dispatch'
+									) }
 						</p>
 						<p>
 							<Button
@@ -506,14 +571,20 @@ export function TargetCard( {
 								disabled={ busy || ! dirty }
 								onClick={ onSaveLive }
 							>
-								{ __(
-									'Save and update the live post',
-									'social-dispatch'
-								) }
+								{ event
+									? __(
+											'Save and update the live event',
+											'social-dispatch'
+										)
+									: __(
+											'Save and update the live post',
+											'social-dispatch'
+										) }
 							</Button>
 						</p>
 					</>
 				) }
+				{ event && <EventDates event={ event } /> }
 				{ live && ! canEdit && target.platform_can_edit === false && (
 					<p className="socdis-muted">
 						{ __(
@@ -524,16 +595,34 @@ export function TargetCard( {
 				) }
 			</div>
 			<div className="socdis-target__preview">
-				<Preview
-					platform={ target.platform }
-					label={ target.account_label }
-					text={ text }
-					link={ link }
-					media={ mediaItems }
-					title={ itemTitle }
-					embed={ embed }
-					counter={ ! canEdit }
-				/>
+				{ event ? (
+					<EventPreview
+						platform={ target.platform }
+						label={ target.account_label }
+						name={ text }
+						description={
+							eventEdit.description ?? event.description ?? ''
+						}
+						link={ link }
+						event={ event }
+						cover={
+							mediaItems.find( ( item ) =>
+								String( item.mime || '' ).startsWith( 'image/' )
+							) || null
+						}
+					/>
+				) : (
+					<Preview
+						platform={ target.platform }
+						label={ target.account_label }
+						text={ text }
+						link={ link }
+						media={ mediaItems }
+						title={ itemTitle }
+						embed={ embed }
+						counter={ ! canEdit }
+					/>
+				) }
 			</div>
 		</div>
 	);

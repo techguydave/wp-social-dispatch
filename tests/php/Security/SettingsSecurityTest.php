@@ -19,6 +19,7 @@ use SocialDispatch\Crypto\Rotator;
 use SocialDispatch\Crypto\Secret;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\Database\Migrator;
+use SocialDispatch\Database\Schema;
 use SocialDispatch\Plugin;
 use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
@@ -196,6 +197,7 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 				'remove_data_on_uninstall' => false,
 				'email_notifications'      => true,
 				'post_types'               => array( 'page' ),
+				'event_window'             => 4,
 			),
 			$settings
 		);
@@ -379,7 +381,23 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		$this->assertNotSame( '', get_user_meta( $admin, 'socdis_notices', true ) );
 
 		Settings::update( array( 'remove_data_on_uninstall' => true ) );
+		// Jobs wait in the queue with their arguments; none may outlive the tables it would read.
+		as_schedule_single_action( time() + 3600, 'socdis_job_send', array( 5 ), 'social-dispatch' );
+		as_schedule_single_action( time() + 3600, 'socdis_job_events', array( 5, 6 ), 'social-dispatch' );
+		// The test framework turns DROP TABLE into a no-op on these tables, so the statements themselves are checked.
+		$dropped = array();
+		$watch   = static function ( $query ) use ( &$dropped ) {
+			if ( is_string( $query ) && str_starts_with( ltrim( $query ), 'DROP ' ) ) {
+				$dropped[] = $query;
+			}
+			return $query;
+		};
+		add_filter( 'query', $watch, 1 );
 		$this->assertTrue( Uninstaller::run() );
+		remove_filter( 'query', $watch, 1 );
+		foreach ( Schema::all() as $table ) {
+			$this->assertStringContainsString( '`' . $table . '`', implode( "\n", $dropped ), 'Every table the plugin made is dropped, the event dates (since 1.6.0) included.' );
+		}
 		$this->assertSame( '', get_user_meta( $admin, 'socdis_notices', true ) );
 		wp_cache_flush();
 
@@ -401,6 +419,8 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		wp_cache_flush();
 		$this->assertNull( term_exists( Collection::TERM, Collection::TAXONOMY ) );
 		$this->assertSame( array(), wp_get_object_terms( $picked, Collection::TAXONOMY, array( 'fields' => 'ids' ) ) );
+		$this->assertFalse( as_has_scheduled_action( 'socdis_job_send' ), 'A queued job with arguments is cancelled too.' );
+		$this->assertFalse( as_has_scheduled_action( 'socdis_job_events' ) );
 
 		// The role object outlives the test's database rollback, so the capability is put back by hand.
 		self::administrators()->add_cap( Plugin::CAP_MANAGE_SETTINGS );

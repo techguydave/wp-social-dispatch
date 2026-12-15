@@ -83,12 +83,13 @@ final class Uninstaller {
 
 		// Queued jobs go first, so none runs against a table that no longer exists.
 		if ( function_exists( 'as_unschedule_all_actions' ) ) {
-			foreach ( array( 'socdis_job_send', 'socdis_job_poll', 'socdis_job_edit', 'socdis_job_delete', 'socdis_job_health', 'socdis_job_prune_audit' ) as $hook ) {
-				as_unschedule_all_actions( $hook, array(), 'social-dispatch' );
+			foreach ( array( 'socdis_job_send', 'socdis_job_poll', 'socdis_job_edit', 'socdis_job_delete', 'socdis_job_health', 'socdis_job_prune_audit', 'socdis_job_events' ) as $hook ) {
+				// By hook alone: asked by hook and group together, Action Scheduler would only match jobs queued without arguments.
+				as_unschedule_all_actions( $hook );
 			}
 		}
 
-		foreach ( array( 'socdis_accounts', 'socdis_targets', 'socdis_grants', 'socdis_audit_log' ) as $table ) {
+		foreach ( array( 'socdis_accounts', 'socdis_targets', 'socdis_grants', 'socdis_audit_log', 'socdis_event_occurrences' ) as $table ) {
 			$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $wpdb->prefix . $table ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange -- removing the plugin's own tables is the point of uninstalling with data removal on.
 		}
 

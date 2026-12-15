@@ -18,6 +18,7 @@ use SocialDispatch\Adapters\Failure;
 use SocialDispatch\Adapters\PublishResult;
 use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Crypto\Scrubber;
+use SocialDispatch\Events\EventSync;
 use SocialDispatch\Health\AccountMonitor;
 use SocialDispatch\Targets\ItemState;
 use SocialDispatch\Targets\Target;
@@ -79,6 +80,7 @@ final class SendJob {
 	 * @param ActionSchedulerQueue $queue    Schedules polls.
 	 * @param AccountMonitor       $monitor  Account health.
 	 * @param Clock                $clock    Time source.
+	 * @param EventSync|null       $events   Makes the events of an event target, one per date; since 1.6.0.
 	 */
 	public function __construct(
 		private readonly Workflow $workflow,
@@ -89,6 +91,7 @@ final class SendJob {
 		private readonly ActionSchedulerQueue $queue,
 		private readonly AccountMonitor $monitor,
 		private readonly Clock $clock,
+		private readonly ?EventSync $events = null,
 	) {
 	}
 
@@ -134,7 +137,11 @@ final class SendJob {
 		$this->targets->update_if_state( $target->id, State::Sending, array( 'remote_state' => array( 'request_sent' => $this->clock->now() ) ) );
 		$this->queue->schedule_poll( $target->id, 0, $this->clock->now() + self::WATCHDOG_DELAY );
 
-		$this->finish( $target, $adapter->publish( $content, $connection ), 0 );
+		// An event target makes one event per date; which dates still need making is EventSync's to say.
+		$result = null !== $content->event && null !== $this->events
+			? $this->events->publish( $adapter, $target, $content, $connection )
+			: $adapter->publish( $content, $connection );
+		$this->finish( $target, $result, 0 );
 	}
 
 	/**

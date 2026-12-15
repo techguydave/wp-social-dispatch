@@ -296,8 +296,8 @@ final class TargetsController extends Controller {
 		}
 		$user_id = get_current_user_id();
 		if ( State::Sent === $target->state ) {
-			// A live post's files cannot be swapped, so its media and how each image was prepared stay as sent; its text, link and embed (since 1.5.0) can change.
-			$override = array_intersect_key( $override, array_flip( array( 'text', 'link', 'embed' ) ) ) + array_intersect_key( $target->override ?? array(), array_flip( array( 'media', 'alt', 'edits' ) ) );
+			// A live post's files cannot be swapped, so its media and how each image was prepared stay as sent; its text, link, embed (since 1.5.0) and event details (since 1.6.0) can change.
+			$override = array_intersect_key( $override, array_flip( array( 'text', 'link', 'embed', 'event' ) ) ) + array_intersect_key( $target->override ?? array(), array_flip( array( 'media', 'alt', 'edits' ) ) );
 			return $this->respond( $this->workflow->apply( $id, Transition::Edit, $user_id, array( 'override' => $override ) ) );
 		}
 

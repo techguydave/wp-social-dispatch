@@ -1,0 +1,101 @@
+<?php
+/**
+ * The "Social Dispatch" box of the classic edit screen.
+ *
+ * @package SocialDispatch
+ * @since   1.6.0
+ */
+
+declare( strict_types = 1 );
+
+namespace SocialDispatch\Admin;
+
+use SocialDispatch\Access\MetaCapabilities;
+use SocialDispatch\Events\Sources;
+use SocialDispatch\Plugin;
+use SocialDispatch\Settings;
+use WP_Post;
+
+/**
+ * Gives posts edited without the block editor a way to the share screen.
+ *
+ * The block editor has the plugin's sidebar. Events plugins mostly keep
+ * their events on the classic edit screen, which has no sidebar, so there
+ * the box shows where the post is shared and links to its Social Posts page.
+ *
+ * @since 1.6.0
+ */
+final class ShareBox {
+
+	/**
+	 * Builds the box.
+	 *
+	 * @since 1.6.0
+	 *
+	 * @param SharedTo $shared_to Lists the accounts a post is shared to.
+	 */
+	public function __construct( private readonly SharedTo $shared_to ) {
+	}
+
+	/**
+	 * Hooks the box into WordPress.
+	 *
+	 * @since 1.6.0
+	 *
+	 * @return void
+	 */
+	public function register(): void {
+		add_action( 'add_meta_boxes', array( $this, 'add' ), 10, 1 );
+	}
+
+	/**
+	 * Adds the box to the edit screen of a shareable post type.
+	 *
+	 * @since 1.6.0
+	 *
+	 * @param mixed $post_type The screen's post type, as WordPress passes it.
+	 * @return void
+	 */
+	public function add( $post_type ): void {
+		if ( ! is_string( $post_type ) || ! in_array( $post_type, Settings::post_types(), true ) || ! current_user_can( MetaCapabilities::USE_PLUGIN ) ) {
+			return;
+		}
+		add_meta_box(
+			'socdis-share',
+			__( 'Social Dispatch', 'social-dispatch' ),
+			array( $this, 'render' ),
+			$post_type,
+			'side',
+			'default',
+			// The block editor has the sidebar instead and leaves this box out.
+			array( '__back_compat_meta_box' => true )
+		);
+	}
+
+	/**
+	 * Draws the box.
+	 *
+	 * @since 1.6.0
+	 *
+	 * @param mixed $post The post being edited, as WordPress passes it.
+	 * @return void
+	 */
+	public function render( $post ): void {
+		if ( ! $post instanceof WP_Post || ! current_user_can( 'edit_post', $post->ID ) ) {
+			return;
+		}
+		$event = Sources::shared()->is_event( $post->ID );
+		if ( 'auto-draft' === $post->post_status ) {
+			echo '<p>' . esc_html( $event ? __( 'Save the event first. It can then be shared from here.', 'social-dispatch' ) : __( 'Save the post first. It can then be shared from here.', 'social-dispatch' ) ) . '</p>';
+			return;
+		}
+		echo '<p>';
+		$this->shared_to->render( $post->ID );
+		echo '</p><p><a class="button" href="' . esc_url( add_query_arg( 'socdis_item', $post->ID, Plugin::screen_url( Plugin::POSTS_SLUG ) ) ) . '">'
+			. esc_html( $event ? __( 'Share this event', 'social-dispatch' ) : __( 'Share this post', 'social-dispatch' ) )
+			. '</a></p>';
+		if ( $event ) {
+			echo '<p class="description">' . esc_html__( 'Accounts that make events, such as a Discord server or a Ride with GPS club, get an event with this event\'s dates and place. Save your changes here before sharing.', 'social-dispatch' ) . '</p>';
+		}
+	}
+}

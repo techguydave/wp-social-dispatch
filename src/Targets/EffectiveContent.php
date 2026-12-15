@@ -15,6 +15,7 @@ namespace SocialDispatch\Targets;
 
 use SocialDispatch\Adapters\Embed;
 use SocialDispatch\Database\Schema;
+use SocialDispatch\Events\EventContent;
 use SocialDispatch\Media\ImageEdit;
 use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
@@ -31,12 +32,22 @@ use SocialDispatch\Workflow\ContentInspector;
 final class EffectiveContent implements ContentInspector {
 
 	/**
+	 * Builds the resolver.
+	 *
+	 * @since 1.6.0
+	 *
+	 * @param EventContent|null $events Reads the event behind an item; null where events play no part.
+	 */
+	public function __construct( private readonly ?EventContent $events = null ) {
+	}
+
+	/**
 	 * The resolved content: text, ordered media attachment IDs, alt text by attachment, and link.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @param Target $target The target.
-	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>, embed?: array{title?: string, description?: string, color?: int}} The content; `edits` only when an image is converted or cropped, `embed` only when the message is sent as an embed.
+	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>, embed?: array{title?: string, description?: string, color?: int}, event?: array<string, mixed>} The content; `edits` only when an image is converted or cropped, `embed` only when the message is sent as an embed, `event` only when the target makes an event.
 	 */
 	public function resolve( Target $target ): array {
 		$base     = self::base( $target->item_id );
@@ -79,6 +90,11 @@ final class EffectiveContent implements ContentInspector {
 		$embed = Embed::settings( $override['embed'] ?? null );
 		if ( null !== $embed ) {
 			$resolved['embed'] = $embed;
+		}
+		// Since 1.6.0, only for an event shared to an account that makes events: when and where it is are part of what is approved.
+		$event = null === $this->events ? null : $this->events->resolve( $target, $link );
+		if ( null !== $event ) {
+			$resolved['event'] = $event;
 		}
 		return $resolved;
 	}

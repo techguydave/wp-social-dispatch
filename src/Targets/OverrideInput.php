@@ -15,6 +15,7 @@ declare( strict_types = 1 );
 namespace SocialDispatch\Targets;
 
 use SocialDispatch\Adapters\Embed;
+use SocialDispatch\Events\EventContent;
 use SocialDispatch\Media\ImageEdit;
 
 /**
@@ -95,6 +96,21 @@ final class OverrideInput {
 				$embed['description'] = sanitize_textarea_field( $embed['description'] );
 			}
 			$clean['embed'] = Embed::settings( $embed ) ?? array();
+		}
+
+		// Since 1.6.0: an event's description for this account, and the platform's routes to attach to it.
+		if ( is_array( $input['event'] ?? null ) ) {
+			$event = $input['event'];
+			if ( is_string( $event['description'] ?? null ) ) {
+				$event['description'] = sanitize_textarea_field( $event['description'] );
+			}
+			$event = EventContent::settings( $event );
+			if ( array() === $event['routes'] ) {
+				unset( $event['routes'] );
+			}
+			if ( array() !== $event ) {
+				$clean['event'] = $event;
+			}
 		}
 
 		return $clean;

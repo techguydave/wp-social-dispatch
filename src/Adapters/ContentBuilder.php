@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Adapters;
 
+use SocialDispatch\Events\EventContent;
 use SocialDispatch\Media\ImageEdit;
 use SocialDispatch\Media\Preparer;
 use SocialDispatch\Targets\EffectiveContent;
@@ -30,12 +31,14 @@ final class ContentBuilder {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param EffectiveContent $effective Base content merged with the target's override.
-	 * @param Preparer|null    $preparer  Makes converted and cropped images; since 1.4.0.
+	 * @param EffectiveContent  $effective Base content merged with the target's override.
+	 * @param Preparer|null     $preparer  Makes converted and cropped images; since 1.4.0.
+	 * @param EventContent|null $events    Reads the event behind a target; since 1.6.0.
 	 */
 	public function __construct(
 		private readonly EffectiveContent $effective,
 		private ?Preparer $preparer = null,
+		private readonly ?EventContent $events = null,
 	) {
 	}
 
@@ -97,7 +100,8 @@ final class ContentBuilder {
 			$card['description'],
 			str_replace( '_', '-', get_locale() ),
 			$problems,
-			$embed
+			$embed,
+			null === $this->events ? null : $this->events->event( $target, $resolved['event'] ?? null )
 		);
 	}
 

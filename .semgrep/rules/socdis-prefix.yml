@@ -80,7 +80,28 @@ rules:
       - pattern: $FN($ID, "$KEY", ...)
       - metavariable-regex:
           metavariable: $FN
-          regex: ^(add_post_meta|update_post_meta|get_post_meta|delete_post_meta|add_user_meta|update_user_meta|get_user_meta|delete_user_meta|register_post_meta|register_meta)$
+          regex: ^(add_post_meta|update_post_meta|delete_post_meta|add_user_meta|update_user_meta|delete_user_meta|register_post_meta|register_meta)$
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^(?!_?socdis_)
+
+  # Reading is checked apart from writing since 1.6.0: an event source reads the
+  # meta an events plugin stored under that plugin's own keys, which is its whole
+  # job, so those two files are left out here. They stay under the rule above:
+  # no file may write, delete or register a key that is not the plugin's own.
+  - id: socdis-prefix-meta-key-read
+    message: Post and user meta keys the plugin reads must start with socdis_ or _socdis_. Only an event source (src/Events/*Source.php) reads another plugin's keys.
+    severity: ERROR
+    languages: [php]
+    paths:
+      exclude:
+        - /src/Events/EventsManagerSource.php
+        - /src/Events/EventsCalendarSource.php
+    patterns:
+      - pattern: $FN($ID, "$KEY", ...)
+      - metavariable-regex:
+          metavariable: $FN
+          regex: ^(get_post_meta|get_user_meta)$
       - metavariable-regex:
           metavariable: $KEY
           regex: ^(?!_?socdis_)
