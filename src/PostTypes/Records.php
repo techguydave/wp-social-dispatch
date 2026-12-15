@@ -141,16 +141,15 @@ final class Records {
 		}
 		$found = get_posts(
 			array(
-				'post_type'        => SocialPost::TYPE,
-				'post_status'      => array( 'publish', 'future', 'draft', 'pending', 'private', 'trash' ),
-				'posts_per_page'   => 1,
-				'orderby'          => 'ID',
-				'order'            => 'ASC',
-				'fields'           => 'ids',
-				'no_found_rows'    => true,
-				'suppress_filters' => true,
+				'post_type'      => SocialPost::TYPE,
+				'post_status'    => array( 'publish', 'future', 'draft', 'pending', 'private', 'trash' ),
+				'posts_per_page' => 1,
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
 				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- one indexed meta key per call, only when a share is opened or created.
-				'meta_query'       => array(
+				'meta_query'     => array(
 					array(
 						'key'   => self::SOURCE_META,
 						'value' => (string) $source_id,

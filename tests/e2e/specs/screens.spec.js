@@ -212,6 +212,12 @@ test.describe( 'Social Dispatch screens', () => {
 		await expect(
 			page.getByRole( 'heading', { level: 1, name: 'Social Posts' } )
 		).toBeVisible();
+		// The menu offers "Add Social Post" once the user may create somewhere: this suite's account gives that.
+		await expect(
+			page
+				.locator( '#adminmenu' )
+				.getByRole( 'link', { name: 'Add Social Post', exact: true } )
+		).toBeVisible();
 		await page
 			.locator( '.page-title-action' )
 			.filter( { hasText: 'Add Social Post' } )

@@ -54,11 +54,6 @@ test.describe( 'Social Dispatch admin page', () => {
 				.getByRole( 'link', { name: 'Social Posts', exact: true } )
 		).toHaveAttribute( 'href', 'admin.php?page=social-dispatch-posts' );
 		await expect(
-			page
-				.locator( '#adminmenu' )
-				.getByRole( 'link', { name: 'Add Social Post', exact: true } )
-		).toBeVisible();
-		await expect(
 			page.locator( '#social-dispatch-root .socdis-app' )
 		).toBeVisible();
 	} );
