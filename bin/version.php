@@ -22,8 +22,9 @@
  * from them: a breaking change is a major release, `feat` a minor one, `fix`
  * (and `perf`, `revert`) a patch. Naming the bump (`minor`, `1.4.0`) overrides
  * that, with a warning when the commits call for more. The same commits are
- * written into the new changelog section, after anything already written by
- * hand under "Unreleased". `next` prints the version `bump` would move to and
+ * written into the new changelog section, each as its description with the
+ * details from its body under it (anything found under "Unreleased" is kept
+ * and comes first, but entries are not meant to be written by hand). `next` prints the version `bump` would move to and
  * changes nothing.
  *
  * Pre-releases are `-beta.N` and `-rc.N` only. From a stable version,
@@ -399,7 +400,7 @@ function socdis_version_release_changelog( string $text, string $version, string
  * @since 1.3.1
  *
  * @param string $root Repository root.
- * @return array{commits: list<array{type: string, scope: string, breaking: bool, description: string, notes: list<string>}>, skipped: list<string>}|null
+ * @return array{commits: list<array{type: string, scope: string, breaking: bool, description: string, details: list<string>, notes: list<string>}>, skipped: list<string>}|null
  *         The parsed commits (oldest first) and the first lines of those that are not Conventional Commits, or null when the history cannot be read.
  */
 function socdis_version_unreleased_commits( string $root ): ?array {

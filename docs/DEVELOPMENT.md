@@ -173,10 +173,33 @@ chore(release): 1.4.0
 ```
 
 Pull requests are squash-merged into `dev`, so **the pull request title
-becomes the commit**, and that line becomes the changelog entry: write it as
-the sentence a user should read. The commits inside a pull request are
-checked too. A pull request with one commit is merged under that commit's own
-message. GitHub's Revert button proposes `Revert "…"`: retitle it
+becomes the commit's first line and the pull request description its body**
+(the repository's squash setting should be "Pull request title and
+description"). The changelog entry is built from both:
+
+- the title is the entry itself, so write it as the sentence a user should
+  read;
+- the **details** are printed under it. They are the lines of the body up to
+  the first Markdown heading (`## …`), horizontal rule (`---`) or footer.
+  HTML comments and attribution lines are left out.
+
+So a pull request that users will notice starts its description with what
+changed for them, in plain sentences or a short list, and keeps everything
+for reviewers (how it was built, what was tested) under a heading after that:
+
+```
+feat(queue): add a retry button            <- title: the changelog entry
+
+A failed post now has a **Retry** button   <- details: printed under the entry
+in its row. It keeps the post's schedule.
+
+## How it works                            <- from here on: reviewers only
+…
+```
+
+The same holds for a commit written by hand: its body, up to the footers, is
+its details. The commits inside a pull request are checked too, but only the
+squashed commit reaches `dev` and the changelog. GitHub's Revert button proposes `Revert "…"`: retitle it
 `revert: …`. Merge commits (the promotion of `dev` to `main`, "Update
 branch") are written by Git and GitHub and are not checked, but the promotion
 pull request's own title is: use `chore(release): X.Y.Z`.
@@ -205,10 +228,10 @@ All work happens on `dev`, the default branch: every pull request targets it,
 version bumps included. `main` holds stable releases only and accepts one kind
 of pull request, the promotion of `dev` (docs/CI.md, "Branches").
 
-1. Merge work into `dev` under Conventional Commit titles. There is nothing
-   to add to `CHANGELOG.md` by hand, unless a change needs more than its title
-   says (a longer explanation, upgrade steps): write that under
-   `## [Unreleased]`.
+1. Merge work into `dev` under Conventional Commit titles, with what changed
+   for users at the start of the description ("Commit messages" above).
+   Nothing is added to `CHANGELOG.md` by hand: it is always written from the
+   commits.
 2. To prepare a stable release, run `composer version:bump` on an up-to-date
    `dev` with its full history (not a shallow clone). It reads the commits
    since the last version bump and
@@ -216,14 +239,13 @@ of pull request, the promotion of `dev` (docs/CI.md, "Branches").
      `feat` gives a minor one, otherwise a `fix`, `perf` or `revert` gives a
      patch. `composer version:next` prints it without changing anything;
    - updates every version string;
-   - writes a dated section in `CHANGELOG.md`: what was written by hand under
-     Unreleased first, then one line per commit under Breaking changes, Added,
+   - writes a dated section in `CHANGELOG.md`: one entry per commit, its
+     description with its details under it, under Breaking changes, Added,
      Changed, Fixed, Security or Reverted. Commits of the other types are left
-     out. This section becomes the release notes, so read it and reword it in
-     the bump's pull request where a title reads badly.
+     out. This section becomes the release notes, so read it in the bump's
+     pull request.
 
-   It refuses when no commit calls for a release and nothing is written under
-   Unreleased, and it warns about any commit that is not a Conventional
+   It refuses when no commit calls for a release, and it warns about any commit that is not a Conventional
    Commit, which it leaves out.
 
    **To decide the version yourself**, name it: `composer version:bump --
@@ -263,9 +285,8 @@ GitHub marks as a pre-release. Pre-release versions are `X.Y.Z-beta.N` and
 
 1. Start the first beta with `composer version:bump -- beta`: it is the first
    beta of the version the commits call for (`0.2.0-beta.1`). Or name it:
-   `composer version:bump -- 0.2.0-beta.1`. The commits since the last bump,
-   and anything under Unreleased, become `## [0.2.0-beta.1]`, which is that
-   beta's release notes.
+   `composer version:bump -- 0.2.0-beta.1`. The commits since the last bump
+   become `## [0.2.0-beta.1]`, which is that beta's release notes.
 2. Merge the pull request into `dev`. That publishes `v0.2.0-beta.1` from
    `dev`: betas and release candidates never go to `main`. Do not merge a
    bump to a beta or release candidate until you mean to release it.

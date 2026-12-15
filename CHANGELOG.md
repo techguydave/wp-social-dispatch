@@ -2,7 +2,7 @@
 
 All notable changes to Social Dispatch are recorded here.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the plugin uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). After 1.3.0, commits follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `composer version:bump` works out the next version from the commits since the last one and writes their section here, after anything written by hand under Unreleased (docs/DEVELOPMENT.md).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the plugin uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). After 1.3.0, commits follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `composer version:bump` works out the next version from the commits since the last one and writes their section here, each entry made of a commit's description and the details in its body (docs/DEVELOPMENT.md). Entries are not written by hand.
 
 ## [Unreleased]
 

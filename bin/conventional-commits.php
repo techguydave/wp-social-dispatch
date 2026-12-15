@@ -86,10 +86,16 @@ function socdis_commit_is_merge( string $message ): bool {
  * and scope are read without regard to case (rule 15) and returned in lower
  * case.
  *
+ * The details are the body's lines that say what changed, which the changelog
+ * prints under the description. A squash merge fills the body with the pull
+ * request's description, so the details stop where the part for reviewers
+ * starts: at the first Markdown heading or horizontal rule, or at the footers.
+ * HTML comments and the attribution lines that tools add are left out.
+ *
  * @since 1.3.1
  *
  * @param string $message The whole commit message.
- * @return array{type: string, scope: string, breaking: bool, description: string, notes: list<string>}|string
+ * @return array{type: string, scope: string, breaking: bool, description: string, details: list<string>, notes: list<string>}|string
  *         The parts, or a sentence saying what is wrong.
  */
 function socdis_commit_parse( string $message ): array|string {
@@ -138,11 +144,25 @@ function socdis_commit_parse( string $message ): array|string {
 		$open = false;
 	}
 
+	$details = array();
+	for ( $i = 2; $i < $count; $i++ ) {
+		$line = rtrim( (string) preg_replace( '/<!--.*?-->/', '', $lines[ $i ] ) );
+		// A footer starts a paragraph (rule 8); a heading or a rule starts the part written for reviewers.
+		if ( 1 === preg_match( '/^(?:#{1,6} |(?:-{3,}|\*{3,}|_{3,})$)/', $line ) || ( '' === trim( $lines[ $i - 1 ] ) && 1 === preg_match( '/^(?:BREAKING CHANGE|[A-Za-z][A-Za-z0-9-]*)(?:: \S| #\d)/', $line ) ) ) {
+			break;
+		}
+		if ( '' === trim( $line ) || 1 === preg_match( '/^(?:_Requested by .*_|🤖 Generated with .*|https:\/\/claude\.ai\/code\/\S+)$/u', trim( $line ) ) ) {
+			continue;
+		}
+		$details[] = $line;
+	}
+
 	return array(
 		'type'        => $type,
 		'scope'       => strtolower( (string) $scope ),
 		'breaking'    => null !== $m[3] || array() !== $notes,
 		'description' => trim( $rest ),
+		'details'     => $details,
 		'notes'       => $notes,
 	);
 }
@@ -152,7 +172,7 @@ function socdis_commit_parse( string $message ): array|string {
  *
  * @since 1.3.1
  *
- * @param array{type: string, scope: string, breaking: bool, description: string, notes: list<string>} $commit A parsed commit.
+ * @param array{type: string, scope: string, breaking: bool, description: string, details: list<string>, notes: list<string>} $commit A parsed commit.
  * @return int 3 for major (a breaking change), 2 for minor (`feat`), 1 for patch (`fix`, `perf`, `revert`), 0 for none.
  */
 function socdis_commit_level( array $commit ): int {
@@ -167,33 +187,40 @@ function socdis_commit_level( array $commit ): int {
 }
 
 /**
- * Turns a commit's description into a changelog line.
+ * Turns a commit's description, and its details, into a changelog entry.
  *
  * @since 1.3.1
  *
- * @param string $text  The description, or the text of a breaking change footer.
- * @param string $scope The commit's scope ('' when none).
- * @return string A Markdown list item.
+ * @param string             $text    The description, or the text of a breaking change footer.
+ * @param string             $scope   The commit's scope ('' when none).
+ * @param array<int, string> $details The commit's details, printed under the entry (none for a footer's text).
+ * @return string A Markdown list item, with its details indented under it.
  */
-function socdis_commit_changelog_line( string $text, string $scope ): string {
+function socdis_commit_changelog_line( string $text, string $scope, array $details = array() ): string {
 	// GitHub appends the pull request number to a squash merge's title.
 	$text = trim( (string) preg_replace( '/\s*\(#\d+\)$/', '', $text ) );
-	if ( '' !== $scope && 'security' !== $scope ) {
-		return '- **' . $scope . ':** ' . $text;
+	// Markdown joins an indented line to the entry's own sentence, so that sentence has to end.
+	if ( array() !== $details && 1 !== preg_match( '/[.:!?]$/', $text ) ) {
+		$text .= '.';
 	}
-	return '- ' . ucfirst( $text );
+	$line = '' !== $scope && 'security' !== $scope ? '- **' . $scope . ':** ' . $text : '- ' . ucfirst( $text );
+	foreach ( $details as $detail ) {
+		$line .= "\n  " . $detail;
+	}
+	return $line;
 }
 
 /**
  * Groups parsed commits under changelog headings, oldest commit first.
  *
- * A breaking change is listed under its own heading, with the text of its
+ * Each entry is the commit's description with the details from its body under
+ * it. A breaking change is listed under its own heading, with the text of its
  * `BREAKING CHANGE:` footer, or its description when it has only a `!`. A
  * `fix` with the scope `security` is listed under "Security".
  *
  * @since 1.3.1
  *
- * @param list<array{type: string, scope: string, breaking: bool, description: string, notes: list<string>}> $commits Parsed commits, oldest first.
+ * @param list<array{type: string, scope: string, breaking: bool, description: string, details: list<string>, notes: list<string>}> $commits Parsed commits, oldest first.
  * @return array<string, list<string>> Heading => Markdown list items.
  */
 function socdis_commit_changelog_groups( array $commits ): array {
@@ -208,11 +235,11 @@ function socdis_commit_changelog_groups( array $commits ): array {
 		}
 		if ( $commit['breaking'] && array() === $commit['notes'] ) {
 			// With only a "!", the description is the description of the breaking change (rule 13).
-			$groups[ SOCDIS_COMMIT_BREAKING_HEADING ][] = socdis_commit_changelog_line( $commit['description'], $commit['scope'] );
+			$groups[ SOCDIS_COMMIT_BREAKING_HEADING ][] = socdis_commit_changelog_line( $commit['description'], $commit['scope'], $commit['details'] );
 			continue;
 		}
 		if ( '' !== $heading ) {
-			$groups[ $heading ][] = socdis_commit_changelog_line( $commit['description'], $commit['scope'] );
+			$groups[ $heading ][] = socdis_commit_changelog_line( $commit['description'], $commit['scope'], $commit['details'] );
 		}
 	}
 	return $groups;

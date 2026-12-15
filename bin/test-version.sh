@@ -28,6 +28,9 @@
 #   Rule: a named bump overrides what the commits call for.
 #   Rule: the new changelog section lists the commits since the last bump
 #         under headings by type, after the entries written by hand.
+#   Rule: a changelog entry carries the commit's details: the lines of its
+#         body up to the first heading, horizontal rule or footer, without
+#         HTML comments and attribution lines.
 #
 # Usage: bin/test-version.sh
 #
@@ -311,8 +314,9 @@ expect_fail "no first beta without a feat, fix or breaking change" bump beta
 commit "fix: keep the schedule when a post is edited (#41)"
 expect_next 1.3.2
 # Rule: feat is a minor release, and the highest level wins.
-commit "feat(queue): add a retry button (#42)"
-commit "fix(security): escape the account name (#43)"
+# Rule: a changelog entry carries the commit's details (here the body a squash merge takes from a pull request).
+commit $'feat(queue): add a retry button (#42)\n\n<!-- claude-projects-attribution: {"github_login":"someone"} -->\n_Requested by **Someone** · [project thread](https://example.invalid)_\n\nA failed post now has a **Retry** button in its row.\n\n- It keeps the schedule.\n- Posts #1 and #2 are retried together.\n\n## Checked\n\n- Not part of the changelog.\n\nCo-authored-by: Someone <someone@example.invalid>'
+commit $'fix(security): escape the account name (#43)\n\nThe name is now escaped wherever it is shown.\n\nRefs: #40\nCo-authored-by: Someone <someone@example.invalid>'
 commit "Not a conventional message"
 expect_next 1.4.0
 expect_next 1.4.0-beta.1 beta
@@ -331,7 +335,10 @@ expected="$(cat <<'MD'
 ### Added
 
 - Written by hand.
-- **queue:** add a retry button
+- **queue:** add a retry button.
+  A failed post now has a **Retry** button in its row.
+  - It keeps the schedule.
+  - Posts #1 and #2 are retried together.
 
 ### Fixed
 
@@ -339,7 +346,8 @@ expected="$(cat <<'MD'
 
 ### Security
 
-- Escape the account name
+- Escape the account name.
+  The name is now escaped wherever it is shown.
 
 MD
 )"
@@ -371,7 +379,7 @@ expect_version 1.6.0-beta.1
 release_commit
 expect_fail "a pre-release cannot be bumped without saying how" bump
 expect_fail "no next beta without a change" bump beta
-commit "fix: a fix found in the beta"
+commit $'fix: a fix found in the beta\n\nDetails of the beta fix.'
 expect_ok "next beta" bump beta
 expect_version 1.6.0-beta.2
 release_commit
@@ -381,6 +389,8 @@ expect_ok "the final version" bump patch
 expect_version 1.6.0
 [[ "$(grep -c -e '- First feature' -e '- A fix found in the beta' -e '- A last fix' "${work}/CHANGELOG.md")" == "3" ]] || fail "the final section must hold each pre-release entry once"
 grep -q 'Nothing users see' "${work}/CHANGELOG.md" && fail "a docs commit must not be listed in the changelog"
+# Rule: details stay under their entry when pre-release sections are folded into the final one.
+grep -A1 -e '^- A fix found in the beta\.$' "${work}/CHANGELOG.md" | grep -qx '  Details of the beta fix\.' || fail "the details of a pre-release entry must follow it in the final section"
 release_commit
 
 # Rule: another repository and revision can be named (how CI replays a bump on a copy of the files).

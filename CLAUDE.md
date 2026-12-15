@@ -92,9 +92,15 @@ messages"). CI fails otherwise (`bin/conventional-commits.php`).
   a change they cannot notice is never `feat` or `fix`.
 - A breaking change (the MAJOR list below) has `!` before the colon or a
   `BREAKING CHANGE: <what breaks>` footer, whatever its type.
-- A squash merge makes the pull request title the commit on `dev`, and that
-  line becomes the changelog entry: write it as the sentence a user should
-  read (`feat(calendar): show a post once per day`).
+- A squash merge makes the pull request title the commit on `dev` and the
+  pull request description its body, and the changelog entry is built from
+  both: the title as the entry (`feat(calendar): show a post once per day`)
+  and, under it, the details from the body. So for a `feat`, `fix`, `perf` or
+  `revert`, start the description (right after the attribution lines) with
+  what changed for users, in plain sentences or a short list, and put
+  everything for reviewers under a `##` heading after it: the details stop at
+  the first heading, horizontal rule or footer. When merging through the API,
+  pass the title and that description as the commit message.
 - Version bumps are `chore(release): X.Y.Z`; so is the title of the `dev` into
   `main` promotion. Dependabot uses `build(deps)` and `ci(deps)`.
 
@@ -124,10 +130,10 @@ release. Never open any other pull request against `main`
 (`.github/scripts/check-promotion.sh` fails it).
 
 `composer version:bump` works out the next version from the commits since the
-last bump and writes their changelog section; do not add those lines by hand.
-Write under `## [Unreleased]` in `CHANGELOG.md` only what a commit title
-cannot say (a longer explanation, upgrade steps); the bump keeps it and puts
-it first. Naming the bump (`composer version:bump -- minor`) overrides what
+last bump and writes their changelog section from each commit's description
+and details. The changelog always comes from the commits: never write entries
+under `## [Unreleased]` by hand; put what users should read in the commit
+(the pull request's title and the start of its description). Naming the bump (`composer version:bump -- minor`) overrides what
 the commits call for: only when Dave decides so, and say so in the pull
 request.
 
