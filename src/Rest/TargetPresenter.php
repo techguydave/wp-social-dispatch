@@ -18,6 +18,7 @@ use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Permissions\TargetAbility;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\Targets\EffectiveContent;
 use SocialDispatch\Targets\ItemState;
 use SocialDispatch\Targets\Target;
@@ -97,6 +98,7 @@ final class TargetPresenter {
 			'id'                => $target->id,
 			'item_id'           => $target->item_id,
 			'item_title'        => self::item_title( $target->item_id ),
+			'item_kind'         => Records::kind( $target->item_id ),
 			'account_id'        => $target->account_id,
 			'author_id'         => $target->author_id,
 			'author_name'       => $target->author_name,
@@ -182,12 +184,14 @@ final class TargetPresenter {
 	 * A short name for an item: its title, or the start of a social post's text.
 	 *
 	 * @since 0.2.0
+	 * @since 1.2.0 An attached record is named after the post it announces, or the copy of its title once that post is gone.
 	 *
 	 * @param int $item_id The WordPress item.
 	 * @return string Plain text; '' when the item is gone.
 	 */
 	public static function item_title( int $item_id ): string {
-		$post = get_post( $item_id );
+		$source = Records::source( $item_id );
+		$post   = get_post( $source > 0 && get_post( $source ) instanceof \WP_Post ? $source : $item_id );
 		if ( ! $post instanceof \WP_Post ) {
 			return '';
 		}

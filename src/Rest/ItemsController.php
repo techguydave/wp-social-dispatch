@@ -20,6 +20,7 @@ use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Permissions\Action;
 use SocialDispatch\Permissions\TargetAbility;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Settings;
 use SocialDispatch\Targets\ItemState;
@@ -165,6 +166,7 @@ final class ItemsController extends Controller {
 				'post_status'  => 'draft',
 				'post_author'  => get_current_user_id(),
 				'post_content' => wp_slash( sanitize_textarea_field( self::string_param( $request, 'text' ) ) ),
+				'meta_input'   => array( Records::KIND_META => Records::STANDALONE ),
 			),
 			true
 		);
@@ -204,7 +206,8 @@ final class ItemsController extends Controller {
 	 */
 	public function update( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$post = self::item( self::int_param( $request, 'id' ) );
-		if ( null === $post || SocialPost::TYPE !== $post->post_type || ! current_user_can( 'edit_post', $post->ID ) ) {
+		// An attached record takes its text from the post it announces, so only a standalone record has text of its own.
+		if ( null === $post || SocialPost::TYPE !== $post->post_type || Records::ATTACHED === Records::kind( $post->ID ) || ! current_user_can( 'edit_post', $post->ID ) ) {
 			return self::denied();
 		}
 		// Saving the text of a post begun on the "Add Social Post" screen is what creates it, so it needs the same right as POST /items.
@@ -224,7 +227,12 @@ final class ItemsController extends Controller {
 	/**
 	 * T1: adds an account to an item, creating a draft target.
 	 *
+	 * A share of a post that is not itself a social post is stored under the
+	 * post's attached record, which is made here when the first account is
+	 * added by someone allowed to add it.
+	 *
 	 * @since 0.2.0
+	 * @since 1.2.0 Creates the attached record of a post shared for the first time.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response|WP_Error The item, or the uniform denial.
@@ -232,12 +240,24 @@ final class ItemsController extends Controller {
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 */
 	public function add_target( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$post = self::item( self::int_param( $request, 'id' ) );
-		$user = wp_get_current_user();
+		$post    = self::item( self::int_param( $request, 'id' ) );
+		$user    = wp_get_current_user();
+		$account = self::int_param( $request, 'account_id' );
 		if ( null === $post ) {
 			return self::denied();
 		}
-		$outcome = $this->workflow->create( $post->ID, self::int_param( $request, 'account_id' ), $user->ID, $user->display_name );
+		$item = Records::item_for( $post->ID );
+		if ( 0 === $item ) {
+			// Nobody gets an empty record: without the right to add this account, the Workflow refuses on the post itself and audits it.
+			$item = $this->authorizer->can_create( $user->ID, $account, $post->ID ) ? Records::ensure( $post->ID, $user->ID ) : $post->ID;
+			if ( 0 === $item ) {
+				return new WP_Error( 'socdis_not_saved', __( 'The post could not be saved.', 'social-dispatch' ), array( 'status' => 500 ) );
+			}
+		} elseif ( null === self::item( $item ) ) {
+			// The attached record is in the trash: nothing is added to it until it is restored (threat 23).
+			return self::denied();
+		}
+		$outcome = $this->workflow->create( $item, $account, $user->ID, $user->display_name );
 		if ( ! $outcome->is_ok() ) {
 			return self::refusal( $outcome );
 		}
@@ -275,7 +295,7 @@ final class ItemsController extends Controller {
 		$when    = self::time_param( $request, 'scheduled_at' );
 		$done    = array();
 		$skipped = array();
-		foreach ( $this->targets->for_item( $post->ID ) as $target ) {
+		foreach ( $this->targets_of( $post->ID ) as $target ) {
 			if ( State::Draft !== $target->state || ! $this->presenter->can_view( $target, $user_id ) ) {
 				continue;
 			}
@@ -353,12 +373,25 @@ final class ItemsController extends Controller {
 		if ( user_can( $user_id, 'edit_post', $post->ID ) ) {
 			return true;
 		}
-		foreach ( $this->targets->for_item( $post->ID ) as $target ) {
+		foreach ( $this->targets_of( $post->ID ) as $target ) {
 			if ( $this->presenter->can_view( $target, $user_id ) ) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * The targets of a post, wherever they are stored.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param int $post_id A record, or a post that may have an attached record.
+	 * @return list<\SocialDispatch\Targets\Target> The targets; none when the post was never shared.
+	 */
+	private function targets_of( int $post_id ): array {
+		$item = Records::item_for( $post_id );
+		return $item > 0 ? $this->targets->for_item( $item ) : array();
 	}
 
 	/**
@@ -380,31 +413,43 @@ final class ItemsController extends Controller {
 			return self::denied();
 		}
 
+		$record = Records::item_for( $post->ID );
+		if ( $record > 0 && $record !== $post->ID && null === self::item( $record ) ) {
+			// The post is fine but its attached record is in the trash: answer as for any removed item.
+			return $this->respond_removed( $post->ID, $user_id );
+		}
 		$can_edit = user_can( $user_id, 'edit_post', $post->ID );
-		$social   = SocialPost::TYPE === $post->post_type;
+		$kind     = SocialPost::TYPE === $post->post_type ? Records::kind( $post->ID ) : Records::ATTACHED;
+		$social   = Records::STANDALONE === $kind;
+		$source   = SocialPost::TYPE === $post->post_type ? Records::source( $post->ID ) : $post->ID;
 		$targets  = array();
 		$used     = array();
-		foreach ( $this->targets->for_item( $post->ID ) as $target ) {
+		foreach ( $this->targets_of( $post->ID ) as $target ) {
 			$targets[] = $this->presenter->present( $target, $user_id );
 			$used[]    = $target->account_id;
 		}
 
 		$available = array();
 		foreach ( $this->accounts->all() as $account ) {
-			if ( ! in_array( $account->id, $used, true ) && $this->authorizer->can_create( $user_id, $account->id, $post->ID ) ) {
+			if ( ! in_array( $account->id, $used, true ) && $this->authorizer->can_create( $user_id, $account->id, $record > 0 ? $record : $post->ID ) ) {
 				$available[] = $account->to_public_array();
 			}
 		}
 
 		return new WP_REST_Response(
 			array(
+				// The ID asked for, so the block editor's sidebar keeps matching its own post.
 				'id'                 => $post->ID,
+				'record_id'          => $record,
+				'kind'               => $kind,
+				'source_id'          => $source,
+				'source_edit_url'    => $source > 0 && $can_edit ? (string) get_edit_post_link( $source, 'raw' ) : '',
 				'is_social_post'     => $social,
-				'title'              => TargetPresenter::item_title( $post->ID ),
+				'title'              => TargetPresenter::item_title( $record > 0 ? $record : $post->ID ),
 				// The text of someone else's draft is content: only its editors and those who may view a target's content get it, and the latter read it from the target.
 				'text'               => $social && $can_edit ? $post->post_content : null,
 				'can_edit'           => $can_edit,
-				'status'             => ItemState::PRESENT,
+				'status'             => $record > 0 ? ItemState::of( $record ) : ItemState::PRESENT,
 				'targets'            => $targets,
 				'available_accounts' => $available,
 			),
@@ -430,7 +475,10 @@ final class ItemsController extends Controller {
 	private function respond_removed( int $item_id, int $user_id ): WP_REST_Response|WP_Error {
 		$targets = array();
 		$visible = false;
-		foreach ( $item_id > 0 ? $this->targets->for_item( $item_id ) : array() as $target ) {
+		$record  = Records::item_for( $item_id );
+		// A deleted record has no post type left to tell it by: its own ID still finds its targets.
+		$record = $record > 0 ? $record : $item_id;
+		foreach ( $record > 0 ? $this->targets->for_item( $record ) : array() as $target ) {
 			$visible   = $visible || $this->presenter->can_view( $target, $user_id );
 			$targets[] = $this->presenter->present( $target, $user_id );
 		}
@@ -440,11 +488,15 @@ final class ItemsController extends Controller {
 		return new WP_REST_Response(
 			array(
 				'id'                 => $item_id,
+				'record_id'          => $record,
+				'kind'               => Records::kind( $record ),
+				'source_id'          => Records::source( $record ),
+				'source_edit_url'    => '',
 				'is_social_post'     => false,
-				'title'              => TargetPresenter::item_title( $item_id ),
+				'title'              => TargetPresenter::item_title( $record ),
 				'text'               => null,
 				'can_edit'           => false,
-				'status'             => ItemState::of( $item_id ),
+				'status'             => ItemState::of( $record ),
 				'targets'            => $targets,
 				'available_accounts' => array(),
 			)

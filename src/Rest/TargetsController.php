@@ -20,7 +20,9 @@ use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Permissions\Action;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\Permissions\TargetAbility;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\Support\RateLimiter;
+use SocialDispatch\Targets\ItemState;
 use SocialDispatch\Targets\OverrideInput;
 use SocialDispatch\Targets\TargetRepository;
 use SocialDispatch\Workflow\Outcome;
@@ -143,6 +145,15 @@ final class TargetsController extends Controller {
 					'account'  => array( 'type' => 'integer' ),
 					'item'     => array( 'type' => 'integer' ),
 					'search'   => array( 'type' => 'string' ),
+					'kind'     => array(
+						'type' => 'string',
+						'enum' => array( Records::STANDALONE, Records::ATTACHED ),
+					),
+					'group'    => array(
+						'type'    => 'string',
+						'enum'    => array( 'target', 'post' ),
+						'default' => 'target',
+					),
 					'from'     => array(
 						'type'   => 'string',
 						'format' => 'date-time',
@@ -396,10 +407,14 @@ final class TargetsController extends Controller {
 	 * item exists. `counts` holds the number in each state for the same
 	 * account, item, search and time range, whatever state was asked for.
 	 *
+	 * With `group=post` (the Social Posts list) a row is a post with the
+	 * targets the user may view inside it, and the numbers count posts.
+	 *
 	 * @since 0.2.0
+	 * @since 1.2.0 `kind` and `group`; `item` also takes the post an attached record announces.
 	 *
 	 * @param WP_REST_Request $request The request.
-	 * @return WP_REST_Response `targets`, `total`, `pages`, `counts` by state, and `capped` when older rows were left out.
+	 * @return WP_REST_Response `targets` (or `posts`), `total`, `pages`, `counts` by state, `all`, and `capped` when older rows were left out.
 	 *
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 */
@@ -410,6 +425,14 @@ final class TargetsController extends Controller {
 		$state    = State::tryFrom( self::string_param( $request, 'state' ) );
 		$accounts = $this->account_ids( $user_id, self::int_param( $request, 'account' ) );
 		$search   = sanitize_text_field( self::string_param( $request, 'search' ) );
+		$by_post  = 'post' === self::string_param( $request, 'group' );
+		$item     = self::int_param( $request, 'item' );
+		$item     = $item > 0 ? Records::item_for( $item ) : 0;
+		if ( self::int_param( $request, 'item' ) > 0 && 0 === $item ) {
+			// A post that was never shared has nothing to list.
+			$accounts = array();
+		}
+		$posts = array();
 
 		$counts  = array();
 		$matches = array();
@@ -417,7 +440,7 @@ final class TargetsController extends Controller {
 		$scanned = 0;
 		$more    = true;
 		while ( $more && $scanned < self::SCAN_MAX ) {
-			$batch    = $this->targets->search( $accounts, self::int_param( $request, 'item' ), $search, self::time_param( $request, 'from' ), self::time_param( $request, 'to' ), $before, self::PAGE_MAX );
+			$batch    = $this->targets->search( $accounts, $item, $search, self::string_param( $request, 'kind' ), self::time_param( $request, 'from' ), self::time_param( $request, 'to' ), $before, self::PAGE_MAX );
 			$more     = self::PAGE_MAX === count( $batch );
 			$scanned += count( $batch );
 			foreach ( $batch as $target ) {
@@ -425,11 +448,19 @@ final class TargetsController extends Controller {
 				if ( ! $this->presenter->can_view( $target, $user_id ) ) {
 					continue;
 				}
+				if ( $by_post ) {
+					$posts[ $target->item_id ][] = $target;
+					continue;
+				}
 				$counts[ $target->state->value ] = ( $counts[ $target->state->value ] ?? 0 ) + 1;
 				if ( null === $state || $state === $target->state ) {
 					$matches[] = $target;
 				}
 			}
+		}
+
+		if ( $by_post ) {
+			return $this->queue_by_post( $posts, $state, $page, $per_page, $user_id, $more );
 		}
 
 		$rows = array();
@@ -443,8 +474,106 @@ final class TargetsController extends Controller {
 				'total'   => count( $matches ),
 				'pages'   => (int) ceil( count( $matches ) / $per_page ),
 				'counts'  => (object) $counts,
+				'all'     => array_sum( $counts ),
 				'capped'  => $more,
 			)
+		);
+	}
+
+	/**
+	 * The Social Posts list: one row per post, with its targets inside.
+	 *
+	 * A post is listed when at least one of its targets the user may view
+	 * is in the state asked for, and is counted once in each state its
+	 * visible targets are in.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param array<int, list<\SocialDispatch\Targets\Target>> $posts    Visible targets by item, newest share first.
+	 * @param State|null                                       $state    Only posts with a target in this state, or null.
+	 * @param int                                              $page     The page.
+	 * @param int                                              $per_page Posts per page.
+	 * @param int                                              $user_id  The user.
+	 * @param bool                                             $capped   Whether older targets were left out.
+	 * @return WP_REST_Response `posts`, `total`, `pages`, `counts`, `all` and `capped`.
+	 */
+	private function queue_by_post( array $posts, ?State $state, int $page, int $per_page, int $user_id, bool $capped ): WP_REST_Response {
+		$counts  = array();
+		$matches = array();
+		foreach ( $posts as $item_id => $targets ) {
+			$states = array_values( array_unique( array_map( static fn ( $target ): string => $target->state->value, $targets ) ) );
+			foreach ( $states as $value ) {
+				$counts[ $value ] = ( $counts[ $value ] ?? 0 ) + 1;
+			}
+			if ( null === $state || in_array( $state->value, $states, true ) ) {
+				$matches[ $item_id ] = $targets;
+			}
+		}
+
+		$rows = array();
+		foreach ( array_slice( $matches, ( $page - 1 ) * $per_page, $per_page, true ) as $item_id => $targets ) {
+			// Accounts in the order they were added, as the post's own screen lists them.
+			usort( $targets, static fn ( $a, $b ): int => $a->id <=> $b->id );
+			$rows[] = array(
+				'item_id'     => $item_id,
+				'title'       => TargetPresenter::item_title( $item_id ),
+				'kind'        => Records::kind( $item_id ),
+				'source_type' => self::source_type( Records::source( $item_id ) ),
+				'item_status' => ItemState::of( $item_id ),
+				'trash_url'   => self::trash_url( $item_id ),
+				'targets'     => array_map( fn ( $target ): array => $this->presenter->present( $target, $user_id ), $targets ),
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'posts'  => $rows,
+				'total'  => count( $matches ),
+				'pages'  => (int) ceil( count( $matches ) / $per_page ),
+				'counts' => (object) $counts,
+				'all'    => count( $posts ),
+				'capped' => $capped,
+			)
+		);
+	}
+
+	/**
+	 * The name of the kind of post an attached record announces.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param int $source_id The announced post, or 0.
+	 * @return string Such as "Post" or "Page"; '' for a standalone record or a deleted source.
+	 */
+	private static function source_type( int $source_id ): string {
+		$type = $source_id > 0 ? get_post_type_object( (string) get_post_type( $source_id ) ) : null;
+		$name = null === $type ? null : $type->labels->singular_name;
+		return is_string( $name ) ? $name : '';
+	}
+
+	/**
+	 * The link that moves a record to the trash, for users who may.
+	 *
+	 * Trashing a record deletes nothing on a platform (threat 23): its
+	 * targets are kept, and nothing is sent while it is in the trash.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param int $item_id The record.
+	 * @return string The nonce-protected link; '' when the user may not trash it or it is already there.
+	 */
+	private static function trash_url( int $item_id ): string {
+		$post = get_post( $item_id );
+		if ( ! $post instanceof \WP_Post || 'trash' === $post->post_status || ! current_user_can( 'delete_post', $item_id ) ) {
+			return '';
+		}
+		return add_query_arg(
+			array(
+				'post'     => $item_id,
+				'action'   => 'trash',
+				'_wpnonce' => wp_create_nonce( 'trash-post_' . $item_id ),
+			),
+			admin_url( 'post.php' )
 		);
 	}
 

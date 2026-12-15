@@ -18,6 +18,7 @@ use SocialDispatch\Admin\PlatformIcons;
 use SocialDispatch\Admin\SharedTo;
 use SocialDispatch\Database\Schema;
 use SocialDispatch\Plugin;
+use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Support\RateLimiter;
 use SocialDispatch\Tests\Integration\IntegrationTestCase;
 use WPDieException;
@@ -243,7 +244,8 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		$this->assertSame(
 			array(
 				Plugin::MENU_SLUG     => MetaCapabilities::USE_PLUGIN,
-				Plugin::QUEUE_SLUG    => MetaCapabilities::USE_PLUGIN,
+				Plugin::POSTS_SLUG    => MetaCapabilities::USE_PLUGIN,
+				'post-new.php?post_type=' . SocialPost::TYPE => MetaCapabilities::COMPOSE,
 				Plugin::CALENDAR_SLUG => MetaCapabilities::USE_PLUGIN,
 			),
 			self::submenu_capabilities(),
@@ -278,7 +280,8 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		$this->assertSame(
 			array(
 				Plugin::MENU_SLUG     => MetaCapabilities::USE_PLUGIN,
-				Plugin::QUEUE_SLUG    => MetaCapabilities::USE_PLUGIN,
+				Plugin::POSTS_SLUG    => MetaCapabilities::USE_PLUGIN,
+				'post-new.php?post_type=' . SocialPost::TYPE => MetaCapabilities::COMPOSE,
 				Plugin::CALENDAR_SLUG => MetaCapabilities::USE_PLUGIN,
 				Plugin::ACCOUNTS_SLUG => Plugin::CAP_MANAGE_SETTINGS,
 				Plugin::AUDIT_SLUG    => MetaCapabilities::VIEW_AUDIT,
@@ -288,7 +291,7 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Rule: the menu shows how many posts wait for the user's approval beside "Social Queue", and the top-level title stays plain so the screens keep their hook names.
+	 * Rule: the menu shows how many posts wait for the user's approval beside "Social Posts", and the top-level title stays plain so the screens keep their hook names.
 	 *
 	 * @since 0.2.0
 	 *
@@ -311,12 +314,12 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 
 		$titles = self::menu_titles();
 		$this->assertSame( 'Social Dispatch', $titles['menu'] );
-		$this->assertStringContainsString( 'Social Queue <span class="awaiting-mod count-1">', $titles['queue'] );
+		$this->assertStringContainsString( 'Social Posts <span class="awaiting-mod count-1">', $titles['queue'] );
 		$this->assertStringContainsString( '1 post waiting for your approval', $titles['queue'] );
 	}
 
 	/**
-	 * Reads the titles of the plugin's top-level menu entry and of its Social Queue sub-item.
+	 * Reads the titles of the plugin's top-level menu entry and of its Social Posts sub-item.
 	 *
 	 * Read in its own scope so static analysis does not carry over the empty
 	 * arrays the test assigned before the menu was registered.
@@ -339,7 +342,7 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		}
 		$entries = is_array( $submenu ) && is_array( $submenu[ Plugin::MENU_SLUG ] ?? null ) ? $submenu[ Plugin::MENU_SLUG ] : array();
 		foreach ( $entries as $entry ) {
-			if ( is_array( $entry ) && Plugin::QUEUE_SLUG === ( $entry[2] ?? null ) && is_string( $entry[0] ?? null ) ) {
+			if ( is_array( $entry ) && Plugin::POSTS_SLUG === ( $entry[2] ?? null ) && is_string( $entry[0] ?? null ) ) {
 				$titles['queue'] = $entry[0];
 			}
 		}

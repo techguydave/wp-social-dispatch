@@ -14,6 +14,7 @@ declare( strict_types = 1 );
 namespace SocialDispatch\Targets;
 
 use SocialDispatch\Database\Schema;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Workflow\ContentInspector;
 
@@ -117,12 +118,14 @@ final class EffectiveContent implements ContentInspector {
 	 * The item's base content.
 	 *
 	 * @since 0.2.0
+	 * @since 1.2.0 An attached record gives its source's content.
 	 *
 	 * @param int $item_id The WordPress item.
 	 * @return array{text: string, media: list<int>, link: string} The base content.
 	 */
 	private static function base( int $item_id ): array {
-		$post = get_post( $item_id );
+		// An attached record announces its source exactly as the source was announced before records existed, so approved content keeps its hash.
+		$post = get_post( Records::content_post( $item_id ) );
 		if ( ! $post instanceof \WP_Post ) {
 			return array(
 				'text'  => '',

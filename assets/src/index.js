@@ -101,7 +101,7 @@ export function QueueScreen() {
 						open( null );
 					} }
 				>
-					{ __( '← Back to the Social Queue', 'social-dispatch' ) }
+					{ __( '← Back to Social Posts', 'social-dispatch' ) }
 				</a>
 			</p>
 			<div className="socdis-item-view">

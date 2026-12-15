@@ -13,6 +13,7 @@ namespace SocialDispatch\Admin;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Notifications\NoticeStore;
 use SocialDispatch\Plugin;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\Rest\TargetPresenter;
 use SocialDispatch\Targets\TargetRepository;
 use SocialDispatch\Workflow\State;
@@ -103,15 +104,17 @@ final class ItemLifecycle {
 	 * Audits the removal of an item that has targets, and warns the user who removed it.
 	 *
 	 * @since 0.2.0
+	 * @since 1.2.0 A post with an attached record reports that record's targets.
 	 *
-	 * @param int  $item_id   The WordPress post ID.
+	 * @param int  $post_id   The WordPress post ID: a record, or a post that may have one.
 	 * @param bool $permanent True for a permanent delete, false for the trash.
 	 * @return void
 	 */
-	private function report( int $item_id, bool $permanent ): void {
-		$live   = 0;
-		$queued = 0;
-		$all    = $this->targets->for_item( $item_id );
+	private function report( int $post_id, bool $permanent ): void {
+		$live    = 0;
+		$queued  = 0;
+		$item_id = Records::item_for( $post_id );
+		$all     = $item_id > 0 ? $this->targets->for_item( $item_id ) : array();
 		foreach ( $all as $target ) {
 			$live   += in_array( $target->state, self::LIVE, true ) ? 1 : 0;
 			$queued += in_array( $target->state, self::QUEUED, true ) ? 1 : 0;
@@ -138,6 +141,8 @@ final class ItemLifecycle {
 		}
 
 		$title = TargetPresenter::item_title( $item_id );
+		// The post that was trashed may be the one an attached record announces: say whose title it is.
+		$title = '' !== $title ? $title : TargetPresenter::item_title( $post_id );
 		$parts = array(
 			$permanent
 				/* translators: %s: the post's title. */
@@ -160,7 +165,7 @@ final class ItemLifecycle {
 			$user_id,
 			'warning',
 			implode( ' ', $parts ),
-			admin_url( 'admin.php?page=' . Plugin::QUEUE_SLUG . '&socdis_item=' . $item_id ),
+			admin_url( 'admin.php?page=' . Plugin::POSTS_SLUG . '&socdis_item=' . $item_id ),
 			__( 'Review its social posts', 'social-dispatch' )
 		);
 	}
