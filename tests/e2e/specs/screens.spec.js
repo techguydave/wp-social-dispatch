@@ -1,16 +1,17 @@
 /**
- * End-to-end checks for the screens: Settings, the Social
- * Posts list and edit screens, the Social Queue, the calendar, the audit log
- * and the block editor sidebar.
+ * End-to-end checks for the screens: Settings, the Social Posts list (one
+ * row per post since 1.2.0, replacing the Social Queue) and edit screen, the
+ * calendar, the audit log and the block editor sidebar.
  *
  * Rules protected: an administrator can grant an action from the matrix, and
  * nothing is stored until Save changes; an account's health can be checked; a
  * social post is sent where the user holds Send (Example 3); a bulk action
- * reports what it changed (Example 15); the queue's row actions, the calendar
+ * reports what it changed (Example 15); the list's account actions, the calendar
  * and the audit log show the same posts, the calendar once per post with a
  * card per account and the audit log with the platform's icon; the WordPress
- * Dashboard widget sums up the queue; a post can be shared from the block
- * editor; and a general setting is stored only by the Settings screen's one
+ * Dashboard widget sums up the list; a post can be shared from the block
+ * editor and is then listed once, as shared from a post; old addresses of the
+ * Social Queue and WordPress's own list arrive at Social Posts; and a general setting is stored only by the Settings screen's one
  * Save bar.
  *
  * The test site turns on the mock platform (tests/e2e/mu-plugins), so an
@@ -198,14 +199,16 @@ test.describe( 'Social Dispatch screens', () => {
 		).toBeVisible();
 	} );
 
-	test( 'a social post is written on the Social Posts screen, scheduled, then unscheduled in bulk from the queue', async ( {
+	test( 'a social post is written on the Social Posts screen, scheduled, then unscheduled in bulk from the list', async ( {
 		admin,
 		page,
 	} ) => {
+		// WordPress's own list address arrives at the plugin's list.
 		await admin.visitAdminPage(
 			'edit.php',
 			'post_type=socdis_social_post'
 		);
+		await expect( page ).toHaveURL( /page=social-dispatch-posts/ );
 		await expect(
 			page.getByRole( 'heading', { level: 1, name: 'Social Posts' } )
 		).toBeVisible();
@@ -236,22 +239,23 @@ test.describe( 'Social Dispatch screens', () => {
 			'Scheduled'
 		);
 
-		// WordPress's own list shows the post by its text, with the state on each account.
-		await admin.visitAdminPage(
-			'edit.php',
-			'post_type=socdis_social_post'
+		// The list shows the post once, by its text, with the state on each account.
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-posts' );
+		await expect(
+			page.getByRole( 'heading', { level: 1, name: 'Social Posts' } )
+		).toBeVisible();
+		const listed = page.getByRole( 'row' ).filter( { hasText: POST_TEXT } );
+		await expect( listed ).toHaveCount( 1 );
+		await expect( listed ).toContainText( 'Standalone' );
+		await expect( listed.locator( '.socdis-accounts-list' ) ).toContainText(
+			ACCOUNT
 		);
-		const listed = page
-			.locator( '#the-list tr' )
-			.filter( { hasText: POST_TEXT } );
-		await expect( listed ).toContainText( `${ ACCOUNT }: Scheduled` );
 		await listed.getByRole( 'link', { name: POST_TEXT } ).first().click();
 		await expect( page.getByLabel( 'Post text' ) ).toHaveValue( POST_TEXT );
 
+		// The old Social Queue address arrives here too.
 		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-queue' );
-		await expect(
-			page.getByRole( 'heading', { level: 1, name: 'Social Queue' } )
-		).toBeVisible();
+		await expect( page ).toHaveURL( /page=social-dispatch-posts/ );
 		// The state views count what the list holds.
 		await expect(
 			page.locator( '.subsubsub' ).getByRole( 'button', {
@@ -264,9 +268,7 @@ test.describe( 'Social Dispatch screens', () => {
 		await expect( row ).toHaveCount( 1 );
 		await expect( row ).toContainText( 'Scheduled' );
 
-		await page
-			.getByLabel( `Select ${ POST_TEXT } on ${ ACCOUNT }` )
-			.check();
+		await page.getByLabel( `Select ${ POST_TEXT }` ).check();
 		await page
 			.getByLabel( 'Select bulk action' )
 			.selectOption( 'unschedule' );
@@ -283,9 +285,8 @@ test.describe( 'Social Dispatch screens', () => {
 		admin,
 		page,
 	} ) => {
-		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-queue' );
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-posts' );
 		const row = page.getByRole( 'row' ).filter( { hasText: POST_TEXT } );
-		await row.hover();
 		await row
 			.getByRole( 'button', { name: /^Withdraw to draft:/ } )
 			.click();
@@ -389,7 +390,7 @@ test.describe( 'Social Dispatch screens', () => {
 		await expect( entry ).toContainText( 'target.withdraw' );
 	} );
 
-	test( 'the WordPress Dashboard widget sums up the queue', async ( {
+	test( 'the WordPress Dashboard widget sums up the list', async ( {
 		admin,
 		page,
 	} ) => {
@@ -400,8 +401,8 @@ test.describe( 'Social Dispatch screens', () => {
 		await expect( widget ).toContainText( POST_TEXT );
 		await expect( widget ).toContainText( 'Failed' );
 		await expect(
-			widget.getByRole( 'link', { name: 'Social Queue' } )
-		).toHaveAttribute( 'href', /page=social-dispatch-queue/ );
+			widget.getByRole( 'link', { name: 'Social Posts', exact: true } )
+		).toHaveAttribute( 'href', /page=social-dispatch-posts/ );
 	} );
 
 	test( 'a post is shared from the block editor sidebar', async ( {
@@ -409,8 +410,10 @@ test.describe( 'Social Dispatch screens', () => {
 		page,
 		requestUtils,
 	} ) => {
+		// A title of its own, so the list check finds this run's post only.
+		const title = `Shared from the editor ${ Date.now() }`;
 		const post = await requestUtils.createPost( {
-			title: 'Shared from the editor',
+			title,
 			status: 'draft',
 		} );
 		await admin.editPost( post.id );
@@ -432,7 +435,7 @@ test.describe( 'Social Dispatch screens', () => {
 		await expect( target ).toContainText( 'Draft' );
 		await expect(
 			target.getByLabel( 'Text for this account' )
-		).toHaveValue( 'Shared from the editor' );
+		).toHaveValue( title );
 
 		// The post's settings carry a summary of where it is shared.
 		await page
@@ -453,6 +456,16 @@ test.describe( 'Social Dispatch screens', () => {
 		await expect(
 			summary.locator( '.socdis-summary__list' )
 		).toContainText( 'Draft' );
+
+		// Phase 10: the share has its own record, listed once as shared from a post.
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-posts' );
+		const listed = page.getByRole( 'row' ).filter( { hasText: title } );
+		await expect( listed ).toHaveCount( 1 );
+		await expect( listed ).toContainText( 'Post' );
+		await page.getByLabel( 'Filter by type' ).selectOption( 'standalone' );
+		await expect(
+			page.getByRole( 'row' ).filter( { hasText: title } )
+		).toHaveCount( 0 );
 	} );
 
 	test( 'a general setting is stored only by the Save bar, and the key tool reports nothing to do', async ( {

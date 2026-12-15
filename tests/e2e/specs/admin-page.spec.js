@@ -44,15 +44,20 @@ test.describe( 'Social Dispatch admin page', () => {
 			page.getByRole( 'heading', { name: 'Waiting for approval' } )
 		).toBeVisible();
 
-		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-queue' );
+		await admin.visitAdminPage( 'admin.php', 'page=social-dispatch-posts' );
 		await expect(
-			page.getByRole( 'heading', { level: 1, name: 'Social Queue' } )
+			page.getByRole( 'heading', { level: 1, name: 'Social Posts' } )
 		).toBeVisible();
 		await expect(
 			page
 				.locator( '#adminmenu' )
 				.getByRole( 'link', { name: 'Social Posts', exact: true } )
-		).toHaveAttribute( 'href', 'edit.php?post_type=socdis_social_post' );
+		).toHaveAttribute( 'href', 'admin.php?page=social-dispatch-posts' );
+		await expect(
+			page
+				.locator( '#adminmenu' )
+				.getByRole( 'link', { name: 'Add Social Post', exact: true } )
+		).toBeVisible();
 		await expect(
 			page.locator( '#social-dispatch-root .socdis-app' )
 		).toBeVisible();

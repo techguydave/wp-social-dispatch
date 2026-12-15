@@ -20,6 +20,7 @@ use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Settings;
 use SocialDispatch\Permissions\TargetAbility;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\Targets\TargetRepository;
 use SocialDispatch\Workflow\State;
 
@@ -131,12 +132,14 @@ final class SharedTo {
 	 * a target's content, so it is shown only to users who may view that.
 	 *
 	 * @since 0.2.0
+	 * @since 1.2.0 A post's accounts are read from its attached record.
 	 *
 	 * @param int $item_id The WordPress item.
 	 * @return void
 	 */
 	public function render( int $item_id ): void {
-		$targets = $this->targets->for_item( $item_id );
+		$record  = Records::item_for( $item_id );
+		$targets = $record > 0 ? $this->targets->for_item( $record ) : array();
 		if ( array() === $targets ) {
 			echo '<span aria-hidden="true">&#8212;</span><span class="screen-reader-text">' . esc_html__( 'Not shared to any account yet', 'social-dispatch' ) . '</span>';
 			return;

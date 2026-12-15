@@ -275,6 +275,26 @@ export function ItemPanel( { itemId, onSaved = null } ) {
 				</Notice>
 			) }
 			{ notice }
+			{ item.kind === 'attached' && item.source_id !== item.id && (
+				<p className="socdis-item__source">
+					{ sprintf(
+						/* translators: %s: title of the post being shared. */
+						__(
+							'Shares “%s”: its title, image and link are what each account posts unless changed below.',
+							'social-dispatch'
+						),
+						item.title || __( '(no title)', 'social-dispatch' )
+					) }
+					{ item.source_edit_url && (
+						<>
+							{ ' ' }
+							<a href={ item.source_edit_url }>
+								{ __( 'Edit the post', 'social-dispatch' ) }
+							</a>
+						</>
+					) }
+				</p>
+			) }
 			{ editsText && (
 				<TextareaControl
 					__nextHasNoMarginBottom

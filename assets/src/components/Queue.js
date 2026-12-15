@@ -1,7 +1,11 @@
 /**
- * The Social Queue: every target the user may view, as a WordPress list
- * table with state views, search, an account filter, row actions, bulk
- * actions and pages.
+ * The Social Posts list: one row per post, with the accounts it goes to
+ * inside the row, as a WordPress list table with state views, search, type
+ * and account filters, actions per account, bulk actions and pages.
+ *
+ * Since 1.2.0 this is the one list of social posts; it replaced both the
+ * Social Queue (one row per account) and WordPress's own list of standalone
+ * social posts. Only accounts the user may view are shown (section 4.4).
  *
  * The markup and class names are those of WordPress's own list tables, so the
  * screen looks and behaves like Posts or Pages, down to the way a row folds
@@ -35,9 +39,63 @@ import { Checklist } from './Checklist';
 import { AccountName } from './PlatformIcon';
 
 /**
- * How many rows a page of the queue holds.
+ * How many rows a page of the list holds.
  */
 const PER_PAGE = 20;
+
+/**
+ * The most targets one bulk request may name (TargetsController::BULK_MAX).
+ */
+const BULK_MAX = 50;
+
+/**
+ * Names what a post is: a standalone social post, or the kind of content it announces.
+ *
+ * @param {Object} post A row of the list.
+ * @return {string} Such as "Standalone" or "Post".
+ */
+export function typeLabel( post ) {
+	if ( post.kind === 'standalone' ) {
+		return __( 'Standalone', 'social-dispatch' );
+	}
+	return post.source_type || __( 'Deleted content', 'social-dispatch' );
+}
+
+/**
+ * The time a post goes out next: the soonest scheduled account, else the soonest time of any account.
+ *
+ * @param {Object[]} targets The post's accounts.
+ * @return {?string} An ISO time, or null when none has one.
+ */
+export function nextTime( targets ) {
+	const times = ( list ) =>
+		list
+			.map( ( target ) => target.scheduled_at )
+			.filter( Boolean )
+			.sort();
+	const scheduled = times(
+		targets.filter( ( target ) => target.state === 'scheduled' )
+	);
+	return scheduled[ 0 ] || times( targets )[ 0 ] || null;
+}
+
+/**
+ * The targets of the chosen posts, in batches a bulk request accepts.
+ *
+ * @param {Object[]} posts    The rows on the page.
+ * @param {number[]} selected IDs of the chosen posts.
+ * @return {number[][]} Target IDs, at most BULK_MAX to a batch.
+ */
+export function bulkBatches( posts, selected ) {
+	const ids = posts
+		.filter( ( post ) => selected.includes( post.item_id ) )
+		.flatMap( ( post ) => post.targets.map( ( target ) => target.id ) );
+	const batches = [];
+	for ( let start = 0; start < ids.length; start += BULK_MAX ) {
+		batches.push( ids.slice( start, start + BULK_MAX ) );
+	}
+	return batches;
+}
 
 /**
  * The transitions offered as bulk actions.
@@ -122,7 +180,7 @@ export function EmptyQueue( { filtered } ) {
 		return (
 			<p>
 				{ __(
-					'No posts match. Try another state, account or search.',
+					'No posts match. Try another state, type, account or search.',
 					'social-dispatch'
 				) }
 			</p>
@@ -137,7 +195,7 @@ export function EmptyQueue( { filtered } ) {
 			</p>
 			<p>
 				{ __(
-					'Posts appear here once they are shared to an account, with one row for each account.',
+					'Posts appear here once they are shared to an account, with one row for each post and its accounts inside it.',
 					'social-dispatch'
 				) }
 			</p>
@@ -171,7 +229,85 @@ export function EmptyQueue( { filtered } ) {
 }
 
 /**
- * Shows the queue.
+ * One account of a post in the list: its name, state, link to the live post and the actions the user may take.
+ *
+ * @param {Object}                                   props          Component props.
+ * @param {Object}                                   props.target   The account's target.
+ * @param {string}                                   props.title    The post's title, for screen readers.
+ * @param {boolean}                                  props.busy     Whether a request is running.
+ * @param {(target: Object, action: string) => void} props.onAction Called with the target and the action chosen.
+ * @return {Element} The line.
+ */
+export function AccountLine( { target, title, busy, onAction } ) {
+	const actions = rowActions( target.actions || [] );
+	return (
+		<li className="socdis-accounts-list__item">
+			<AccountName
+				platform={ target.platform }
+				label={ target.account_label }
+			/>{ ' ' }
+			<span className={ `socdis-state socdis-state--${ target.state }` }>
+				{ stateLabel( target.state ) }
+			</span>
+			{ target.state === 'scheduled' && target.scheduled_at && (
+				<span className="socdis-muted">
+					{ ' ' }
+					{ formatTime( target.scheduled_at ) }
+				</span>
+			) }
+			{ ( actions.length > 0 ||
+				( target.remote_url && target.state !== 'deleted' ) ) && (
+				<span className="socdis-accounts-list__actions">
+					{ target.remote_url && target.state !== 'deleted' && (
+						<a
+							href={ target.remote_url }
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							{ sprintf(
+								/* translators: %s: platform name, such as "Bluesky". */
+								__( 'View on %s', 'social-dispatch' ),
+								target.platform_name
+							) }
+							<span className="screen-reader-text">
+								{ ' ' }
+								{ __(
+									'(opens in a new tab)',
+									'social-dispatch'
+								) }
+							</span>
+						</a>
+					) }
+					{ actions.map( ( action ) => (
+						<button
+							key={ action }
+							type="button"
+							className={ `button-link${
+								action === 'delete' || action === 'reject'
+									? ' submitdelete'
+									: ''
+							}` }
+							disabled={ busy }
+							aria-label={ sprintf(
+								/* translators: 1: action such as "Approve", 2: post title, 3: account label. */
+								__( '%1$s: %2$s on %3$s', 'social-dispatch' ),
+								actionLabel( action ),
+								title,
+								target.account_label
+							) }
+							onClick={ () => onAction( target, action ) }
+						>
+							{ actionLabel( action ) }
+						</button>
+					) ) }
+				</span>
+			) }
+		</li>
+	);
+}
+
+/**
+ * Shows the list of social posts.
  *
  * @param {Object}                   props        Component props.
  * @param {(itemId: number) => void} props.onOpen Called with an item ID when the user opens a row.
@@ -188,6 +324,7 @@ export function Queue( { onOpen } ) {
 			) || ''
 	);
 	const [ account, setAccount ] = useState( '' );
+	const [ kind, setKind ] = useState( '' );
 	const [ search, setSearch ] = useState( '' );
 	const [ typed, setTyped ] = useState( '' );
 	const [ page, setPage ] = useState( 1 );
@@ -203,29 +340,53 @@ export function Queue( { onOpen } ) {
 		try {
 			setData(
 				await get( '/queue', {
+					group: 'post',
 					state,
 					account,
+					kind,
 					search,
 					page,
 					per_page: PER_PAGE,
 				} )
 			);
 		} catch ( e ) {
-			setData( { targets: [], total: 0, pages: 0, counts: {} } );
+			setData( { posts: [], total: 0, pages: 0, counts: {}, all: 0 } );
 			notify(
 				'error',
 				errorMessage(
 					e,
-					__( 'The queue could not be loaded.', 'social-dispatch' )
+					__( 'The list could not be loaded.', 'social-dispatch' )
 				)
 			);
 		}
-	}, [ state, account, search, page, notify ] );
+	}, [ state, account, kind, search, page, notify ] );
 
 	useEffect( () => {
 		setSelected( [] );
 		load();
 	}, [ load ] );
+
+	useEffect( () => {
+		// WordPress comes back here after moving a post to the trash.
+		const { location, history } = window;
+		const params = new URLSearchParams( location.search );
+		if ( params.get( 'trashed' ) ) {
+			notify(
+				'success',
+				__(
+					'Moved to the trash. Nothing was removed from any platform.',
+					'social-dispatch'
+				)
+			);
+			params.delete( 'trashed' );
+			params.delete( 'ids' );
+			history.replaceState(
+				null,
+				'',
+				`${ location.pathname }?${ params.toString() }`
+			);
+		}
+	}, [ notify ] );
 
 	useEffect( () => {
 		get( '/accounts' )
@@ -275,19 +436,28 @@ export function Queue( { onOpen } ) {
 		);
 
 	/**
-	 * Applies the chosen bulk action to the selected rows.
+	 * Applies the chosen bulk action to every account of the selected posts.
+	 *
+	 * The server checks each account on its own and says which it skipped.
 	 *
 	 * @param {Object} body Extra fields for the request, such as the comment of a rejection.
 	 * @return {Promise<void>} Settles when the list has reloaded.
 	 */
 	const applyBulk = ( body = {} ) =>
 		run(
-			() =>
-				send( '/targets/bulk', {
-					ids: selected,
-					transition: bulk,
-					...body,
-				} ),
+			async () => {
+				const merged = { done: [], skipped: [] };
+				for ( const ids of bulkBatches( rows, selected ) ) {
+					const result = await send( '/targets/bulk', {
+						ids,
+						transition: bulk,
+						...body,
+					} );
+					merged.done.push( ...result.done );
+					merged.skipped.push( ...result.skipped );
+				}
+				return merged;
+			},
 			( result ) => ( {
 				status: result.skipped.length ? 'warning' : 'success',
 				text: bulkSummary( result ),
@@ -338,10 +508,11 @@ export function Queue( { onOpen } ) {
 		setPage( 1 );
 	};
 
-	const rows = data ? data.targets : [];
+	const rows = data ? data.posts : [];
 	const counts = data ? data.counts : {};
-	const all = Object.values( counts ).reduce( ( sum, n ) => sum + n, 0 );
+	const all = data ? data.all : 0;
 	const allSelected = rows.length > 0 && selected.length === rows.length;
+	const { canCompose, urls } = boot();
 	const views = [
 		{ value: '', label: __( 'All', 'social-dispatch' ), count: all },
 		...stateOptions()
@@ -355,11 +526,11 @@ export function Queue( { onOpen } ) {
 	return (
 		<div className="socdis-queue">
 			{ notice }
-			{ data !== null && ! account && ! search && (
+			{ data !== null && ! account && ! kind && ! search && (
 				<Checklist hasPosts={ all > 0 } />
 			) }
 			<h2 className="screen-reader-text">
-				{ __( 'Filter the queue', 'social-dispatch' ) }
+				{ __( 'Filter the list', 'social-dispatch' ) }
 			</h2>
 			<ul className="subsubsub">
 				{ views.map( ( view, index ) => (
@@ -377,9 +548,16 @@ export function Queue( { onOpen } ) {
 							{ view.label }{ ' ' }
 							<span className="count">({ view.count })</span>
 						</button>
-						{ index < views.length - 1 && ' | ' }
+						{ ( index < views.length - 1 || canCompose ) && ' | ' }
 					</li>
 				) ) }
+				{ canCompose && urls.trash && (
+					<li>
+						<a href={ urls.trash }>
+							{ __( 'Trash', 'social-dispatch' ) }
+						</a>
+					</li>
+				) }
 			</ul>
 			<form
 				onSubmit={ ( event ) => {
@@ -446,6 +624,29 @@ export function Queue( { onOpen } ) {
 				<div className="alignleft actions">
 					<label
 						className="screen-reader-text"
+						htmlFor="socdis-queue-kind"
+					>
+						{ __( 'Filter by type', 'social-dispatch' ) }
+					</label>
+					<select
+						id="socdis-queue-kind"
+						value={ kind }
+						onChange={ ( event ) =>
+							filter( setKind, event.target.value )
+						}
+					>
+						<option value="">
+							{ __( 'All types', 'social-dispatch' ) }
+						</option>
+						<option value="standalone">
+							{ __( 'Standalone', 'social-dispatch' ) }
+						</option>
+						<option value="attached">
+							{ __( 'Shared from content', 'social-dispatch' ) }
+						</option>
+					</select>{ ' ' }
+					<label
+						className="screen-reader-text"
 						htmlFor="socdis-queue-account"
 					>
 						{ __( 'Filter by account', 'social-dispatch' ) }
@@ -505,7 +706,7 @@ export function Queue( { onOpen } ) {
 								onChange={ ( event ) =>
 									setSelected(
 										event.target.checked
-											? rows.map( ( row ) => row.id )
+											? rows.map( ( row ) => row.item_id )
 											: []
 									)
 								}
@@ -518,10 +719,13 @@ export function Queue( { onOpen } ) {
 							{ __( 'Post', 'social-dispatch' ) }
 						</th>
 						<th scope="col" className="manage-column">
-							{ __( 'Account', 'social-dispatch' ) }
+							{ __( 'Type', 'social-dispatch' ) }
 						</th>
-						<th scope="col" className="manage-column">
-							{ __( 'State', 'social-dispatch' ) }
+						<th
+							scope="col"
+							className="manage-column socdis-queue-table__accounts"
+						>
+							{ __( 'Accounts', 'social-dispatch' ) }
 						</th>
 						<th scope="col" className="manage-column">
 							{ __( 'Scheduled', 'social-dispatch' ) }
@@ -544,22 +748,36 @@ export function Queue( { onOpen } ) {
 							<td className="colspanchange" colSpan="6">
 								<EmptyQueue
 									filtered={
-										!! ( state || account || search )
+										!! (
+											state ||
+											account ||
+											kind ||
+											search
+										)
 									}
 								/>
 							</td>
 						</tr>
 					) }
-					{ rows.map( ( row ) => {
+					{ rows.map( ( post ) => {
 						const title =
-							row.item_title ||
-							__( '(no title)', 'social-dispatch' );
-						const actions = rowActions( row.actions || [] );
+							post.title || __( '(no title)', 'social-dispatch' );
+						const open = ( event ) => {
+							event.preventDefault();
+							onOpen( post.item_id );
+						};
+						const authors = [
+							...new Set(
+								post.targets.map(
+									( target ) => target.author_name
+								)
+							),
+						];
 						return (
 							<tr
-								key={ row.id }
+								key={ post.item_id }
 								className={
-									expanded.includes( row.id )
+									expanded.includes( post.item_id )
 										? 'is-expanded'
 										: undefined
 								}
@@ -568,22 +786,27 @@ export function Queue( { onOpen } ) {
 									<input
 										type="checkbox"
 										aria-label={ sprintf(
-											/* translators: 1: post title, 2: account label. */
+											/* translators: %s: post title. */
 											__(
-												'Select %1$s on %2$s',
+												'Select %s',
 												'social-dispatch'
 											),
-											title,
-											row.account_label
+											title
 										) }
-										checked={ selected.includes( row.id ) }
+										checked={ selected.includes(
+											post.item_id
+										) }
 										onChange={ ( event ) =>
 											setSelected( ( current ) =>
 												event.target.checked
-													? [ ...current, row.id ]
+													? [
+															...current,
+															post.item_id,
+														]
 													: current.filter(
 															( id ) =>
-																id !== row.id
+																id !==
+																post.item_id
 														)
 											)
 										}
@@ -593,23 +816,31 @@ export function Queue( { onOpen } ) {
 									<strong>
 										<a
 											className="row-title"
-											href={ itemUrl( row.item_id ) }
-											onClick={ ( event ) => {
-												event.preventDefault();
-												onOpen( row.item_id );
-											} }
+											href={ itemUrl( post.item_id ) }
+											onClick={ open }
 										>
 											{ title }
 										</a>
+										{ post.item_status !== 'present' && (
+											<span className="post-state">
+												{ ' — ' }
+												{ post.item_status === 'trash'
+													? __(
+															'Its content is in the trash',
+															'social-dispatch'
+														)
+													: __(
+															'Its content was deleted',
+															'social-dispatch'
+														) }
+											</span>
+										) }
 									</strong>
 									<div className="row-actions">
 										<span className="edit">
 											<a
-												href={ itemUrl( row.item_id ) }
-												onClick={ ( event ) => {
-													event.preventDefault();
-													onOpen( row.item_id );
-												} }
+												href={ itemUrl( post.item_id ) }
+												onClick={ open }
 												aria-label={ sprintf(
 													/* translators: %s: post title. */
 													__(
@@ -625,56 +856,44 @@ export function Queue( { onOpen } ) {
 												) }
 											</a>
 										</span>
-										{ actions.map( ( action ) => (
-											<span
-												key={ action }
-												className={
-													action === 'delete' ||
-													action === 'reject'
-														? 'trash'
-														: action
-												}
-											>
+										{ post.trash_url && (
+											<span className="trash">
 												{ ' | ' }
-												<button
-													type="button"
-													className={ `button-link${
-														action === 'delete' ||
-														action === 'reject'
-															? ' submitdelete'
-															: ''
-													}` }
-													disabled={ busy }
+												<a
+													className="submitdelete"
+													href={ post.trash_url }
 													aria-label={ sprintf(
-														/* translators: 1: action such as "Approve", 2: post title, 3: account label. */
+														/* translators: %s: post title. */
 														__(
-															'%1$s: %2$s on %3$s',
+															'Move %s to the trash',
 															'social-dispatch'
 														),
-														actionLabel( action ),
-														title,
-														row.account_label
+														title
 													) }
-													onClick={ () =>
-														start( row, action )
-													}
 												>
-													{ actionLabel( action ) }
-												</button>
+													{ __(
+														'Trash',
+														'social-dispatch'
+													) }
+												</a>
 											</span>
-										) ) }
+										) }
 									</div>
 									<button
 										type="button"
 										className="toggle-row"
 										onClick={ () =>
 											setExpanded( ( current ) =>
-												current.includes( row.id )
+												current.includes( post.item_id )
 													? current.filter(
 															( id ) =>
-																id !== row.id
+																id !==
+																post.item_id
 														)
-													: [ ...current, row.id ]
+													: [
+															...current,
+															post.item_id,
+														]
 											)
 										}
 									>
@@ -688,48 +907,30 @@ export function Queue( { onOpen } ) {
 								</td>
 								<td
 									data-colname={ __(
-										'Account',
+										'Type',
 										'social-dispatch'
 									) }
 								>
-									<AccountName
-										platform={ row.platform }
-										label={ row.account_label }
-									/>
-									{ row.remote_url &&
-										row.state !== 'deleted' && (
-											<div>
-												<a
-													href={ row.remote_url }
-													target="_blank"
-													rel="noopener noreferrer"
-												>
-													{ __(
-														'View post',
-														'social-dispatch'
-													) }
-													<span className="screen-reader-text">
-														{ ' ' }
-														{ __(
-															'(opens in a new tab)',
-															'social-dispatch'
-														) }
-													</span>
-												</a>
-											</div>
-										) }
+									{ typeLabel( post ) }
 								</td>
 								<td
+									className="socdis-queue-table__accounts"
 									data-colname={ __(
-										'State',
+										'Accounts',
 										'social-dispatch'
 									) }
 								>
-									<span
-										className={ `socdis-state socdis-state--${ row.state }` }
-									>
-										{ stateLabel( row.state ) }
-									</span>
+									<ul className="socdis-accounts-list">
+										{ post.targets.map( ( target ) => (
+											<AccountLine
+												key={ target.id }
+												target={ target }
+												title={ title }
+												busy={ busy }
+												onAction={ start }
+											/>
+										) ) }
+									</ul>
 								</td>
 								<td
 									data-colname={ __(
@@ -737,9 +938,9 @@ export function Queue( { onOpen } ) {
 										'social-dispatch'
 									) }
 								>
-									{ formatTime( row.scheduled_at ) || (
-										<span aria-hidden="true">—</span>
-									) }
+									{ formatTime(
+										nextTime( post.targets )
+									) || <span aria-hidden="true">—</span> }
 								</td>
 								<td
 									data-colname={ __(
@@ -747,7 +948,7 @@ export function Queue( { onOpen } ) {
 										'social-dispatch'
 									) }
 								>
-									{ row.author_name }
+									{ authors.join( ', ' ) }
 								</td>
 							</tr>
 						);

@@ -1,13 +1,13 @@
 # Architecture
 
-Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 3, the REST routes and screens marked in section 9 as of Phase 4, the send and poll job handlers, the five platform adapters, the mock adapter and account connection as of Phase 5, and the edit and delete jobs, the daily health job, notifications and the trash rules (threat 23) as of Phase 6. Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
+Status: the core (sections 2 to 5, 7, 8 and the audit log) is built as of Phase 3, the REST routes and screens marked in section 9 as of Phase 4, the send and poll job handlers, the five platform adapters, the mock adapter and account connection as of Phase 5, and the edit and delete jobs, the daily health job, notifications and the trash rules (threat 23) as of Phase 6, and one record per share with the Social Posts list as of Phase 10 (1.2.0). Platform facts come from [PLATFORM-CAPABILITIES.md](PLATFORM-CAPABILITIES.md).
 
 **Baseline:** WordPress 7.2 is the current stable release. Plugin header: `Requires at least: 7.1`, `Requires PHP: 8.2`, `Update URI: false`. CI tests PHP 8.2 to 8.5 against WordPress 7.1, 7.2 and trunk (see [Decisions made](#12-decisions-made)).
 
 ## 1. Components
 
 ```
-Block editor sidebar / Social Posts / Social Queue / Settings   (React, @wordpress/scripts)
+Block editor sidebar / Social Posts / Settings   (React, @wordpress/scripts)
                  │  authenticated REST: /wp-json/social-dispatch/v1/*
                  ▼
 REST controllers ── nonce + capability check on every route
@@ -52,7 +52,7 @@ One row per item × account.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | bigint, PK | |
-| `item_id` | bigint | WordPress post ID (an `socdis_social_post` or a shared post) |
+| `item_id` | bigint | The share's `socdis_social_post` record (since 1.2.0; before, a shared post's own ID) |
 | `account_id` | bigint | |
 | `author_id` | bigint | User who created the target; `0` when orphaned |
 | `author_name` | varchar(190) | Snapshot, shown when the author is deleted |
@@ -72,7 +72,9 @@ One row per item × account.
 
 Unique key on (`item_id`, `account_id`). Indexes on `state`, `account_id`, `author_id`, `scheduled_at`.
 
-**Base content versus override.** The item's base text and media live on the WordPress post (`socdis_social_post` content, or the rendered template for shared posts). A target's effective content is base merged with its override. Every edit made through a target, including an approver's, writes only to that target's `override`.
+**One record per share (since 1.2.0, Phase 10).** Every share has a `socdis_social_post` record, and its targets point at it. Post meta `socdis_kind` says which kind it is: `standalone` (written on the "Add Social Post" screen; a record with no kind, from before 1.2.0, is standalone) or `attached`, which announces another WordPress post whose ID is in `socdis_source`. A post has at most one attached record, made by `POST /items/{id}/targets` when the first account is added by someone allowed to add it, and the record keeps a copy of the post's title for search and for when the post is gone. Migration 2 (`AttachRecords`) gave every share made before 1.2.0 a record and moved its targets there; it runs once, under a lock (`socdis_migration_lock`), and is safe to repeat. `SocialDispatch\PostTypes\Records` reads and makes records.
+
+**Base content versus override.** The item's base text and media live on the WordPress post: a standalone record's own content, or, for an attached record, the post it announces (its title, featured image and link, exactly as before records existed, so content approved before the migration keeps its hash). A target's effective content is base merged with its override. Every edit made through a target, including an approver's, writes only to that target's `override`.
 
 ### `{prefix}socdis_grants`
 
@@ -94,7 +96,8 @@ Append-only. `id`, `created_at`, `user_id`, `user_login` (snapshot), `event`, `a
 ### Other storage
 
 - **Post type `socdis_social_post`:** `public => false`, `publicly_queryable => false`, `exclude_from_search => true`, `has_archive => false`, `rewrite => false`, `query_var => false`, `show_in_rest => false`, `show_in_nav_menus => false`, `can_export => false`, `show_ui => true` under the plugin's menu. Excluded from core sitemaps by filter. Reachable only through the plugin's REST routes and, in the admin, the Social Posts screens (section 9).
-- **Options:** settings, per-platform templates, enabled post types, app credentials (encrypted), `socdis_db_version`.
+- **Post meta:** `socdis_kind` and `socdis_source` on records (above). Removed at uninstall with the records.
+- **Options:** settings, per-platform templates, enabled post types, app credentials (encrypted), `socdis_db_version`, `socdis_migration_lock` while a migration runs.
 - **Transients:** OAuth `state` records, per-user rate-limit counters.
 - **User meta:** `socdis_notices`, each user's pending admin notices (at most 20; dismissing one removes it). Removed at uninstall.
 
@@ -141,7 +144,7 @@ Rules that hold for every transition:
 - T9 also returns the target to `pending_approval` (T9a) when its content no longer matches the authorisation hash. On an account that is no longer active, T9 is followed at once by T12.
 - An edit made in `draft`, or in `pending_approval` by someone without Approve, is an edit under Create rights and sets `last_draft_editor_id`. An Approve holder's edit of a pending target is a review edit (section 4.2).
 - A target on a disconnected account is read-only: every transition is refused.
-- Trashing or deleting the WordPress item performs no transition and deletes nothing from a platform. Target rows are kept. While the item is in the trash, or once it is gone, nothing is submitted, approved or sent from it (the "content validates" guard refuses, and a send job that was already queued fails with the reason; restoring the post and retrying sends it). The user who trashed or deleted the item gets a warning notice when it has live or queued targets, linking to the item's targets, and the removal is audited (`item.trashed`, `item.deleted`). Live targets of a removed item stay visible to those who could see them (`GET /items/{id}` answers with `status` `trash` or `deleted`), so they can still be deleted from their platforms.
+- Trashing or deleting the WordPress item performs no transition and deletes nothing from a platform. For an attached record this covers both the record and the post it announces: trashing either stops sending, and the record is never trashed along with the post. Target rows are kept. While the item is in the trash, or once it is gone, nothing is submitted, approved or sent from it (the "content validates" guard refuses, and a send job that was already queued fails with the reason; restoring the post and retrying sends it). The user who trashed or deleted the item gets a warning notice when it has live or queued targets, linking to the item's targets, and the removal is audited (`item.trashed`, `item.deleted`). Live targets of a removed item stay visible to those who could see them (`GET /items/{id}` answers with `status` `trash` or `deleted`), so they can still be deleted from their platforms.
 - Editing a target's content in `approved`, `scheduled` or `failed` is not possible in place. The author withdraws it to `draft` first (T6), which clears the authorisation. This keeps "what was approved" equal to "what is sent"; T9 also verifies the hash as a second line of defence.
 
 ## 4. Permissions
@@ -171,7 +174,7 @@ Rules that hold for every transition:
 
 **Additions the brief did not state**
 
-1. **Create is tied to the item.** Create-based actions (view, edit, submit, withdraw, send) also require WordPress's own `edit_post` on the item. Otherwise a Contributor with Create on an account could read every other author's drafts for that account. Approve, Manage and Delete do not require `edit_post`.
+1. **Create is tied to the item.** Create-based actions (view, edit, submit, withdraw, send) also require WordPress's own `edit_post` on the item. Otherwise a Contributor with Create on an account could read every other author's drafts for that account. Approve, Manage and Delete do not require `edit_post`. For an attached record (since 1.2.0) the item is the post it announces: `edit_post`, `delete_post` and `read_post` on the record are mapped to the same capability on that post (`map_meta_cap`), so the rule names the same post it did before records existed. Once that post is deleted, the record's own rules apply.
 2. **Send holders may also reschedule, unschedule and retry.** They could achieve the same by withdrawing and sending again, so denying it adds friction without adding safety.
 3. **No in-place edits after authorisation** (section 3).
 4. **The revocation rule in Example 13 applies to Send as well as Approve.** If the user whose direct send authorised a scheduled target has lost Send by run time, the target goes to `pending_approval`.
@@ -430,23 +433,23 @@ A refused request gets the same `403` body (`socdis_forbidden`) whether the item
 
 `POST /items/{id}/publish` moves every draft target of the item as far as the caller's rights allow: it sends (or schedules) where the caller holds Send and submits for approval where they hold only Create. The response lists what was done and what was skipped.
 
-**The queue's list.** Section 4.4 decides row by row, in PHP, whether a user may view a target, so the route cannot count or page in SQL alone. It reads the newest matching targets in batches of 100, keeps those the user may view, counts them per state and returns the requested page. It stops after 2,000 targets and then sets `capped`, and the screen says that older posts are found by searching or by choosing an account. The counts never include a target the user may not view.
+**The list.** Section 4.4 decides row by row, in PHP, whether a user may view a target, so the route cannot count or page in SQL alone. It reads the newest matching targets in batches of 100, keeps those the user may view, counts them per state and returns the requested page. It stops after 2,000 targets and then sets `capped`, and the screen says that older posts are found by searching or by choosing an account. The counts never include a target the user may not view. With `group=post` (the Social Posts list, since 1.2.0) the targets kept are grouped by record: a row is a post with the targets the user may view inside it, a post is listed when one of those is in the state asked for, and the counts are posts per state. `kind` narrows to standalone or attached records, the search also matches the title of the post a record announces, and `item` takes a record or the post it announces.
 
 **Screens.** The Social Dispatch menu has six sub-items, each its own admin page:
 
 | Sub-item | Page | Who |
 |---|---|---|
 | Dashboard (where the menu opens) | `admin.php?page=social-dispatch` | `socdis_use_plugin` |
-| Social Queue | `admin.php?page=social-dispatch-queue` | `socdis_use_plugin` |
-| Social Posts | `edit.php?post_type=socdis_social_post` | `socdis_use_plugin` |
+| Social Posts | `admin.php?page=social-dispatch-posts` | `socdis_use_plugin` |
+| Add Social Post | `post-new.php?post_type=socdis_social_post` | `socdis_compose` |
 | Calendar | `admin.php?page=social-dispatch-calendar` | `socdis_use_plugin` |
 | Settings (accounts and permissions) | `admin.php?page=social-dispatch-accounts` | `socdis_manage_settings` |
 | Audit log | `admin.php?page=social-dispatch-audit` | `socdis_view_audit` (Administrator role) |
 
-Every page re-checks its capability when it renders, so a direct request never relies on the menu being hidden. "Social Queue" carries a count of the posts waiting on accounts where the user holds Approve; the top-level title stays plain because WordPress derives the pages' hook names from it. Each page has Help tabs (`SocialDispatch\Admin\HelpTabs`).
+Every page re-checks its capability when it renders, so a direct request never relies on the menu being hidden. Since 1.2.0 the old Social Queue address (`page=social-dispatch-queue`) and WordPress's own list (`edit.php?post_type=socdis_social_post`, except its trash view) redirect to Social Posts, keeping the item and state they named. "Social Posts" carries a count of the posts waiting on accounts where the user holds Approve; the top-level title stays plain because WordPress derives the pages' hook names from it. Each page has Help tabs (`SocialDispatch\Admin\HelpTabs`).
 
 - The dashboard sums up the other screens through their own routes, so it shows nobody more than they would: counts per state and short lists from `GET /queue`, accounts needing reconnection for settings managers, and the latest audit entries for administrators. A link to `page=social-dispatch&socdis_item=…` from before the queue moved is passed on to the queue.
-- The Social Queue is drawn with WordPress's list-table markup: views by state with counts, search, an account filter, row and bulk actions, and pages. A row opened from it shows its item in place of the list. It is a React screen, not a `WP_List_Table`, so it has no Screen Options.
+- Social Posts (since 1.2.0; it replaced the Social Queue, which had a row per account, and WordPress's own list of standalone posts) is drawn with WordPress's list-table markup: one row per post with a Type column (standalone, or the kind of content it shares), its accounts inside the row with their states, actions and "View on <platform>" links, views by state with counts of posts, search, type and account filters, bulk actions that apply to every account of the chosen posts (each checked on its own), a "Trash" row action for those who may delete the record, a link to WordPress's trash view, and pages. A row opened from it shows its item in place of the list. It is a React screen, not a `WP_List_Table`, so it has no Screen Options.
 - The item panel (the composer) keeps edits on the screen until "Save changes", and saves before any action. Text, link and media of a target are inherited from the item until changed for that account, and can be reset. A post that is live is edited with its own button, because that change is sent to the platform.
 - Settings opens on "General settings" (the global settings and the encryption key tool, `POST /tools/rotate-key`), then "Accounts": a card per account and the "Connect an account" button. Changes to the global settings, grants, labels and the "different approver" setting stay on the screen until the one "Save changes" button in the bar at the bottom, which sends the settings (`POST /settings`) and then the account changes (`POST /grants/batch`); a part that fails stays unsaved and is named. The browser asks before unsaved changes are lost. Connect, reconnect, check, disconnect and re-encrypt act at once.
 - The calendar shows scheduled targets by day in the site's time zone, read from `GET /queue` with `from` and `to`. A post takes one entry per day, with an icon per account; two posts on a day are two entries. Selecting one shows it read-only in a dialog, a card per account with a "View on <platform>" link once it is live, and a link that opens the full post in a new tab, so the calendar stays where it was.
@@ -456,12 +459,12 @@ Every page re-checks its capability when it renders, so a direct request never r
 - Platform icons are bundled in `assets/icons/platforms.json` and read by both PHP (`SocialDispatch\Admin\PlatformIcons`) and JavaScript; nothing is loaded from another host. The five platform marks come from Simple Icons (CC0) and are shown unaltered in one colour, as each platform's brand rules ask.
 - Lists of the post types in the `post_types` setting get a "Shared to" column (`SocialDispatch\Admin\SharedTo`): only for users with `socdis_use_plugin`, and filled only for posts the user may edit.
 
-"Social Posts" is WordPress's own list, "add" and edit screens for standalone social posts, fitted to the rules above by `SocialDispatch\Admin\SocialPostsScreen`:
+"Add Social Post", the edit screen of a standalone record and the trash view are WordPress's own screens, fitted to the rules above by `SocialDispatch\Admin\SocialPostsScreen`. The edit screen of an attached record redirects to the record in the Social Posts list, because it has no text of its own to edit:
 
 - Users without `socdis_use_plugin` get neither the menu entry nor the screens (`403`), although the post type's capabilities are those of posts.
 - "Add Social Post" needs `socdis_compose`, the post type's `create_posts` capability: `edit_posts` and Create on an active account, the same as `POST /items`.
-- The list shows the start of each post's text where WordPress shows a title, and the state on each account. Because that text is content, users without `edit_others_posts` list only their own posts; posts they may review are in the Social Queue.
-- The edit screen holds the same item panel as the queue and the sidebar, in place of WordPress's editor and Publish box, and saves through the routes above. WordPress starts a new post as an auto-draft; the first saved text or account makes it a draft, and saving text to an auto-draft needs `socdis_compose`.
+- The trash view shows the start of each post's text where WordPress shows a title, and the state on each account. Because that text is content, users without `edit_others_posts` list only their own posts.
+- The edit screen holds the same item panel as the list and the sidebar, in place of WordPress's editor and Publish box, and saves through the routes above. WordPress starts a new post as an auto-draft; the first saved text or account makes it a draft, and saving text to an auto-draft needs `socdis_compose`.
 
 A block editor sidebar sits on the post types in the `post_types` setting, with a summary panel in the document settings and a reminder in the pre-publish panel. All of these are React and talk only to the routes above. Each target carries the list of actions the current user may take, computed on the server, so the screens never decide permissions themselves.
 
@@ -555,7 +558,7 @@ Each entry point was read against the table above. "Tests" names the suite that 
 | Admin pages, Social Posts screens, "Shared to" column | 1, 11, 20 | capability re-checked at render; escaping; own posts only without `edit_others_posts` | `AdminPageAccessTest`, `SocialPostsScreenTest`, `ScreensSecurityTest` |
 | Jobs (send, poll, edit, delete, health, prune) | 7, 8, 22 | state and permission re-checked at run time; arguments are IDs only | `SendJobTest`, `SyncJobTest`, `AccountMonitorTest` |
 | Outbound HTTP | 13, 17, 22, 26 | `Http\Client` only (Semgrep rule); allowlists, pinned public addresses, size caps | `HttpClientTest`, adapter suites |
-| Post trash and delete, user delete | 23 | targets kept, nothing sent, removal audited | `ItemLifecycleTest` |
+| Post trash and delete, user delete | 23 | targets kept, nothing sent, removal audited; for attached records also when the announced post is trashed (Phase 10) | `ItemLifecycleTest`, `RecordsTest` |
 | Uninstall | 24 | `Uninstaller`, per-site setting | `SettingsSecurityTest` |
 
 Found and fixed in this review:

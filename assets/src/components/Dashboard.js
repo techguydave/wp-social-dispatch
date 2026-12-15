@@ -189,7 +189,7 @@ export function Dashboard() {
 					</a>
 				) }
 				<a className="button" href={ urls.queue }>
-					{ __( 'Social Queue', 'social-dispatch' ) }
+					{ __( 'Social Posts', 'social-dispatch' ) }
 				</a>
 				<a className="button" href={ urls.calendar }>
 					{ __( 'Calendar', 'social-dispatch' ) }
@@ -487,7 +487,7 @@ export function DashboardWidget() {
 					</a>
 				) }
 				<a className="button" href={ urls.queue }>
-					{ __( 'Social Queue', 'social-dispatch' ) }
+					{ __( 'Social Posts', 'social-dispatch' ) }
 				</a>
 				<a className="button" href={ urls.calendar }>
 					{ __( 'Calendar', 'social-dispatch' ) }

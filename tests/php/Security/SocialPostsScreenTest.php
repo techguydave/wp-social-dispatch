@@ -131,6 +131,7 @@ final class SocialPostsScreenTest extends IntegrationTestCase {
 	 * Section 4.4: the Social Posts menu entry is there for grant holders and gone for everyone else, even users who may edit posts.
 	 *
 	 * @since 0.2.0
+	 * @since 1.2.0 The entry is the plugin's Social Posts page; WordPress's own list entry is gone for everyone.
 	 *
 	 * @return void
 	 */
@@ -161,8 +162,10 @@ final class SocialPostsScreenTest extends IntegrationTestCase {
 		Plugin::instance()->register_admin_page();
 		_add_post_type_submenus();
 		$this->screen()->hide_menu_without_access();
+		$slugs = $this->submenu_slugs( Plugin::MENU_SLUG );
+		$this->assertNotContains( 'edit.php?post_type=' . SocialPost::TYPE, $slugs, 'WordPress\'s own list is replaced by the Social Posts page.' );
 
-		return in_array( 'edit.php?post_type=' . SocialPost::TYPE, $this->submenu_slugs( Plugin::MENU_SLUG ), true );
+		return in_array( Plugin::POSTS_SLUG, $slugs, true );
 	}
 
 	/**
@@ -230,7 +233,8 @@ final class SocialPostsScreenTest extends IntegrationTestCase {
 		$screen = $this->screen();
 
 		wp_set_current_user( $jane );
-		set_current_screen( 'edit-' . SocialPost::TYPE );
+		// Any admin screen: the list screen itself now sends everything but the trash to the Social Posts page.
+		set_current_screen( 'dashboard' );
 		$this->assertSame( array( $mine ), $this->listed( $screen ) );
 		$this->assertSame( array(), $screen->views( array( 'all' => '<a>All (2)</a>' ) ), 'Counts of posts the list does not show are left out.' );
 		$this->assertSame( 'Jane writes', $screen->title_from_text( '', $mine ) );

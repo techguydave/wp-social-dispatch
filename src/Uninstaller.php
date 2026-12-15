@@ -104,8 +104,12 @@ final class Uninstaller {
 		foreach ( $posts as $post_id ) {
 			wp_delete_post( absint( $post_id ), true );
 		}
+		// Their kind and source go with each record; this also catches any left on a post that changed type.
+		delete_post_meta_by_key( 'socdis_kind' );
+		delete_post_meta_by_key( 'socdis_source' );
 
 		delete_option( 'socdis_db_version' );
+		delete_option( 'socdis_migration_lock' );
 		delete_option( 'socdis_settings' );
 		// App IDs and encrypted app secrets of the OAuth platforms, and the mock platform's log.
 		delete_option( 'socdis_app_meta' );
