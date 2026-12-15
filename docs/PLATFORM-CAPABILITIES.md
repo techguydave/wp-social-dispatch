@@ -97,7 +97,7 @@ Researched on 2026-12-13 from each platform's official documentation. Every adap
 **Gotchas**
 
 - Meta's delete section shows `POST` in its request syntax but `DELETE` in its heading and cURL example. The adapter uses `DELETE`; not yet confirmed with a live call.
-- Local development: Meta cannot fetch media from `localhost`. Use a tunnel, or the mock adapter. See the README, "Connecting accounts".
+- Local development: Meta cannot fetch media from `localhost`. Use a tunnel, or the mock adapter. See [Connecting accounts](CONNECTING-ACCOUNTS.md).
 - Media URLs must stay reachable until the container reaches `FINISHED`. Protected uploads directories and hotlink protection break publishing.
 - PNG, WebP and GIF uploads must be rejected at validation time, or converted to JPEG by an explicit user action. The plugin rejects.
 

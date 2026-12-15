@@ -11,6 +11,7 @@ Read before changing behaviour:
 - `docs/ARCHITECTURE.md`: data model, state machine, permissions and the truth table, threat model, decisions made.
 - `docs/PLATFORM-CAPABILITIES.md`: what each platform API allows. Never use scraping, unofficial or private APIs, or headless-browser posting.
 - `docs/CI.md`: what each CI job checks.
+- `docs/CONNECTING-ACCOUNTS.md`, `docs/USER-GUIDE.md`, `docs/EVENTS.md`, `docs/TROUBLESHOOTING.md`: what users read. `README.md` stays short (what it is, requirements, installing, quick start, links): put details in these files, and keep each platform's steps in step with its adapter's `setup()`.
 - `docs/SPEC-DIFFERENCES.md`: what could not be done or differs from the original brief, and why. Add to it when a decision departs from the brief.
 
 ## Commands

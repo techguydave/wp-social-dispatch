@@ -44,7 +44,7 @@ final class SetupGuideTest extends IntegrationTestCase {
 			$this->assertGreaterThanOrEqual( 2, count( $setup['steps'] ), $slug );
 			foreach ( array_merge( array( $setup['intro'] ), $setup['steps'], $setup['notes'] ) as $text ) {
 				$this->assertSame( wp_strip_all_tags( $text ), $text, "$slug: the form shows these as text, so markup would be printed." );
-				$this->assertStringNotContainsString( '**', $text, "$slug: Markdown from the README must not be copied over." );
+				$this->assertStringNotContainsString( '**', $text, "$slug: Markdown from docs/CONNECTING-ACCOUNTS.md must not be copied over." );
 			}
 
 			if ( '' !== $strategy->app() ) {
