@@ -446,6 +446,7 @@ final class TargetsController extends Controller {
 	 *
 	 * @since 0.2.0
 	 * @since 1.2.0 `kind` and `group`; `item` also takes the post an attached record announces.
+	 * @since 2.0.0 A page past the last one is empty, however large its number.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response `targets` (or `posts`), `total`, `pages`, `counts` by state, `all`, and `capped` when older rows were left out.
@@ -498,7 +499,7 @@ final class TargetsController extends Controller {
 		}
 
 		$rows = array();
-		foreach ( array_slice( $matches, ( $page - 1 ) * $per_page, $per_page ) as $target ) {
+		foreach ( self::page_of( $matches, $page, $per_page ) as $target ) {
 			$rows[] = $this->presenter->present( $target, $user_id );
 		}
 
@@ -512,6 +513,23 @@ final class TargetsController extends Controller {
 				'capped'  => $more,
 			)
 		);
+	}
+
+	/**
+	 * One page of a list.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @template T
+	 *
+	 * @param array<int, T> $rows     The whole list.
+	 * @param int           $page     The page, from 1.
+	 * @param int           $per_page Rows a page, at least 1.
+	 * @return array<int, T> The rows of that page, under their keys; none past the last page.
+	 */
+	private static function page_of( array $rows, int $page, int $per_page ): array {
+		// No list has more pages than rows. Asked first, because a page number near the largest integer times the page size is a float, and array_slice() ends the request in an error when handed one.
+		return $page > count( $rows ) ? array() : array_slice( $rows, ( $page - 1 ) * $per_page, $per_page, true );
 	}
 
 	/**
@@ -545,7 +563,7 @@ final class TargetsController extends Controller {
 		}
 
 		$rows = array();
-		foreach ( array_slice( $matches, ( $page - 1 ) * $per_page, $per_page, true ) as $item_id => $targets ) {
+		foreach ( self::page_of( $matches, $page, $per_page ) as $item_id => $targets ) {
 			// Accounts in the order they were added, as the post's own screen lists them.
 			usort( $targets, static fn ( $a, $b ): int => $a->id <=> $b->id );
 			$rows[] = array(
