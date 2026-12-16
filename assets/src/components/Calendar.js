@@ -3,8 +3,8 @@
  * day it is scheduled for, in the site's time zone. A post takes one entry on
  * a day however many accounts it goes to; two posts on a day are two entries.
  *
- * It reads the same route as the Social Queue, so it shows exactly the rows
- * the queue would (docs/ARCHITECTURE.md, section 4.4).
+ * It reads the same route as the Social Posts list, so it shows exactly the
+ * rows the list would (docs/ARCHITECTURE.md, section 4.4).
  */
 
 /**

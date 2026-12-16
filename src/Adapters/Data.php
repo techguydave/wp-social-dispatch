@@ -38,14 +38,22 @@ final class Data {
 	 * Reads an integer.
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 A number beyond PHP's integers is read as the nearest integer.
 	 *
 	 * @param array<mixed>|null $data   Decoded JSON.
 	 * @param string            ...$path Keys to follow.
-	 * @return int The value; 0 when absent or not numeric.
+	 * @return int The value; 0 when absent or not numeric, and the largest or smallest integer for a number beyond them.
 	 */
 	public static function int( ?array $data, string ...$path ): int {
 		$value = self::dig( $data, $path );
-		return is_numeric( $value ) ? (int) $value : 0;
+		if ( ! is_numeric( $value ) ) {
+			return 0;
+		}
+		// JSON has no largest number and PHP does: a number beyond it arrives as a float, which PHP turns into an integer that means nothing, with a warning since PHP 8.5 (threat 22).
+		if ( is_float( $value ) && ! ( $value > PHP_INT_MIN && $value < PHP_INT_MAX ) ) {
+			return $value > 0 ? PHP_INT_MAX : ( $value < 0 ? PHP_INT_MIN : 0 );
+		}
+		return (int) $value;
 	}
 
 	/**

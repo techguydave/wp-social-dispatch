@@ -22,6 +22,7 @@ use SocialDispatch\Targets\EffectiveContent;
 use SocialDispatch\Targets\OverrideInput;
 use SocialDispatch\Targets\Target;
 use SocialDispatch\Workflow\State;
+use WP_Taxonomy;
 
 /**
  * Protects Phase 12 (docs/ARCHITECTURE.md, "Media edits"): an edit is part of the approved content, the prepared file is what is sent, and only readable attachments join the collection.
@@ -359,5 +360,67 @@ final class MediaTest extends IntegrationTestCase {
 		$this->assertSame( array( $mine ), self::body( $listed )['ids'] ?? null );
 		$this->assertTrue( has_term( Collection::TERM, Collection::TAXONOMY, $mine ) );
 		$this->assertFalse( has_term( Collection::TERM, Collection::TAXONOMY, $hidden ) );
+	}
+
+	/**
+	 * Threat 21 and rule (Phase 12): the collection is a private label on attachments. It has no page on the site, cannot be asked for in an address outside the admin and is not in WordPress's REST API; whoever may upload can file an image in it, and only settings managers can rename or remove its term.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_the_collection_is_private_and_its_term_belongs_to_settings_managers(): void {
+		$taxonomy = get_taxonomy( Collection::TAXONOMY );
+		$this->assertInstanceOf( WP_Taxonomy::class, $taxonomy );
+		$this->assertSame( array( 'attachment' ), $taxonomy->object_type );
+		$this->assertFalse( $taxonomy->public );
+		$this->assertFalse( $taxonomy->publicly_queryable );
+		$this->assertFalse( $taxonomy->query_var, 'Registered outside the admin, as on the front end, the collection has no query variable.' );
+		$this->assertFalse( $taxonomy->rewrite );
+		$this->assertFalse( $taxonomy->show_ui );
+		$this->assertFalse( $taxonomy->show_in_rest );
+
+		$collection = new Collection();
+		$this->assertCount( 1, $collection->add( array( $this->png( 20, 20 ) ) ) );
+		$term = term_exists( Collection::TERM, Collection::TAXONOMY );
+		$this->assertIsArray( $term );
+		$term_id = absint( $term['term_id'] );
+
+		$manager     = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$author      = self::factory()->user->create( array( 'role' => 'author' ) );
+		$contributor = self::factory()->user->create( array( 'role' => 'contributor' ) );
+		foreach ( array( 'edit_term', 'delete_term' ) as $change ) {
+			$this->assertTrue( user_can( $manager, $change, $term_id ), $change );
+			$this->assertFalse( user_can( $author, $change, $term_id ), $change );
+		}
+		$this->assertTrue( user_can( $author, 'assign_term', $term_id ) );
+		$this->assertFalse( user_can( $contributor, 'assign_term', $term_id ), 'A contributor may not upload files.' );
+	}
+
+	/**
+	 * Rule (Phase 12): the collection's filter is drawn on the Media Library list alone, and marks the choice in use.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_the_collection_filter_is_drawn_on_the_media_library_only(): void {
+		$collection = new Collection();
+
+		ob_start();
+		$collection->filter_control( 'post' );
+		$collection->filter_control( null );
+		$this->assertSame( '', ob_get_clean() );
+
+		ob_start();
+		$collection->filter_control( 'attachment' );
+		$plain = (string) ob_get_clean();
+		$this->assertStringContainsString( '<select name="socdis_collection"', $plain );
+		$this->assertStringContainsString( '<option value="' . Collection::TERM . '" >', $plain );
+
+		set_query_var( 'socdis_collection', Collection::TERM );
+		ob_start();
+		$collection->filter_control( 'attachment' );
+		$this->assertStringContainsString( '<option value="' . Collection::TERM . '" selected>', (string) ob_get_clean() );
 	}
 }

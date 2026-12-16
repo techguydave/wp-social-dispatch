@@ -328,9 +328,10 @@ final class Plugin {
 	 * Adds the top-level admin page and the plugin's own screens below it.
 	 *
 	 * Settings managers and anyone holding at least one per-account grant see
-	 * the queue and the calendar; users with no grants see no plugin menus at
-	 * all (section 4.4). The accounts and audit log screens are for settings
-	 * managers only.
+	 * the dashboard, the Social Posts list and the calendar; users with no
+	 * grants see no plugin menus at all (section 4.4). Settings is for
+	 * settings managers and the audit log for administrators
+	 * (`socdis_view_audit`).
 	 *
 	 * @since 0.1.0
 	 * @since 0.2.0 The calendar, accounts and audit log screens, and the count of posts waiting for approval.
@@ -374,11 +375,12 @@ final class Plugin {
 	}
 
 	/**
-	 * Adds the calendar, accounts and audit log screens below "Social Posts".
+	 * Adds the calendar, Settings and audit log screens below "Add Social Post".
 	 *
-	 * Runs after WordPress has added the Social Posts sub-item (priority 10),
-	 * so the menu reads in the order the work happens: queue, posts,
-	 * calendar, then the two screens for settings managers.
+	 * Runs after WordPress has added the post type's own list (priority 10),
+	 * which `SocialPostsScreen` takes out again, so the menu reads in the
+	 * order the work happens: the dashboard, the posts, adding one, the
+	 * calendar, then Settings and the audit log.
 	 *
 	 * @since 0.2.0
 	 *
@@ -408,9 +410,9 @@ final class Plugin {
 	/**
 	 * Counts the posts waiting for approval on the accounts where the user holds Approve.
 	 *
-	 * Shown beside "Social Queue" in the menu. It counts by account, not by
+	 * Shown beside "Social Posts" in the menu. It counts by account, not by
 	 * post, so it can include a post the different-approver rule keeps this
-	 * user from approving; the queue itself shows what they may do.
+	 * user from approving; the list itself shows what they may do.
 	 *
 	 * @since 0.2.0
 	 *
@@ -463,9 +465,10 @@ final class Plugin {
 	}
 
 	/**
-	 * Renders the Social Queue's shell.
+	 * Renders the shell of the Social Posts list.
 	 *
 	 * @since 0.1.0
+	 * @since 1.2.0 The list is Social Posts; before, it was the Social Queue.
 	 *
 	 * @return void
 	 */
@@ -544,12 +547,16 @@ final class Plugin {
 	 * @since 0.1.0
 	 * @since 0.2.0 Also on the "Add" and "Edit Social Post" screens.
 	 * @since 1.1.0 Also on WordPress's Dashboard, for the widget.
-	 * @since 2.0.0 Also on the classic edit screen of a shareable post, for the Social Dispatch box.
+	 * @since 2.0.0 Also on the classic edit screen of a shareable post, for the Social Dispatch box. A hook suffix that is no text loads nothing.
 	 *
-	 * @param string $hook_suffix The current admin page's hook suffix.
+	 * @param mixed $hook_suffix The current admin page's hook suffix.
 	 * @return void
 	 */
-	public function enqueue_admin_assets( string $hook_suffix ): void {
+	public function enqueue_admin_assets( mixed $hook_suffix ): void {
+		// Like every callback WordPress calls, this takes what it is handed: other code can fire the hook with anything, and a type error here would stop the admin page.
+		if ( ! is_string( $hook_suffix ) ) {
+			return;
+		}
 		// The widget only reads the queue, so it needs the bundle but not the Media Library.
 		if ( DashboardWidget::wanted( $hook_suffix ) ) {
 			$this->enqueue_bundle( self::SCRIPT_HANDLE, 'index' );

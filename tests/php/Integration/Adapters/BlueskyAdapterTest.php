@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Tests\Integration\Adapters;
 
+use SocialDispatch\Adapters\Api;
 use SocialDispatch\Adapters\Bluesky\BlueskyAdapter;
 use SocialDispatch\Adapters\ConnectException;
 use SocialDispatch\Adapters\ConnectRequest;
@@ -718,5 +719,29 @@ final class BlueskyAdapterTest extends AdapterTestCase {
 		$this->assertSame( 'SMALL-BYTES', $http->body( 0 ) );
 		$this->assertSame( 1024, $http->dig( 1, 'record', 'embed', 'images', 0, 'aspectRatio', 'width' ) );
 		unlink( $small ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- a test's own temporary file.
+	}
+
+	/**
+	 * Threat 22 and finding 9 of the second review: the wait until Bluesky's reset time is whole seconds within a week, whatever time it states.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_a_reset_time_too_large_to_count_with_is_capped(): void {
+		$connection = $this->connection( 'bluesky', self::DID, self::credentials() );
+		$expected   = array(
+			'99999999999999999999'  => Api::WAIT_MAX,
+			'1e30'                  => Api::WAIT_MAX,
+			'-99999999999999999999' => 1,
+			'0'                     => 1,
+		);
+		foreach ( $expected as $reset => $wait ) {
+			$http    = ( new FakeRequester() )->answer( 429, array( 'error' => 'RateLimitExceeded' ), array( 'ratelimit-reset' => (string) $reset ) );
+			$failure = ( new BlueskyAdapter( $http ) )->publish( new Content( 'Hello' ), $connection )->failure;
+			$this->assertNotNull( $failure, (string) $reset );
+			$this->assertSame( Failure::RETRYABLE, $failure->kind, (string) $reset );
+			$this->assertSame( $wait, $failure->retry_after, (string) $reset );
+		}
 	}
 }

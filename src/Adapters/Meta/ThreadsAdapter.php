@@ -319,7 +319,7 @@ final class ThreadsAdapter implements Adapter, AuthStrategy {
 			throw new ConnectException( esc_html__( 'Threads did not return a usable account. Start again.', 'social-dispatch' ) );
 		}
 		$name = Data::str( $me, 'username' );
-		$life = Data::int( $long, 'expires_in' );
+		$life = Graph::token_life( $long );
 		return array(
 			new ConnectedAccount(
 				$id,
@@ -509,7 +509,7 @@ final class ThreadsAdapter implements Adapter, AuthStrategy {
 		if ( $answer instanceof Failure || '' === $fresh ) {
 			return $token;
 		}
-		$life = Data::int( $answer, 'expires_in' );
+		$life = Graph::token_life( $answer );
 		$connection->update(
 			array(
 				'access_token' => $fresh,

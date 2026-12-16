@@ -66,3 +66,9 @@ Event sync was not in the original brief; the owner asked for it on 2026-12-15 f
 41. **Wording written for one account is kept, not rewritten, when the event changes** (the owner's decision 2026-12-15). The event's date, time and place are updated on that platform all the same, and a warning on the edit screen asks for the wording to be updated by hand. The warning is tied to the save: it shows once per change and browser tab, for five minutes after the save, and is not kept as a standing mark on the share. An event that its author chose to post as a message only is not updated by itself, like any other message.
 42. **A post's title goes out as its author typed it**, not as the theme shows it: WordPress's typographic quotes and dashes and the changes of `the_title` filters (a "Private:" prefix, a translation plugin) are not applied, because they come as HTML that a platform would show letter by letter.
 
+## Second hardening review (2.0.0)
+
+The review record is in [ARCHITECTURE.md, section 10](ARCHITECTURE.md#10-threat-model).
+
+43. **A social post's link to the post it announces is not checked after the fact.** From 1.2.0 until 2.0.0, someone who could edit a social post could change which post it announces through WordPress's custom-field handlers. 2.0.0 closes that, but a link changed that way before the update cannot be told from a genuine one, and the audit log shows nothing of it, because the change went through WordPress and not through the plugin. Existing records are left as they are.
+44. **The audit log does not record every refusal.** Refused attempts to change permissions by someone who may not are recorded in short and at most 20 a minute for one user, so that nobody can fill the log by asking. The request is refused every time all the same.

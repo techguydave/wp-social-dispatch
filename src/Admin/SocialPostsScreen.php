@@ -238,7 +238,8 @@ final class SocialPostsScreen {
 	 * Rule: the text of someone else's social post is content (section 4.4).
 	 * WordPress would list every post's title to anyone who may edit posts;
 	 * here the title is the text, so the list holds only what the user may
-	 * edit. Posts they may review are in the Social Queue.
+	 * edit. Posts they may review are in the Social Posts list, which is
+	 * decided per account (`GET /queue`).
 	 *
 	 * @since 0.2.0
 	 *
@@ -312,7 +313,7 @@ final class SocialPostsScreen {
 	/**
 	 * Returns the label of a target state (docs/ARCHITECTURE.md, section 3).
 	 *
-	 * The same words as the Social Queue uses (assets/src/labels.js).
+	 * The same words as the Social Posts list uses (assets/src/labels.js).
 	 *
 	 * @since 0.2.0
 	 *

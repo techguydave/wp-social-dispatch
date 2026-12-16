@@ -11,6 +11,7 @@ declare( strict_types = 1 );
 namespace SocialDispatch\Tests\Integration\Adapters;
 
 use SocialDispatch\Adapters\AlsoMakesEvents;
+use SocialDispatch\Adapters\Api;
 use SocialDispatch\Adapters\ConnectException;
 use SocialDispatch\Adapters\Connection;
 use SocialDispatch\Adapters\ConnectRequest;
@@ -852,5 +853,36 @@ final class DiscordAdapterTest extends AdapterTestCase {
 		$this->assertCount( 1, $adapter->validate( new Content( 'Hi', embed: new Embed() ) ) );
 		$this->assertCount( 1, $adapter->validate( new Content( 'Hi', embed: new Embed( str_repeat( 'a', 257 ) ) ) ) );
 		$this->assertSame( array(), $adapter->validate( new Content( str_repeat( 'a', 1995 ), 'https://example.org/', embed: new Embed( 'T', '', 'https://example.org/' ) ) ), 'A link the embed carries does not count towards the text.' );
+	}
+
+	/**
+	 * Threat 22 and finding 9 of the second review: a wait Discord states is whole seconds within a week, whatever number it sends, for a message and for an event. A number beyond PHP's integers used to become an integer that meant nothing.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_a_wait_too_large_to_count_with_is_capped(): void {
+		$connection = $this->bot();
+		foreach ( array( 1.0e30, PHP_INT_MAX, '99999999999999999999', Api::WAIT_MAX + 0.5 ) as $wait ) {
+			$said = (string) wp_json_encode( $wait );
+			$http = ( new FakeRequester() )
+				->answer( 429, array( 'retry_after' => $wait ) )
+				->answer( 429, array( 'retry_after' => $wait ) )
+				->answer( 429, array(), array( 'retry-after' => is_string( $wait ) ? $wait : sprintf( '%.1f', $wait ) ) );
+
+			$message = ( new DiscordAdapter( $http ) )->publish( new Content( 'Hello' ), $connection )->failure;
+			$this->assertNotNull( $message, $said );
+			$this->assertSame( Failure::RETRYABLE, $message->kind, $said );
+			$this->assertSame( Api::WAIT_MAX, $message->retry_after, $said );
+
+			$event = ( new DiscordAdapter( $http ) )->publish( self::event(), $connection )->failure;
+			$this->assertNotNull( $event, $said );
+			$this->assertSame( Api::WAIT_MAX, $event->retry_after, $said );
+
+			$header = ( new DiscordAdapter( $http ) )->publish( new Content( 'Hello' ), $connection )->failure;
+			$this->assertNotNull( $header, $said );
+			$this->assertSame( Api::WAIT_MAX, $header->retry_after, $said );
+		}
 	}
 }

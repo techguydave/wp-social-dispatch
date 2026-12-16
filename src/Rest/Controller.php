@@ -5,6 +5,8 @@
  * See docs/ARCHITECTURE.md, section 9: every route lives under
  * `social-dispatch/v1`, has a real permission callback, and answers a missing
  * object and a forbidden one with the same 403 (section 4.4, uniform denial).
+ * It also holds the schema and the reader of the content hashes that
+ * requests send back since 2.0.0 (threat 6).
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -138,6 +140,8 @@ abstract class Controller {
 				return __( 'Choose a time in the future.', 'social-dispatch' );
 			case 'content_changed':
 				return __( 'The content changed after it was authorised. Withdraw it and send it for approval again.', 'social-dispatch' );
+			case 'content_not_as_seen':
+				return __( 'The content changed after you opened it. Check it as it is now, then try again.', 'social-dispatch' );
 			case 'confirmation_required':
 				return __( 'Confirm that the live post should be deleted and posted again.', 'social-dispatch' );
 			case 'attempts_exhausted':
@@ -145,6 +149,56 @@ abstract class Controller {
 			default:
 				return __( 'That is not possible right now.', 'social-dispatch' );
 		}
+	}
+
+	/**
+	 * The schema of a content hash, as a target's `content_hash` gives it.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return array{type: string, pattern: string} The argument's schema.
+	 */
+	protected static function hash_schema(): array {
+		return array(
+			'type'    => 'string',
+			'pattern' => '^[a-f0-9]{64}$',
+		);
+	}
+
+	/**
+	 * The schema of content hashes for several targets: an object of target ID to hash.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return array{type: string, additionalProperties: array{type: string, pattern: string}} The argument's schema.
+	 */
+	protected static function hashes_schema(): array {
+		return array(
+			'type'                 => 'object',
+			'additionalProperties' => self::hash_schema(),
+		);
+	}
+
+	/**
+	 * Reads the content hashes a request names for several targets.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @param string          $name    The parameter.
+	 * @return array<int, string> Hash by target ID; empty when none were named.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	protected static function hashes_param( WP_REST_Request $request, string $name ): array {
+		$value  = $request->get_param( $name );
+		$hashes = array();
+		foreach ( is_array( $value ) ? $value : array() as $id => $hash ) {
+			if ( is_numeric( $id ) && is_string( $hash ) && '' !== $hash ) {
+				$hashes[ absint( $id ) ] = $hash;
+			}
+		}
+		return $hashes;
 	}
 
 	/**

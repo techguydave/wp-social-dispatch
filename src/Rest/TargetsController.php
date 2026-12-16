@@ -1,11 +1,17 @@
 <?php
 /**
- * REST routes for targets and the Social Queue.
+ * REST routes for targets and for the list behind the Social Posts screen and the calendar.
  *
  * See docs/ARCHITECTURE.md, sections 3, 4.4 and 9. Reading or changing one
  * target needs the right to view its content; the Workflow then checks the
  * ability for the transition, its guards and the state, and audits refusals.
  * Bulk actions check every target on its own (Example 15).
+ *
+ * Since 2.0.0 a full view of a target carries `content_hash`, and a request
+ * that approves, sends, changes a live post or deletes and reposts may send
+ * it back (`content_hash`, or `content_hashes` for many targets): the
+ * Workflow then refuses when the content is no longer what the user was shown
+ * (threat 6, section 10). A request without it behaves as before.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -129,6 +135,8 @@ final class TargetsController extends Controller {
 			),
 			'comment'      => array( 'type' => 'string' ),
 			'confirm'      => array( 'type' => 'boolean' ),
+			// Since 2.0.0: the `content_hash` the user was shown; an approval, send or repost of other content is refused (threat 6).
+			'content_hash' => self::hash_schema(),
 		);
 
 		register_rest_route(
@@ -186,19 +194,21 @@ final class TargetsController extends Controller {
 				'callback'            => array( $this, 'bulk' ),
 				'permission_callback' => array( $this, 'can_use' ),
 				'args'                => array(
-					'ids'        => array(
+					'ids'            => array(
 						'type'     => 'array',
 						'items'    => array( 'type' => 'integer' ),
 						'required' => true,
 						'maxItems' => self::BULK_MAX,
 						'minItems' => 1,
 					),
-					'transition' => array(
+					'transition'     => array(
 						'type'     => 'string',
 						'enum'     => self::user_transitions(),
 						'required' => true,
 					),
-				) + $transition_args,
+					// Since 2.0.0: each target's own `content_hash`, by target ID. One hash cannot stand for many targets.
+					'content_hashes' => self::hashes_schema() + array( 'maxProperties' => self::BULK_MAX ),
+				) + array_diff_key( $transition_args, array( 'content_hash' => true ) ),
 			)
 		);
 		register_rest_route(
@@ -215,10 +225,12 @@ final class TargetsController extends Controller {
 					'callback'            => array( $this, 'edit' ),
 					'permission_callback' => array( $this, 'can_view' ),
 					'args'                => array(
-						'override' => array(
+						'override'     => array(
 							'type'     => 'object',
 							'required' => true,
 						),
+						// Since 2.0.0, for a live post: the `content_hash` the user was shown before changing it.
+						'content_hash' => self::hash_schema(),
 					),
 				),
 			)
@@ -279,8 +291,11 @@ final class TargetsController extends Controller {
 	 *
 	 * No platform can swap the media of a live post, so an edit of a sent
 	 * target takes the new text and link and keeps the media it was sent with.
+	 * Media is taken only when the user could see the file anyway
+	 * (`OverrideInput::usable_media()`).
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 Checks the media, answers with `previous_content_hash`, and for a live post takes `content_hash`.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response|WP_Error The target, or why not.
@@ -296,6 +311,10 @@ final class TargetsController extends Controller {
 			return self::denied();
 		}
 		$user_id = get_current_user_id();
+		// What the content was just before this change. A screen that saves and then approves or sends in one go compares it with what it showed (threat 6).
+		$before = array( 'previous_content_hash' => $this->presenter->content_hash( $target ) );
+		// Media the user could not see otherwise is not taken on their word (threat 2); a live post keeps the media it was sent with in any case.
+		$override = OverrideInput::usable_media( $override, $this->presenter->known_media( $target ), $user_id, Records::content_post( $target->item_id ) );
 		if ( State::Sent === $target->state ) {
 			// A live post's files cannot be swapped, so its media and how each image was prepared stay as sent; its text, link, embed (since 1.5.0) and event details (since 2.0.0) can change.
 			$override = array_intersect_key( $override, array_flip( array( 'text', 'link', 'embed', 'event' ) ) ) + array_intersect_key( $target->override ?? array(), array_flip( array( 'media', 'alt', 'edits' ) ) );
@@ -309,7 +328,7 @@ final class TargetsController extends Controller {
 			if ( array() !== $event ) {
 				$override['event'] = $event;
 			}
-			return $this->respond( $this->workflow->apply( $id, Transition::Edit, $user_id, array( 'override' => $override ) ) );
+			return $this->respond( $this->workflow->apply( $id, Transition::Edit, $user_id, array( 'override' => $override ) + self::seen( $request ) ), $before );
 		}
 
 		// Read before the edit, which the Workflow may refuse: an Approve holder's edit of a pending target is a review edit (section 4.2).
@@ -332,13 +351,14 @@ final class TargetsController extends Controller {
 			 */
 			do_action( 'socdis_target_content_edited', $outcome->target, $target, $user_id, $review );
 		}
-		return $this->respond( $outcome );
+		return $this->respond( $outcome, $before );
 	}
 
 	/**
 	 * Applies a user transition to one target.
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 Takes `content_hash`: the content the user was shown.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response|WP_Error The target, or why not.
@@ -350,7 +370,7 @@ final class TargetsController extends Controller {
 		if ( null === $transition ) {
 			return self::denied();
 		}
-		return $this->respond( $this->workflow->apply( self::int_param( $request, 'id' ), $transition, get_current_user_id(), self::transition_args( $request ) ) );
+		return $this->respond( $this->workflow->apply( self::int_param( $request, 'id' ), $transition, get_current_user_id(), self::transition_args( $request ) + self::seen( $request ) ) );
 	}
 
 	/**
@@ -361,6 +381,7 @@ final class TargetsController extends Controller {
 	 * skipped as "denied" whether or not it exists.
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 Takes `content_hashes`: for each target, the content the user was shown.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response|WP_Error `done` and `skipped`; 429 over the rate limit.
@@ -380,6 +401,7 @@ final class TargetsController extends Controller {
 		}
 
 		$args    = self::transition_args( $request );
+		$seen    = self::hashes_param( $request, 'content_hashes' );
 		$done    = array();
 		$skipped = array();
 		$unique  = array();
@@ -389,7 +411,7 @@ final class TargetsController extends Controller {
 			}
 		}
 		foreach ( array_keys( $unique ) as $id ) {
-			$outcome = $this->workflow->apply( $id, $transition, $user_id, $args );
+			$outcome = $this->workflow->apply( $id, $transition, $user_id, $args + ( isset( $seen[ $id ] ) ? array( 'seen_hash' => $seen[ $id ] ) : array() ) );
 			if ( $outcome->is_ok() && null !== $outcome->target ) {
 				$done[] = array(
 					'id'    => $id,
@@ -412,7 +434,7 @@ final class TargetsController extends Controller {
 	}
 
 	/**
-	 * The Social Queue: targets the user may view, newest first, one page at a time.
+	 * The list behind the Social Posts screen and the calendar: targets the user may view, newest first, one page at a time.
 	 *
 	 * Section 4.4: only targets whose content the user may view are listed or
 	 * counted, so neither the rows nor the numbers reveal that someone else's
@@ -424,6 +446,7 @@ final class TargetsController extends Controller {
 	 *
 	 * @since 0.2.0
 	 * @since 1.2.0 `kind` and `group`; `item` also takes the post an attached record announces.
+	 * @since 2.0.0 A page past the last one is empty, however large its number.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response `targets` (or `posts`), `total`, `pages`, `counts` by state, `all`, and `capped` when older rows were left out.
@@ -476,7 +499,7 @@ final class TargetsController extends Controller {
 		}
 
 		$rows = array();
-		foreach ( array_slice( $matches, ( $page - 1 ) * $per_page, $per_page ) as $target ) {
+		foreach ( self::page_of( $matches, $page, $per_page ) as $target ) {
 			$rows[] = $this->presenter->present( $target, $user_id );
 		}
 
@@ -490,6 +513,23 @@ final class TargetsController extends Controller {
 				'capped'  => $more,
 			)
 		);
+	}
+
+	/**
+	 * One page of a list.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @template T
+	 *
+	 * @param array<int, T> $rows     The whole list.
+	 * @param int           $page     The page, from 1.
+	 * @param int           $per_page Rows a page, at least 1.
+	 * @return array<int, T> The rows of that page, under their keys; none past the last page.
+	 */
+	private static function page_of( array $rows, int $page, int $per_page ): array {
+		// No list has more pages than rows. Asked first, because a page number near the largest integer times the page size is a float, and array_slice() ends the request in an error when handed one.
+		return $page > count( $rows ) ? array() : array_slice( $rows, ( $page - 1 ) * $per_page, $per_page, true );
 	}
 
 	/**
@@ -523,7 +563,7 @@ final class TargetsController extends Controller {
 		}
 
 		$rows = array();
-		foreach ( array_slice( $matches, ( $page - 1 ) * $per_page, $per_page, true ) as $item_id => $targets ) {
+		foreach ( self::page_of( $matches, $page, $per_page ) as $item_id => $targets ) {
 			// Accounts in the order they were added, as the post's own screen lists them.
 			usort( $targets, static fn ( $a, $b ): int => $a->id <=> $b->id );
 			$rows[] = array(
@@ -617,14 +657,32 @@ final class TargetsController extends Controller {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param Outcome $outcome What the Workflow did.
+	 * @param Outcome              $outcome What the Workflow did.
+	 * @param array<string, mixed> $extra   Further fields for a user who sees the target in full; since 2.0.0.
 	 * @return WP_REST_Response|WP_Error The response.
 	 */
-	private function respond( Outcome $outcome ): WP_REST_Response|WP_Error {
+	private function respond( Outcome $outcome, array $extra = array() ): WP_REST_Response|WP_Error {
 		if ( ! $outcome->is_ok() || null === $outcome->target ) {
 			return self::refusal( $outcome );
 		}
-		return new WP_REST_Response( $this->presenter->present( $outcome->target, get_current_user_id() ) );
+		$shown = $this->presenter->present( $outcome->target, get_current_user_id() );
+		// A change can end the user's right to see the content; the extra fields say something about it, so they go with it.
+		return new WP_REST_Response( true === $shown['partial'] ? $shown : $shown + $extra );
+	}
+
+	/**
+	 * Reads the hash of the content the user was shown, as the Workflow takes it.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return array{seen_hash?: string} The Workflow argument; empty when the request names no `content_hash`.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	private static function seen( WP_REST_Request $request ): array {
+		$hash = self::string_param( $request, 'content_hash' );
+		return '' === $hash ? array() : array( 'seen_hash' => $hash );
 	}
 
 	/**

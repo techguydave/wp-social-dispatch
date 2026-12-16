@@ -37,6 +37,17 @@ final class Graph {
 	private const RATE_WAIT = 900;
 
 	/**
+	 * The longest token lifetime Meta is taken at its word for, in seconds: ten years.
+	 *
+	 * Meta's tokens last 60 days. A much larger figure would give an expiry
+	 * date that PHP or the database cannot hold.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	public const LIFE_MAX = 315360000;
+
+	/**
 	 * Error codes that mean the token no longer works or lacks a permission, so the account must be reconnected.
 	 *
 	 * 190 is an invalid or expired token, 102 a dead session, 10 and 200 to
@@ -198,6 +209,18 @@ final class Graph {
 	}
 
 	/**
+	 * The lifetime Meta states for a token it has just issued.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param array<mixed>|null $answer The answer that carries the token.
+	 * @return int Seconds, at most LIFE_MAX; 0 when Meta states none.
+	 */
+	public static function token_life( ?array $answer ): int {
+		return max( 0, min( self::LIFE_MAX, Data::int( $answer, 'expires_in' ) ) );
+	}
+
+	/**
 	 * How long Meta says to wait after a rate limit.
 	 *
 	 * The X-Business-Use-Case-Usage header holds, per business object, a
@@ -217,6 +240,7 @@ final class Graph {
 				$minutes = max( $minutes, Data::int( is_array( $record ) ? $record : null, 'estimated_time_to_regain_access' ) );
 			}
 		}
-		return $minutes > 0 ? $minutes * MINUTE_IN_SECONDS : self::RATE_WAIT;
+		// Multiplied as a float: Meta's figure times sixty need not fit an integer (threat 22).
+		return $minutes > 0 ? ( Api::wait( (float) $minutes * MINUTE_IN_SECONDS ) ?? self::RATE_WAIT ) : self::RATE_WAIT;
 	}
 }

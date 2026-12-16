@@ -128,7 +128,7 @@ final class UnifiedLogin {
 			throw new ConnectException( esc_html__( 'Meta did not return an access token. Start again.', 'social-dispatch' ) );
 		}
 		// The configuration decides whether the token expires; Meta states a lifetime only when it does.
-		$life = Data::int( $answer, 'expires_in' );
+		$life = Graph::token_life( $answer );
 
 		// With this token `me` is the system user, so the business is asked for by name. Failing to learn it does not stop the connection: nothing the plugin does today needs it.
 		$me       = $this->graph->data( 'GET', 'me', array( 'fields' => 'client_business_id' ), $token );

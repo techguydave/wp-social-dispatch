@@ -148,9 +148,15 @@ export function publishSummary( result ) {
  * @param {number}                    props.itemId  The WordPress post ID of the item.
  * @param {?(item: Object) => void}   props.onSaved Called with the item after each change that was stored.
  * @param {?(dirty: boolean) => void} props.onDirty Called when the panel gains or loses unsaved changes.
+ * @param {number}                    props.refresh Change it when the post itself was saved elsewhere on the screen: the panel then loads the item again, unless that would lose something typed here.
  * @return {Element} The panel.
  */
-export function ItemPanel( { itemId, onSaved = null, onDirty = null } ) {
+export function ItemPanel( {
+	itemId,
+	onSaved = null,
+	onDirty = null,
+	refresh = 0,
+} ) {
 	const [ item, setItem ] = useState( null );
 	const [ text, setText ] = useState( '' );
 	const [ edits, setEdits ] = useState( {} );
@@ -163,6 +169,7 @@ export function ItemPanel( { itemId, onSaved = null, onDirty = null } ) {
 	const { element: notice, notify, clear } = useFeedback();
 	const top = useRef( null );
 	const check = useRef( null );
+	const loadedFor = useRef( refresh );
 
 	/**
 	 * Stores a freshly loaded item, and starts again from what it holds.
@@ -233,6 +240,17 @@ export function ItemPanel( { itemId, onSaved = null, onDirty = null } ) {
 	}, [ dirty, onDirty ] );
 
 	useEffect( () => {
+		if ( loadedFor.current === refresh ) {
+			return;
+		}
+		loadedFor.current = refresh;
+		// The post was saved outside the panel, so what the panel shows of it may be out of date, and the server refuses to approve or send content the screen did not show. With unsaved changes the next action stores them and loads the item again.
+		if ( ! dirty && ! busy ) {
+			load();
+		}
+	}, [ refresh, dirty, busy, load ] );
+
+	useEffect( () => {
 		if ( ! dirty ) {
 			return undefined;
 		}
@@ -253,39 +271,83 @@ export function ItemPanel( { itemId, onSaved = null, onDirty = null } ) {
 	/**
 	 * Stores the item's text and every changed draft or pending target.
 	 *
-	 * @return {Promise<void>} Settles when everything is stored; rejects with the first failure.
+	 * An approval, a send or a change to a live post names the content this
+	 * screen showed by its hash, and the server refuses when the content is
+	 * no longer that. A save changes the content, so its response says what
+	 * the content was just before: when that is what this screen had, the
+	 * new hash stands for what the screen shows now. When someone else had
+	 * changed it meanwhile, the screen keeps the hash it had, which the
+	 * server then refuses.
+	 *
+	 * @return {Promise<Object<string, string>>} The hash of each target's content as this screen shows it, by target ID; rejects with the first failure.
 	 */
 	const store = async () => {
+		const seen = Object.fromEntries(
+			targets.map( ( target ) => [ target.id, target.content_hash ] )
+		);
 		if ( textDirty ) {
-			await send( `/items/${ itemId }`, { text } );
+			const saved = await send( `/items/${ itemId }`, { text } );
+			const before = saved.previous_content_hashes || {};
+			saved.targets.forEach( ( target ) => {
+				if (
+					! target.partial &&
+					seen[ target.id ] &&
+					before[ target.id ] === seen[ target.id ]
+				) {
+					seen[ target.id ] = target.content_hash;
+				}
+			} );
 		}
 		for ( const target of saveable ) {
-			await send( `/targets/${ target.id }`, {
+			const saved = await send( `/targets/${ target.id }`, {
 				override: overrideFor( target, edits[ target.id ] ),
 			} );
+			if ( saved.previous_content_hash === seen[ target.id ] ) {
+				seen[ target.id ] = saved.content_hash;
+			}
+		}
+		return seen;
+	};
+
+	/**
+	 * Loads the item again after a change, and tells whoever embeds the panel.
+	 *
+	 * @return {Promise<void>} Settles when the item is shown.
+	 */
+	const reload = async () => {
+		const fresh = await get( `/items/${ itemId }` );
+		accept( fresh );
+		if ( onSaved ) {
+			onSaved( fresh );
 		}
 	};
 
 	/**
 	 * Stores what was typed, runs a request, reloads the item and shows the outcome.
 	 *
-	 * @param {?() => Promise<Object>}      work    Returns the request's promise; null to only save.
-	 * @param {?(result: Object) => string} success Builds the success message from the response.
+	 * @param {?(seen: Object<string, string>) => Promise<Object>} work    Returns the request's promise, given the hash of each target's content as this screen shows it; null to only save.
+	 * @param {?(result: Object) => string}                        success Builds the success message from the response.
 	 * @return {Promise<void>} Settles when the item has reloaded.
 	 */
 	const run = async ( work, success ) => {
 		setBusy( true );
 		clear();
+		let stored = false;
 		try {
-			await store();
-			const result = work ? await work() : null;
-			const fresh = await get( `/items/${ itemId }` );
-			accept( fresh );
-			if ( onSaved ) {
-				onSaved( fresh );
-			}
-			notify( 'success', success( result ) );
+			const seen = await store();
+			stored = true;
+			const result = work ? await work( seen ) : null;
+			await reload();
+			// "Publish all drafts" answers with the accounts it left alone and why, which is not plain success.
+			notify(
+				result?.skipped?.length ? 'warning' : 'success',
+				success( result )
+			);
 		} catch ( e ) {
+			if ( stored && e?.data?.reason === 'content_not_as_seen' ) {
+				// The content is not what this screen showed, so show it as it is now. What was typed is stored already, so nothing is lost.
+				await reload().catch( () => {} );
+			}
 			notify(
 				'error',
 				errorMessage(
@@ -490,12 +552,13 @@ export function ItemPanel( { itemId, onSaved = null, onDirty = null } ) {
 								}
 								onSaveLive={ () =>
 									run(
-										() =>
+										( seen ) =>
 											send( `/targets/${ target.id }`, {
 												override: overrideFor(
 													target,
 													edits[ target.id ]
 												),
+												content_hash: seen[ target.id ],
 											} ),
 										() =>
 											__(
@@ -560,16 +623,16 @@ export function ItemPanel( { itemId, onSaved = null, onDirty = null } ) {
 							disabled={ busy }
 							onClick={ () =>
 								run(
-									() =>
-										send(
-											`/items/${ itemId }/publish`,
-											toUtc( when )
+									( seen ) =>
+										send( `/items/${ itemId }/publish`, {
+											...( toUtc( when )
 												? {
 														scheduled_at:
 															toUtc( when ),
 													}
-												: {}
-										),
+												: {} ),
+											content_hashes: seen,
+										} ),
 									publishSummary
 								)
 							}
@@ -629,10 +692,13 @@ export function ItemPanel( { itemId, onSaved = null, onDirty = null } ) {
 							}
 							onAction={ ( action, body ) =>
 								run(
-									() =>
+									( seen ) =>
 										send(
 											`/targets/${ target.id }/${ action }`,
-											body
+											{
+												...body,
+												content_hash: seen[ target.id ],
+											}
 										),
 									() => doneLabel( action )
 								)

@@ -7,6 +7,11 @@
  * view the content of at least one of its targets; anything else gets the
  * uniform denial.
  *
+ * Since 2.0.0 "publish" takes the `content_hash` of each draft the user was
+ * shown (`content_hashes`) and sends only those, and a save of the item's
+ * text says what each target's content was just before it
+ * (`previous_content_hashes`); see threat 6 and section 10.
+ *
  * @package SocialDispatch
  * @since   0.2.0
  */
@@ -127,10 +132,12 @@ final class ItemsController extends Controller {
 				'callback'            => array( $this, 'publish' ),
 				'permission_callback' => array( $this, 'can_use' ),
 				'args'                => array(
-					'scheduled_at' => array(
+					'scheduled_at'   => array(
 						'type'   => 'string',
 						'format' => 'date-time',
 					),
+					// Since 2.0.0: the `content_hash` the user was shown for each target, by target ID. A draft whose content is no longer that is not sent (threat 6).
+					'content_hashes' => self::hashes_schema(),
 				),
 			)
 		);
@@ -201,6 +208,7 @@ final class ItemsController extends Controller {
 	 * target back for approval when they differ (T9a).
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 The response also holds `previous_content_hashes`.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response|WP_Error The item, or the uniform denial.
@@ -217,6 +225,14 @@ final class ItemsController extends Controller {
 		if ( 'auto-draft' === $post->post_status && ! current_user_can( MetaCapabilities::COMPOSE ) ) {
 			return self::denied();
 		}
+		// What each target's content was just before this change, for those who see it. A screen that saves and then sends in one go compares it with what it showed (threat 6).
+		$before  = array();
+		$user_id = get_current_user_id();
+		foreach ( $this->targets_of( $post->ID ) as $target ) {
+			if ( $this->presenter->can_view( $target, $user_id ) ) {
+				$before[ $target->id ] = $this->presenter->content_hash( $target );
+			}
+		}
 		wp_update_post(
 			array(
 				'ID'           => $post->ID,
@@ -224,7 +240,12 @@ final class ItemsController extends Controller {
 				'post_content' => wp_slash( sanitize_textarea_field( self::string_param( $request, 'text' ) ) ),
 			)
 		);
-		return $this->respond( $post->ID );
+		$response = $this->respond( $post->ID );
+		if ( $response instanceof WP_REST_Response ) {
+			$data = $response->get_data();
+			$response->set_data( ( is_array( $data ) ? $data : array() ) + array( 'previous_content_hashes' => (object) $before ) );
+		}
+		return $response;
 	}
 
 	/**
@@ -287,6 +308,7 @@ final class ItemsController extends Controller {
 	 * decided on its own, so one refusal does not stop the others.
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 `content_hashes`: a draft is sent only when its content is what the user was shown.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response|WP_Error The item with `done` and `skipped` lists, or the uniform denial.
@@ -300,14 +322,29 @@ final class ItemsController extends Controller {
 			return self::denied();
 		}
 		$when    = self::time_param( $request, 'scheduled_at' );
+		$seen    = self::hashes_param( $request, 'content_hashes' );
+		$named   = null !== $request->get_param( 'content_hashes' );
 		$done    = array();
 		$skipped = array();
 		foreach ( $this->targets_of( $post->ID ) as $target ) {
 			if ( State::Draft !== $target->state || ! $this->presenter->can_view( $target, $user_id ) ) {
 				continue;
 			}
+			if ( $named && ! isset( $seen[ $target->id ] ) ) {
+				// A caller that says what it showed did not show a draft it leaves out, such as an account someone else added meanwhile (threat 6).
+				$skipped[] = array(
+					'id'      => $target->id,
+					'reason'  => 'content_not_as_seen',
+					'message' => self::reason_message( 'content_not_as_seen' ),
+				);
+				continue;
+			}
 			$transition = $this->authorizer->can( $user_id, TargetAbility::Send, $target ) ? Transition::Send : Transition::Submit;
-			$outcome    = $this->workflow->apply( $target->id, $transition, $user_id, null === $when ? array() : array( 'scheduled_at' => $when ) );
+			$args       = null === $when ? array() : array( 'scheduled_at' => $when );
+			if ( isset( $seen[ $target->id ] ) ) {
+				$args['seen_hash'] = $seen[ $target->id ];
+			}
+			$outcome = $this->workflow->apply( $target->id, $transition, $user_id, $args );
 			if ( $outcome->is_ok() ) {
 				$done[] = array(
 					'id'         => $target->id,

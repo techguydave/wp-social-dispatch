@@ -2,7 +2,7 @@
  * Admin app entry point.
  *
  * Mounts one of the plugin's screens into the shell rendered by
- * SocialDispatch\Plugin: the dashboard, the Social Queue, the schedule
+ * SocialDispatch\Plugin: the dashboard, the Social Posts list, the schedule
  * calendar, Settings (accounts and permissions), or the audit log. The shell says which
  * (`data-screen`); the server has already checked that the user may open it,
  * and every route checks again. On WordPress's own edit screen for a social
@@ -55,10 +55,10 @@ export function linkedItem() {
 }
 
 /**
- * The Social Queue screen: the list, or one of its items in place of it.
+ * The Social Posts screen: the list, or one of its items in place of it.
  *
  * An opened row shows its item here, which works for every item the user sees
- * in the queue, including posts they may review but not edit, which
+ * in the list, including posts they may review but not edit, which
  * WordPress's own edit screen would refuse. The address follows, so the
  * browser's Back button returns to the list. Going back to the list asks first
  * when the item has unsaved changes, as leaving the page does.

@@ -332,6 +332,67 @@ final class WorkflowTest extends TestCase {
 	}
 
 	/**
+	 * Threat 6, rules T3 and T4: a send or an approval that names the content its giver was shown is refused, audited and writes nothing when the content is no longer that.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_send_and_approve_are_for_the_content_that_was_shown(): void {
+		$this->auth->allow( self::AUTHOR, TargetAbility::Send );
+		$this->auth->allow( self::APPROVER, TargetAbility::Approve );
+		$stale = hash( 'sha256', 'what the screen showed before the content changed' );
+		$cases = array(
+			array( State::Draft, Transition::Send, self::AUTHOR, 'target.send' ),
+			array( State::PendingApproval, Transition::Approve, self::APPROVER, 'target.approve' ),
+		);
+
+		foreach ( $cases as list( $state, $transition, $user, $event ) ) {
+			$this->rec->jobs = array();
+			$target          = $this->target( $state );
+
+			$outcome = $this->workflow->apply( 1, $transition, $user, array( 'seen_hash' => $stale ) );
+
+			$this->assertSame( Outcome::GUARD_FAILED, $outcome->status );
+			$this->assertSame( 'content_not_as_seen', $outcome->reason );
+			$this->assertSame( $state, $this->stored()->state );
+			$this->assertNull( $this->stored()->authorized_hash );
+			$this->assertSame( array(), $this->rec->jobs );
+			$this->assertSame(
+				array(
+					$event,
+					'denied',
+					$user,
+					1,
+					array(
+						'state'  => $state->value,
+						'reason' => 'content_not_as_seen',
+					),
+				),
+				$this->last_audit()
+			);
+
+			$this->assertTrue( $this->workflow->apply( 1, $transition, $user, array( 'seen_hash' => $this->rec->hash( $target ) ) )->is_ok() );
+			$this->assertSame( State::Scheduled, $this->stored()->state );
+			$this->assertSame( $this->rec->hash( $target ), $this->stored()->authorized_hash );
+		}
+	}
+
+	/**
+	 * Threat 6: a hash that is not a string names nothing, so the transition goes ahead as it does for a caller that sends none.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_a_seen_hash_that_is_not_text_is_no_hash(): void {
+		$this->target( State::Draft );
+		$this->auth->allow( self::AUTHOR, TargetAbility::Send );
+
+		$this->assertTrue( $this->workflow->apply( 1, Transition::Send, self::AUTHOR, array( 'seen_hash' => array( 'not', 'text' ) ) )->is_ok() );
+	}
+
+	/**
 	 * Rule T3: a future time is kept; a time slightly past counts as now; an older one is refused.
 	 *
 	 * @since 0.2.0
@@ -485,6 +546,12 @@ final class WorkflowTest extends TestCase {
 		$this->assertSame( array( 'send:1:8:' . $now ), $this->rec->jobs );
 		$this->assertSame( State::Scheduled, $this->stored()->state );
 
+		// No authoriser on record: the job is queued for nobody, never for the person who moved the time.
+		$this->rec->jobs = array();
+		$this->target( State::Scheduled );
+		$this->assertTrue( $this->workflow->apply( 1, Transition::Reschedule, self::AUTHOR, array( 'scheduled_at' => $now + 90 ) )->is_ok() );
+		$this->assertSame( array( 'cancel:1', 'send:1:0:' . ( $now + 90 ) ), $this->rec->jobs );
+
 		$this->target( State::Approved, array( 'text' => 'hi' ), 'approve' );
 		$this->assertSame( 'time_in_past', $this->workflow->apply( 1, Transition::Reschedule, self::AUTHOR )->reason );
 		$this->assertSame( 'time_in_past', $this->workflow->apply( 1, Transition::Reschedule, self::AUTHOR, array( 'scheduled_at' => $now - Workflow::PAST_GRACE - 1 ) )->reason );
@@ -514,6 +581,13 @@ final class WorkflowTest extends TestCase {
 		$this->target( State::Failed, array( 'text' => 'hi' ), null );
 		$unauthorised = $this->workflow->apply( 1, Transition::Retry, self::AUTHOR );
 		$this->assertSame( 'content_changed', $unauthorised->reason );
+
+		// A hash but no authoriser on record: the retry is queued for nobody, never for the person who pressed Retry, and the claim then sends it back for approval.
+		$this->rec->jobs = array();
+		$override        = array( 'text' => 'hi' );
+		$this->store->put( new Target( 1, 50, self::ACCOUNT, self::AUTHOR, 'Author', null, State::Failed, $override, 2000000, null, 'approve', hash( 'sha256', (string) json_encode( $override ) ) ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- matches the Recorder's test fingerprint.
+		$this->assertTrue( $this->workflow->apply( 1, Transition::Retry, self::AUTHOR )->is_ok() );
+		$this->assertSame( array( 'send:1:0:' . $this->rec->now ), $this->rec->jobs );
 	}
 
 	/**
@@ -554,6 +628,44 @@ final class WorkflowTest extends TestCase {
 	}
 
 	/**
+	 * Threat 6, rule T14: an edit of a live post that names the content the user was shown before the change is refused and audited when the stored content is no longer that.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_edit_sent_post_is_made_on_the_content_that_was_shown(): void {
+		$target = $this->target( State::Sent );
+		$this->auth->allow( self::AUTHOR, TargetAbility::EditContent );
+		$change = array( 'override' => array( 'text' => 'new' ) );
+
+		$outcome = $this->workflow->apply( 1, Transition::Edit, self::AUTHOR, $change + array( 'seen_hash' => hash( 'sha256', 'other content' ) ) );
+
+		$this->assertSame( Outcome::GUARD_FAILED, $outcome->status );
+		$this->assertSame( 'content_not_as_seen', $outcome->reason );
+		$this->assertSame( State::Sent, $this->stored()->state );
+		$this->assertSame( array( 'text' => 'hi' ), $this->stored()->override );
+		$this->assertSame( array(), $this->rec->jobs );
+		$this->assertSame(
+			array(
+				'target.edit',
+				'denied',
+				self::AUTHOR,
+				1,
+				array(
+					'state'  => 'sent',
+					'reason' => 'content_not_as_seen',
+				),
+			),
+			$this->last_audit()
+		);
+
+		// The hash names the content before the change, not after it.
+		$this->assertTrue( $this->workflow->apply( 1, Transition::Edit, self::AUTHOR, $change + array( 'seen_hash' => $this->rec->hash( $target ) ) )->is_ok() );
+		$this->assertSame( array( 'text' => 'new' ), $this->stored()->override );
+	}
+
+	/**
 	 * Rules T16 and T19: delete queues the job; delete and repost needs explicit confirmation.
 	 *
 	 * @since 0.2.0
@@ -574,6 +686,63 @@ final class WorkflowTest extends TestCase {
 		$this->assertTrue( $this->workflow->apply( 1, Transition::DeleteAndRepost, self::AUTHOR, array( 'confirm' => true ) )->is_ok() );
 		$this->assertSame( array( 'delete:1:7:repost' ), $this->rec->jobs );
 		$this->assertSame( array( 'repost' => true ), array_intersect_key( $this->last_audit()[4], array( 'repost' => 1 ) ) );
+	}
+
+	/**
+	 * Threat 6, rule T19: delete and repost is refused for content the user was not shown, and keeps the hash of what they agreed to post again; a plain delete authorises nothing and keeps none.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_delete_and_repost_keeps_the_hash_of_what_was_agreed(): void {
+		$this->auth->allow( self::AUTHOR, TargetAbility::Delete, TargetAbility::DeleteAndRepost );
+		$stale = hash( 'sha256', 'other content' );
+
+		$target  = $this->target( State::Sent );
+		$outcome = $this->workflow->apply(
+			1,
+			Transition::DeleteAndRepost,
+			self::AUTHOR,
+			array(
+				'confirm'   => true,
+				'seen_hash' => $stale,
+			)
+		);
+		$this->assertSame( 'content_not_as_seen', $outcome->reason );
+		$this->assertSame( State::Sent, $this->stored()->state );
+		$this->assertSame( array(), $this->rec->jobs );
+		$this->assertSame( array( 'target.delete_and_repost', 'denied' ), array_slice( $this->last_audit(), 0, 2 ) );
+
+		// The confirmation is asked for first: without it nothing about the content is said or recorded.
+		$this->rec->audit = array();
+		$this->assertSame( 'confirmation_required', $this->workflow->apply( 1, Transition::DeleteAndRepost, self::AUTHOR, array( 'seen_hash' => $stale ) )->reason );
+		$this->assertSame( array(), $this->rec->audit );
+
+		$this->assertTrue(
+			$this->workflow->apply(
+				1,
+				Transition::DeleteAndRepost,
+				self::AUTHOR,
+				array(
+					'confirm'   => true,
+					'seen_hash' => $this->rec->hash( $target ),
+				)
+			)->is_ok()
+		);
+		$this->assertSame( State::Deleting, $this->stored()->state );
+		$this->assertSame( array( 'repost_hash' => $this->rec->hash( $target ) ), $this->stored()->remote_state );
+
+		// Without a hash from the caller the hash of the content as it is now is kept all the same.
+		$this->target( State::Sent );
+		$this->assertTrue( $this->workflow->apply( 1, Transition::DeleteAndRepost, self::AUTHOR, array( 'confirm' => true ) )->is_ok() );
+		$this->assertSame( array( 'repost_hash' => $this->rec->hash( $target ) ), $this->stored()->remote_state );
+
+		// A plain delete posts nothing again: a hash is neither compared nor kept.
+		$this->target( State::Sent );
+		$this->assertTrue( $this->workflow->apply( 1, Transition::Delete, self::AUTHOR, array( 'seen_hash' => $stale ) )->is_ok() );
+		$this->assertSame( State::Deleting, $this->stored()->state );
+		$this->assertNull( $this->stored()->remote_state );
 	}
 
 	/**
@@ -654,6 +823,7 @@ final class WorkflowTest extends TestCase {
 		$this->target( State::Scheduled, array( 'text' => 'hi' ), 'approve' );
 		$unseen = $this->workflow->edit_content( 1, self::AUTHOR, array() );
 		$this->assertSame( Outcome::DENIED, $unseen->status );
+		$this->assertSame( array(), $this->rec->audit, 'As in apply(): a wrong state is answered, not audited, whoever asks.' );
 		$this->auth->allow( self::AUTHOR, TargetAbility::ViewContent );
 		$this->assertSame( Outcome::INVALID_STATE, $this->workflow->edit_content( 1, self::AUTHOR, array() )->status );
 
@@ -765,6 +935,35 @@ final class WorkflowTest extends TestCase {
 		$this->auth->grant( 0, self::ACCOUNT, Action::Approve );
 		$this->workflow->begin_send( 1 );
 		$this->assertSame( State::PendingApproval, $this->stored()->state );
+		$this->assertSame( 'authorization_revoked', $this->last_audit()[4]['reason'], 'Refused for having no authoriser, before the content is even compared.' );
+	}
+
+	/**
+	 * Rule: a target whose authoriser was never recorded is nobody's to send. It is not claimed for whoever happens to hold the right, and on an inactive account it fails in nobody's name.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_begin_send_never_borrows_an_authoriser(): void {
+		$override = array( 'text' => 'hi' );
+		$hash     = hash( 'sha256', (string) json_encode( $override ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- matches the Recorder's test fingerprint.
+		$orphan   = new Target( 1, 50, self::ACCOUNT, self::AUTHOR, 'Author', null, State::Scheduled, $override, 2000000, null, 'approve', $hash );
+		// Users 0 and 1 hold the right, and the content matches: only the missing authoriser stands in the way.
+		$this->auth->grant( 0, self::ACCOUNT, Action::Approve );
+		$this->auth->grant( 1, self::ACCOUNT, Action::Approve );
+
+		$this->store->put( $orphan );
+		$this->assertTrue( $this->workflow->begin_send( 1 )->is_ok() );
+		$this->assertSame( State::PendingApproval, $this->stored()->state );
+		$this->assertSame( 'authorization_revoked', $this->last_audit()[4]['reason'] );
+
+		$this->rec->transitions = array();
+		$this->auth->active     = false;
+		$this->store->put( $orphan );
+		$this->assertTrue( $this->workflow->begin_send( 1 )->is_ok() );
+		$this->assertSame( State::Failed, $this->stored()->state );
+		$this->assertSame( array( 'claim:scheduled>sending:0', 'fail:sending>failed:0' ), $this->rec->transitions );
 	}
 
 	/**
@@ -783,6 +982,8 @@ final class WorkflowTest extends TestCase {
 		$this->assertSame( 'account_not_active', $this->stored()->last_error );
 		$this->assertSame( 1, $this->stored()->attempts );
 		$this->assertSame( array( 'claim:scheduled>sending:8', 'fail:sending>failed:0' ), $this->rec->transitions );
+		$this->assertSame( array( 'target.fail', 'ok', 0, 1 ), array_slice( $this->last_audit(), 0, 4 ), 'Recorded as the system\'s doing.' );
+		$this->assertSame( 'account_not_active', $this->last_audit()[4]['reason'] ?? null, 'The audit entry says why it failed.' );
 
 		$this->target( State::Scheduled, array( 'text' => 'hi' ), 'approve' );
 		$this->store->lose_race = true;
@@ -857,6 +1058,13 @@ final class WorkflowTest extends TestCase {
 		$this->assertSame( State::Scheduled, $this->stored()->state );
 		$this->assertSame( 'Timeout', $this->stored()->last_error );
 		$this->assertSame( array( 'send:1:8:' . ( $now + 300 ) ), $this->rec->jobs );
+		$this->assertSame( $now + 300, $this->last_audit()[4]['retry_at'] ?? null, 'The audit entry says when the next try is.' );
+
+		// No authoriser on record: the next try is queued for nobody, never for some other user, and the claim then sends the target back for approval.
+		$this->rec->jobs = array();
+		$this->target( State::Sending );
+		$this->assertTrue( $this->workflow->record( 1, Transition::Requeue, 0, array( 'retry_at' => $now + 5 ) )->is_ok() );
+		$this->assertSame( array( 'send:1:0:' . ( $now + 5 ) ), $this->rec->jobs );
 
 		$this->rec->jobs = array();
 		$this->target( State::Sending, array( 'text' => 'hi' ), 'approve', 1 );
@@ -916,6 +1124,11 @@ final class WorkflowTest extends TestCase {
 		$this->assertNull( $this->stored()->override, 'Anything but true counts as a failure.' );
 
 		$this->target( State::SyncingEdit, array( 'text' => 'new' ), null, 0, array( 'previous_override' => array( 'text' => 'old' ) ) );
+		$this->workflow->record( 1, Transition::EditSynced, 0 );
+		$this->assertSame( array( 'text' => 'old' ), $this->stored()->override, 'A job that does not say the platform took the edit has not synced it.' );
+		$this->assertSame( array( 'synced' => false ), array_intersect_key( $this->last_audit()[4], array( 'synced' => 1 ) ) );
+
+		$this->target( State::SyncingEdit, array( 'text' => 'new' ), null, 0, array( 'previous_override' => array( 'text' => 'old' ) ) );
 		$this->workflow->record( 1, Transition::EditSynced, 0, array( 'ok' => true ) );
 		$this->assertSame( array( 'text' => 'new' ), $this->stored()->override );
 		$this->assertNull( $this->stored()->last_error );
@@ -956,6 +1169,8 @@ final class WorkflowTest extends TestCase {
 		$this->assertSame( self::AUTHOR, $target->authorized_by );
 		$this->assertNull( $target->remote_id );
 		$this->assertSame( array( 'send:1:7:' . $this->rec->now ), $this->rec->jobs );
+		$this->assertSame( $this->rec->now, $target->scheduled_at, 'It goes out now, not at the time the first post was scheduled for.' );
+		$this->assertSame( 0, $target->attempts, 'The new send starts with all its tries.' );
 
 		$this->target( State::Deleted );
 		$this->auth->grant( self::AUTHOR, self::ACCOUNT, Action::Send );
@@ -967,6 +1182,41 @@ final class WorkflowTest extends TestCase {
 		$this->assertSame( 'content_invalid', $this->workflow->record( 1, Transition::Repost, self::AUTHOR )->reason );
 
 		$this->assertSame( Outcome::DENIED, $this->workflow->record( 1, Transition::Repost, 0 )->status );
+
+		// Even if something held the right for "nobody": a repost needs the user who asked.
+		$this->rec->problem = null;
+		$this->auth->grant( 0, self::ACCOUNT, Action::Send );
+		$this->target( State::Deleted );
+		$this->assertSame( Outcome::DENIED, $this->workflow->record( 1, Transition::Repost, 0 )->status );
+		$this->assertSame( State::Deleted, $this->stored()->state );
+	}
+
+	/**
+	 * Threat 6, rule T19: the authorisation recorded after the delete is for the content the user agreed to post again, so a change made meanwhile is found by the send job (T9a); an older delete that kept no hash authorises the content as it is.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_record_repost_authorises_what_was_agreed(): void {
+		$this->auth->grant( self::AUTHOR, self::ACCOUNT, Action::Send );
+		$agreed = hash( 'sha256', 'the content when the user asked' );
+
+		$target = $this->target( State::Deleted );
+		$this->assertNotSame( $agreed, $this->rec->hash( $target ) );
+		$this->assertTrue( $this->workflow->record( 1, Transition::Repost, self::AUTHOR, array( 'agreed_hash' => $agreed ) )->is_ok() );
+		$this->assertSame( State::Scheduled, $this->stored()->state );
+		$this->assertSame( $agreed, $this->stored()->authorized_hash );
+
+		// The send job then compares, and sends the changed content back for approval.
+		$this->assertTrue( $this->workflow->begin_send( 1 )->is_ok() );
+		$this->assertSame( State::PendingApproval, $this->stored()->state );
+		$this->assertSame( 'content_changed', $this->last_audit()[4]['reason'] );
+
+		$target = $this->target( State::Deleted );
+		$this->assertTrue( $this->workflow->record( 1, Transition::Repost, self::AUTHOR )->is_ok() );
+		$this->assertSame( $this->rec->hash( $target ), $this->stored()->authorized_hash );
+		$this->assertSame( State::Sending, $this->workflow->begin_send( 1 )->target?->state );
 	}
 
 	/**
