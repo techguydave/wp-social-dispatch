@@ -36,7 +36,16 @@ as_schedule_single_action( time(), 'send_target', array() );
 // ruleid: socdis-prefix-meta-key
 update_post_meta( 1, 'dispatch_state', 'x' );
 
+// ruleid: socdis-prefix-meta-key
+delete_user_meta( 1, 'dispatch_notices' );
+
 // ok: socdis-prefix-meta-key
+update_post_meta( 1, '_socdis_state', 'x' );
+
+// ruleid: socdis-prefix-meta-key-read
+get_post_meta( 1, '_event_start', true );
+
+// ok: socdis-prefix-meta-key-read
 get_post_meta( 1, '_socdis_state', true );
 
 // ruleid: socdis-prefix-option

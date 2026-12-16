@@ -227,7 +227,7 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * How to set this platform up, as the README has it, for the connect form.
+	 * How to set this platform up, as docs/CONNECTING-ACCOUNTS.md has it, for the connect form.
 	 *
 	 * @since 0.2.0
 	 *
@@ -708,7 +708,7 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 		foreach ( $content->media as $item ) {
 			$media[] = $item->is_image() && $item->bytes > self::IMAGE_BYTES ? self::smaller( $item ) : $item;
 		}
-		return new Content( $content->text, $content->link, $media, $content->missing, $content->link_title, $content->link_description, $content->locale );
+		return new Content( $content->text, $content->link, $media, $content->missing, $content->link_title, $content->link_description, $content->locale, $content->problems );
 	}
 
 	/**
@@ -1008,7 +1008,7 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 		$reset   = $response->header( 'ratelimit-reset' );
 		// Bluesky says when the limit resets as a Unix time, not as a number of seconds.
 		if ( 429 === $response->status && null === $failure->retry_after && is_numeric( $reset ) ) {
-			return Failure::retryable( $failure->message, max( 1, (int) $reset - time() ) );
+			return Failure::retryable( $failure->message, Api::wait( (float) $reset - time() ) );
 		}
 		return $failure;
 	}

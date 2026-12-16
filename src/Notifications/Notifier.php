@@ -13,6 +13,7 @@ namespace SocialDispatch\Notifications;
 use SocialDispatch\Accounts\Account;
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Crypto\Scrubber;
+use SocialDispatch\Permissions\Action;
 use SocialDispatch\Plugin;
 use SocialDispatch\Rest\TargetPresenter;
 use SocialDispatch\Settings;
@@ -154,6 +155,41 @@ final class Notifier {
 	}
 
 	/**
+	 * Tells the people who may change a live post that an event's update waits for them.
+	 *
+	 * Someone who may not manage the account changed an event that is live
+	 * there. The update is theirs to approve: they send it from the event's
+	 * share screen, which the notice links to.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Target $target   The live target whose event changed.
+	 * @param int    $actor_id The user who changed the event; 0 for none.
+	 * @return void
+	 */
+	public function update_requested( Target $target, int $actor_id ): void {
+		/* translators: 1: account label, 2: the event's title. */
+		$message = sprintf( __( 'An event that is live on %1$s was changed in WordPress, and the update is waiting for your approval: %2$s', 'social-dispatch' ), $this->label( $target ), self::title( $target ) );
+		$this->tell( $this->recipients->holders( $target->account_id, Action::Manage ), $actor_id, 'update_requested', 'info', $message, $target );
+	}
+
+	/**
+	 * Tells the person whose change was waiting that it went out.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Target $target    The target that was brought up to date.
+	 * @param int    $asked_by  The user whose change was waiting.
+	 * @param int    $actor_id  The user who approved it.
+	 * @return void
+	 */
+	public function update_approved( Target $target, int $asked_by, int $actor_id ): void {
+		/* translators: 1: account label, 2: the event's title. */
+		$message = sprintf( __( 'Your change to an event was approved and is now on %1$s: %2$s', 'social-dispatch' ), $this->label( $target ), self::title( $target ) );
+		$this->tell( array( $asked_by ), $actor_id, 'update_approved', 'success', $message, $target );
+	}
+
+	/**
 	 * Tells the settings managers that an account stopped working.
 	 *
 	 * @since 0.2.0
@@ -224,7 +260,7 @@ final class Notifier {
 			 * @since 0.2.0
 			 *
 			 * @param bool   $send    Whether to send. Starts as the "email notifications" setting (on by default), and false for events that only leave a notice.
-			 * @param string $event   The event: `pending`, `approved`, `rejected`, `sent`, `failed`, `delete_failed`, `edit_failed`, `review_edit`, `needs_reconnect` or `token_expiring`.
+			 * @param string $event   The event: `pending`, `approved`, `rejected`, `sent`, `failed`, `delete_failed`, `edit_failed`, `review_edit`, `needs_reconnect`, `token_expiring`, or since 2.0.0 `update_requested` or `update_approved`.
 			 * @param int    $user_id The recipient.
 			 */
 			$send = apply_filters( 'socdis_notification_email', $email && Settings::email_notifications(), $event, $user_id );

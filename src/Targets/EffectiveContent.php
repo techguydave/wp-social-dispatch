@@ -13,7 +13,10 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Targets;
 
+use SocialDispatch\Adapters\Embed;
 use SocialDispatch\Database\Schema;
+use SocialDispatch\Events\EventContent;
+use SocialDispatch\Media\ImageEdit;
 use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Workflow\ContentInspector;
@@ -29,12 +32,22 @@ use SocialDispatch\Workflow\ContentInspector;
 final class EffectiveContent implements ContentInspector {
 
 	/**
+	 * Builds the resolver.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param EventContent|null $events Reads the event behind an item; null where events play no part.
+	 */
+	public function __construct( private readonly ?EventContent $events = null ) {
+	}
+
+	/**
 	 * The resolved content: text, ordered media attachment IDs, alt text by attachment, and link.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @param Target $target The target.
-	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string} The content.
+	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>, embed?: array{title?: string, description?: string, color?: int}, event?: array<string, mixed>} The content; `edits` only when an image is converted or cropped, `embed` only when the message is sent as an embed, `event` only when the target makes an event.
 	 */
 	public function resolve( Target $target ): array {
 		$base     = self::base( $target->item_id );
@@ -62,12 +75,54 @@ final class EffectiveContent implements ContentInspector {
 			ksort( $alt );
 		}
 
-		return array(
+		$resolved = array(
 			'text'  => $text,
 			'media' => $media,
 			'alt'   => $alt,
 			'link'  => $link,
 		);
+		// Since 1.4.0. Left out when there are none, so content approved before then keeps its hash.
+		$edits = self::edits( $override['edits'] ?? null, $media );
+		if ( array() !== $edits ) {
+			$resolved['edits'] = $edits;
+		}
+		// Since 1.5.0, likewise only when the embed is on: its settings are part of what is approved.
+		$embed = Embed::settings( $override['embed'] ?? null );
+		if ( null !== $embed ) {
+			$resolved['embed'] = $embed;
+		}
+		// Since 2.0.0, only for an event shared to an account that makes events: when and where it is are part of what is approved.
+		$event = null === $this->events ? null : $this->events->resolve( $target, $link );
+		if ( null !== $event ) {
+			$resolved['event'] = $event;
+		}
+		return $resolved;
+	}
+
+	/**
+	 * Reads how each image is converted or cropped, for the images the target posts.
+	 *
+	 * @since 1.4.0
+	 *
+	 * @param mixed $stored The override's `edits`.
+	 * @param int[] $media  The attachment IDs the target posts.
+	 * @return array<int, array<string, mixed>> Each edit in its stored shape, by attachment ID, in ID order.
+	 */
+	private static function edits( mixed $stored, array $media ): array {
+		if ( ! is_array( $stored ) ) {
+			return array();
+		}
+		$edits = array();
+		foreach ( $stored as $id => $data ) {
+			$id   = absint( $id );
+			$edit = ImageEdit::from( $data );
+			// An edit of an image the target no longer posts changes nothing that is sent.
+			if ( null !== $edit && in_array( $id, $media, true ) ) {
+				$edits[ $id ] = $edit->to_array();
+			}
+		}
+		ksort( $edits );
+		return $edits;
 	}
 
 	/**
@@ -79,7 +134,19 @@ final class EffectiveContent implements ContentInspector {
 	 * @return string SHA-256 of the resolved content in a fixed key order.
 	 */
 	public function hash( Target $target ): string {
-		$encoded = wp_json_encode( $this->resolve( $target ) );
+		return self::hash_of( $this->resolve( $target ) );
+	}
+
+	/**
+	 * The hash of content that is resolved already.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param array<string, mixed> $resolved What `resolve()` returned.
+	 * @return string SHA-256 of the content in a fixed key order, as 64 hexadecimal characters.
+	 */
+	public static function hash_of( array $resolved ): string {
+		$encoded = wp_json_encode( $resolved );
 		return hash( 'sha256', false === $encoded ? '' : $encoded );
 	}
 
@@ -115,6 +182,36 @@ final class EffectiveContent implements ContentInspector {
 	}
 
 	/**
+	 * A post's title as plain text, the way its author typed it.
+	 *
+	 * `get_the_title()` gives the title as a web page shows it: with curly
+	 * quotes and dashes as HTML entities (`&#8211;`), and with "Private:" in
+	 * front. A platform takes text, not HTML, and would show those entities
+	 * letter by letter.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param \WP_Post $post The post.
+	 * @return string The title without tags, with its HTML entities turned into the characters they stand for.
+	 */
+	public static function plain_title( \WP_Post $post ): string {
+		return self::plain( $post->post_title );
+	}
+
+	/**
+	 * Turns a piece of a post into plain text.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param string $html Text as WordPress stores it, which may hold tags and HTML entities.
+	 * @return string The text without tags, with its HTML entities turned into the characters they stand for.
+	 */
+	public static function plain( string $html ): string {
+		// Tags go first, so that a tag an author typed as text (`&lt;b&gt;`) stays text.
+		return trim( html_entity_decode( wp_strip_all_tags( $html, true ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+	}
+
+	/**
 	 * The item's base content.
 	 *
 	 * @since 0.2.0
@@ -145,7 +242,7 @@ final class EffectiveContent implements ContentInspector {
 		}
 		$link = get_permalink( $post );
 		return array(
-			'text'  => get_the_title( $post ),
+			'text'  => self::plain_title( $post ),
 			'media' => $thumbnail > 0 ? array( $thumbnail ) : array(),
 			'link'  => false === $link ? '' : $link,
 		);

@@ -13,6 +13,7 @@ declare( strict_types = 1 );
 namespace SocialDispatch\Database;
 
 use SocialDispatch\Database\Migrations\AttachRecords;
+use SocialDispatch\Database\Migrations\CreateOccurrences;
 use SocialDispatch\Database\Migrations\CreateTables;
 
 /**
@@ -55,7 +56,7 @@ final class Migrator {
 	 * @return list<Migration> The migrations.
 	 */
 	public static function migrations(): array {
-		return array( new CreateTables(), new AttachRecords() );
+		return array( new CreateTables(), new AttachRecords(), new CreateOccurrences() );
 	}
 
 	/**

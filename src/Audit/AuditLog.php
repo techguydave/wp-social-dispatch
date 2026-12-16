@@ -4,7 +4,7 @@
  *
  * See docs/ARCHITECTURE.md, section 2 and threat 19: entries are only ever
  * inserted; the retention pruner is the single delete path, and it records
- * its own run.
+ * its own run. Since 2.0.0 an entry's details are kept to a bounded size.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -35,6 +35,33 @@ final class AuditLog implements AuditSink {
 	public const RESULTS = array( 'ok', 'denied', 'error' );
 
 	/**
+	 * Most characters kept of one text in an entry's details.
+	 *
+	 * Details hold reasons and names, never content. The limit keeps an entry
+	 * small whoever wrote it: some details repeat what a refused request sent.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	public const TEXT_MAX = 1000;
+
+	/**
+	 * Most details kept at one level of an entry.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	public const DETAILS_MAX = 40;
+
+	/**
+	 * How deep an entry's details may nest; anything deeper is left out.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	public const DEPTH_MAX = 3;
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * @since 0.2.0
@@ -61,7 +88,7 @@ final class AuditLog implements AuditSink {
 	 * @param int|null             $account_id Account concerned.
 	 * @param int|null             $target_id  Target concerned.
 	 * @param int|null             $item_id    WordPress item concerned.
-	 * @param array<string, mixed> $context    Extra details; scrubbed before storage.
+	 * @param array<string, mixed> $context    Extra details; scrubbed and kept to a bounded size before storage.
 	 * @return void
 	 */
 	public function log( string $event, string $result, int $user_id, ?int $account_id, ?int $target_id, ?int $item_id, array $context = array() ): void {
@@ -79,10 +106,37 @@ final class AuditLog implements AuditSink {
 				'target_id'  => $target_id,
 				'item_id'    => $item_id,
 				'result'     => in_array( $result, self::RESULTS, true ) ? $result : 'error',
-				'context'    => wp_json_encode( Scrubber::shared()->scrub_array( $context ) ),
+				'context'    => wp_json_encode( self::bounded( Scrubber::shared()->scrub_array( $context ), self::DEPTH_MAX ) ),
 				'ip_hash'    => self::ip_hash(),
 			)
 		);
+	}
+
+	/**
+	 * Keeps an entry's details to a bounded size (threat 19: nobody can bloat the log through one entry).
+	 *
+	 * Long texts are cut and marked with "…", a level holds at most
+	 * DETAILS_MAX details, and what nests deeper than DEPTH_MAX is left out.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param array<mixed> $details The details, already scrubbed.
+	 * @param int          $depth   How many more levels may nest below this one.
+	 * @return array<mixed> The details, bounded.
+	 */
+	private static function bounded( array $details, int $depth ): array {
+		$out = array();
+		foreach ( array_slice( $details, 0, self::DETAILS_MAX, true ) as $key => $value ) {
+			$key = is_string( $key ) ? mb_substr( $key, 0, 64 ) : $key;
+			if ( is_array( $value ) ) {
+				if ( $depth > 1 ) {
+					$out[ $key ] = self::bounded( $value, $depth - 1 );
+				}
+				continue;
+			}
+			$out[ $key ] = is_string( $value ) && mb_strlen( $value ) > self::TEXT_MAX ? mb_substr( $value, 0, self::TEXT_MAX ) . '…' : $value;
+		}
+		return $out;
 	}
 
 	/**
@@ -135,6 +189,7 @@ final class AuditLog implements AuditSink {
 	 * investigation in the database, not for display.
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 A page past the last one is empty, however large its number.
 	 *
 	 * @param array{event?: string, result?: string, account?: int, user?: int, platform?: string} $filter   Narrow to an event name prefix, a result, an account, a user or the accounts of a platform; a missing or empty one does not narrow.
 	 * @param string                                                                               $orderby  One of the keys of SORTS; anything else sorts by time.
@@ -154,9 +209,11 @@ final class AuditLog implements AuditSink {
 		$column    = self::SORTS[ $orderby ] ?? self::SORTS['time'];
 		$ascending = 'asc' === $order ? 1 : 0;
 		$per_page  = max( 1, $per_page );
-		$total     = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE ( %s = '' OR event LIKE %s ) AND ( %s = '' OR result = %s ) AND ( %d = 0 OR account_id = %d ) AND ( %d = 0 OR user_id = %d ) AND ( %s = '' OR account_id IN ( SELECT id FROM %i WHERE platform = %s ) )", Schema::audit_log(), $like, $like, $result, $result, $account, $account, $user, $user, $platform, Schema::accounts(), $platform ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the screen must show the latest entries.
+		// No further than the last page whose first row still has an integer position: past it the offset below is a float, which reaches the database as a negative number or as zero.
+		$page  = min( max( 1, $page ), intdiv( PHP_INT_MAX, $per_page ) );
+		$total = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE ( %s = '' OR event LIKE %s ) AND ( %s = '' OR result = %s ) AND ( %d = 0 OR account_id = %d ) AND ( %d = 0 OR user_id = %d ) AND ( %s = '' OR account_id IN ( SELECT id FROM %i WHERE platform = %s ) )", Schema::audit_log(), $like, $like, $result, $result, $account, $account, $user, $user, $platform, Schema::accounts(), $platform ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the screen must show the latest entries.
 		// A direction cannot be a placeholder, so the query sorts both ways and a switch leaves one of them without effect. The column is one of SORTS, quoted as an identifier.
-		$rows    = $wpdb->get_results( $wpdb->prepare( "SELECT l.id, l.created_at, l.user_id, l.user_login, l.event, l.account_id, l.target_id, l.item_id, l.result, l.context, ( SELECT a.label FROM %i a WHERE a.id = l.account_id ) AS account_label, ( SELECT a.platform FROM %i a WHERE a.id = l.account_id ) AS platform FROM %i l WHERE ( %s = '' OR l.event LIKE %s ) AND ( %s = '' OR l.result = %s ) AND ( %d = 0 OR l.account_id = %d ) AND ( %d = 0 OR l.user_id = %d ) AND ( %s = '' OR l.account_id IN ( SELECT id FROM %i WHERE platform = %s ) ) ORDER BY ( CASE WHEN %d = 1 THEN %i END ) ASC, ( CASE WHEN %d = 0 THEN %i END ) DESC, l.id DESC LIMIT %d OFFSET %d", Schema::accounts(), Schema::accounts(), Schema::audit_log(), $like, $like, $result, $result, $account, $account, $user, $user, $platform, Schema::accounts(), $platform, $ascending, $column, $ascending, $column, $per_page, ( max( 1, $page ) - 1 ) * $per_page ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the screen must show the latest entries.
+		$rows    = $wpdb->get_results( $wpdb->prepare( "SELECT l.id, l.created_at, l.user_id, l.user_login, l.event, l.account_id, l.target_id, l.item_id, l.result, l.context, ( SELECT a.label FROM %i a WHERE a.id = l.account_id ) AS account_label, ( SELECT a.platform FROM %i a WHERE a.id = l.account_id ) AS platform FROM %i l WHERE ( %s = '' OR l.event LIKE %s ) AND ( %s = '' OR l.result = %s ) AND ( %d = 0 OR l.account_id = %d ) AND ( %d = 0 OR l.user_id = %d ) AND ( %s = '' OR l.account_id IN ( SELECT id FROM %i WHERE platform = %s ) ) ORDER BY ( CASE WHEN %d = 1 THEN %i END ) ASC, ( CASE WHEN %d = 0 THEN %i END ) DESC, l.id DESC LIMIT %d OFFSET %d", Schema::accounts(), Schema::accounts(), Schema::audit_log(), $like, $like, $result, $result, $account, $account, $user, $user, $platform, Schema::accounts(), $platform, $ascending, $column, $ascending, $column, $per_page, ( $page - 1 ) * $per_page ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the screen must show the latest entries.
 		$entries = array();
 		foreach ( Schema::rows( $rows ) as $row ) {
 			$context   = is_string( $row['context'] ?? null ) ? json_decode( $row['context'], true ) : null;

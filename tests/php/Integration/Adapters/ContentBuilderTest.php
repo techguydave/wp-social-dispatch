@@ -80,7 +80,7 @@ final class ContentBuilderTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Rule: a shared post is announced with its title and link, and a link to one of the site's own published posts carries a title and description for a link card.
+	 * Rule: a shared post is announced with its title, as plain text, and link, and a link to one of the site's own published posts carries a title and description for a link card.
 	 *
 	 * @since 0.2.0
 	 *
@@ -97,7 +97,7 @@ final class ContentBuilderTest extends IntegrationTestCase {
 		);
 		$content = $this->build( $post, array() );
 
-		$this->assertSame( get_the_title( $post ), $content->text );
+		$this->assertSame( 'Big news', $content->text, 'The title goes out as plain text, without the tags and entities a web page would show it with (since 2.0.0).' );
 		$this->assertSame( get_permalink( $post ), $content->link );
 		$this->assertSame( 'Big news', $content->link_title );
 		$this->assertSame( 'The body of the post.', $content->link_description );

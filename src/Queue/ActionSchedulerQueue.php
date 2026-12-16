@@ -78,6 +78,53 @@ final class ActionSchedulerQueue implements JobQueue {
 	public const PRUNE_AUDIT = 'socdis_job_prune_audit';
 
 	/**
+	 * Hook of the job that looks at a saved event's live targets.
+	 *
+	 * @since 2.0.0
+	 * @var string
+	 */
+	public const EVENTS = 'socdis_job_events';
+
+	/**
+	 * Seconds between an event being saved and its targets being looked at.
+	 *
+	 * An events plugin may still be writing its dates when the post is saved.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	public const EVENTS_DELAY = 20;
+
+	/**
+	 * Queues a look at the live targets of a saved event, once however often it is saved meanwhile.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param int $post_id  The event post.
+	 * @param int $actor_id The user who saved it.
+	 * @return void
+	 */
+	public function queue_event_check( int $post_id, int $actor_id ): void {
+		$args = array( $post_id, $actor_id );
+		if ( false === as_has_scheduled_action( self::EVENTS, $args, self::GROUP ) ) {
+			as_schedule_single_action( time() + self::EVENTS_DELAY, self::EVENTS, $args, self::GROUP );
+		}
+	}
+
+	/**
+	 * Tells whether the look at a saved event's live targets is still to come.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param int $post_id  The event post.
+	 * @param int $actor_id The user who saved it.
+	 * @return bool True while the job that user's save queued is waiting or running.
+	 */
+	public static function event_check_queued( int $post_id, int $actor_id ): bool {
+		return function_exists( 'as_has_scheduled_action' ) && as_has_scheduled_action( self::EVENTS, array( $post_id, $actor_id ), self::GROUP );
+	}
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * @since 0.2.0

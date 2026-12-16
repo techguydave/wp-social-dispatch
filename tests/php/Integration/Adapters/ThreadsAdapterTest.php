@@ -391,4 +391,42 @@ final class ThreadsAdapterTest extends AdapterTestCase {
 		$this->assertSame( 'threads', $adapter->auth()->app() );
 		$this->assertSame( 'oauth2', $adapter->auth()->type() );
 	}
+
+	/**
+	 * Threat 22 and finding 9 of the second review: a token lifetime too large for PHP to add to the time is capped at ten years, at login and at renewal. As a float it ended the login, or the send that renewed the token, in a PHP error.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_a_token_lifetime_too_large_to_count_with_is_capped(): void {
+		foreach ( array( PHP_INT_MAX, 1.0e30, '99999999999999999999', Graph::LIFE_MAX + 1 ) as $life ) {
+			$fresh     = array(
+				'access_token' => self::TOKEN,
+				'expires_in'   => $life,
+			);
+			$http      = ( new FakeRequester() )
+				->answer( 200, array( 'access_token' => 'THQShort' ) )
+				->answer( 200, $fresh )
+				->answer(
+					200,
+					array(
+						'id'       => '17841405793187218',
+						'username' => 'example',
+					)
+				);
+			$connected = self::adapter( $http )->complete( new ConnectRequest( array( 'code' => 'THE-CODE' ), 'https://example.org/cb?action=x&platform=threads', 'state.nonce', 'verifier' ) );
+			$this->assertCount( 1, $connected, (string) wp_json_encode( $life ) );
+			$this->assertEqualsWithDelta( time() + Graph::LIFE_MAX, $connected[0]->expires_at, 5, (string) wp_json_encode( $life ) );
+
+			$before = count( $this->saved );
+			$http   = ( new FakeRequester() )->answer( 200, $fresh )->answer( 200, array( 'id' => '9001' ) )->answer( 200, array( 'status' => 'IN_PROGRESS' ) );
+			$result = self::adapter( $http )->publish( new Content( 'Hello' ), $this->connection( 'threads', '1784', self::credentials( 8 ) ) );
+			$this->assertTrue( $result->is_pending(), (string) wp_json_encode( $life ) );
+			$this->assertCount( $before + 1, $this->saved, 'The renewed token is saved once.' );
+			$renewed = $this->saved[ $before ] ?? null;
+			$this->assertNotNull( $renewed );
+			$this->assertEqualsWithDelta( time() + Graph::LIFE_MAX, $renewed['expires_at'], 5, (string) wp_json_encode( $life ) );
+		}
+	}
 }

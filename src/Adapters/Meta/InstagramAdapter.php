@@ -110,7 +110,7 @@ final class InstagramAdapter implements Adapter, AuthStrategy {
 			max_media: 20,
 			max_videos: 20,
 			mix_media: true,
-			// JPEG only: Instagram refuses PNG, WebP and GIF, and the plugin does not convert.
+			// JPEG only: Instagram refuses PNG, WebP and GIF. The author can convert an image on the edit screen.
 			image_types: array( 'image/jpeg' ),
 			video_types: array( 'video/mp4', 'video/quicktime' ),
 			image_bytes: 8_000_000,
@@ -119,6 +119,9 @@ final class InstagramAdapter implements Adapter, AuthStrategy {
 			can_delete: true,
 			async: true,
 			needs_public_media: true,
+			// Instagram's feed takes 4:5 (portrait) to 1.91:1 (landscape).
+			image_ratio_min: 0.8,
+			image_ratio_max: 1.91,
 		);
 	}
 
@@ -150,7 +153,7 @@ final class InstagramAdapter implements Adapter, AuthStrategy {
 	}
 
 	/**
-	 * How to set this platform up, as the README has it, for the connect form.
+	 * How to set this platform up, as docs/CONNECTING-ACCOUNTS.md has it, for the connect form.
 	 *
 	 * @since 0.2.0
 	 *

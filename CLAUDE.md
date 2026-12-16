@@ -2,7 +2,8 @@
 
 WordPress plugin (slug `social-dispatch`, prefix `socdis_` / `SOCDIS_`, namespace
 `SocialDispatch\`) that shares content to Facebook Pages, Instagram, Threads,
-Bluesky and Discord through official APIs only. Requires WordPress 7.2+ and
+Bluesky and Discord, and makes events on Discord and Ride with GPS, through
+official APIs only. Requires WordPress 7.2+ and
 PHP 8.2+.
 
 Read before changing behaviour:
@@ -10,6 +11,7 @@ Read before changing behaviour:
 - `docs/ARCHITECTURE.md`: data model, state machine, permissions and the truth table, threat model, decisions made.
 - `docs/PLATFORM-CAPABILITIES.md`: what each platform API allows. Never use scraping, unofficial or private APIs, or headless-browser posting.
 - `docs/CI.md`: what each CI job checks.
+- `docs/CONNECTING-ACCOUNTS.md`, `docs/USER-GUIDE.md`, `docs/EVENTS.md`, `docs/TROUBLESHOOTING.md`: what users read. `README.md` stays short (what it is, requirements, installing, quick start, links): put details in these files, and keep each platform's steps in step with its adapter's `setup()`.
 - `docs/SPEC-DIFFERENCES.md`: what could not be done or differs from the original brief, and why. Add to it when a decision departs from the brief.
 
 ## Commands
@@ -28,7 +30,8 @@ Read before changing behaviour:
 | Semgrep rules | `bin/semgrep-check.sh` |
 | JS/CSS lint, build | `npm run lint`, `npm run build` |
 | WordPress test env | `npm run env:test:start`, then `npm run test:php`, `npm run test:e2e` |
-| Version check / bump | `composer version:check`, `composer version:bump -- <major\|minor\|patch\|beta\|rc\|X.Y.Z[-beta.N\|-rc.N]>` |
+| Version check / bump | `composer version:check`, `composer version:next` (what the commits call for), `composer version:bump` (from the commits) or `composer version:bump -- <major\|minor\|patch\|beta\|rc\|X.Y.Z[-beta.N\|-rc.N]>` (named) |
+| Commit message hook | `composer hooks:install` (once per clone) |
 | Release ZIP | `bin/build-zip.sh` |
 
 ## Conventions
@@ -73,11 +76,36 @@ Read before changing behaviour:
   (`tests/php/Integration`) and security (`tests/php/Security`) suites run in
   wp-env's test environment locally; CI runs them without Docker through
   `bin/install-wp-tests.sh`. E2E tests live in `tests/e2e/specs`.
-- `src/Permissions` and `src/Workflow` need at least 90% line coverage, and
-  Infection must score at least 85% MSI and 90% covered-code MSI. Raise the
-  floors when the code allows; never lower them to make a build pass.
+- `src/Permissions` and `src/Workflow` need at least 98% line coverage, and
+  Infection must score at least 95% MSI and 95% covered-code MSI (raised on
+  2026-12-16 from 90%, 85% and 90%). Raise the floors when the code allows;
+  never lower them to make a build pass.
 - Do not suppress a tool finding to get a green build: fix the cause. If a
   suppression is unavoidable, explain why next to it and in the PR.
+
+## Commit messages (Conventional Commits 1.0.0)
+
+Every commit and every pull request title is `<type>[(scope)][!]: <description>`
+(https://www.conventionalcommits.org/en/v1.0.0/; docs/DEVELOPMENT.md, "Commit
+messages"). CI fails otherwise (`bin/conventional-commits.php`).
+
+- Types: `feat` (new feature, MINOR), `fix` (bug fix, PATCH), `perf`, `revert`
+  (PATCH), and `docs`, `style`, `refactor`, `test`, `build`, `ci`, `chore`
+  (no release, not in the changelog). Choose by what users of the plugin see:
+  a change they cannot notice is never `feat` or `fix`.
+- A breaking change (the MAJOR list below) has `!` before the colon or a
+  `BREAKING CHANGE: <what breaks>` footer, whatever its type.
+- A squash merge makes the pull request title the commit on `dev` and the
+  pull request description its body, and the changelog entry is built from
+  both: the title as the entry (`feat(calendar): show a post once per day`)
+  and, under it, the details from the body. So for a `feat`, `fix`, `perf` or
+  `revert`, start the description (right after the attribution lines) with
+  what changed for users, in plain sentences or a short list, and put
+  everything for reviewers under a `##` heading after it: the details stop at
+  the first heading, horizontal rule or footer. When merging through the API,
+  pass the title and that description as the commit message.
+- Version bumps are `chore(release): X.Y.Z`; so is the title of the `dev` into
+  `main` promotion. Dependabot uses `build(deps)` and `ci(deps)`.
 
 ## Versioning (SemVer 2.0.0)
 
@@ -104,7 +132,13 @@ bringing a stable version that has no tag yet, and merging it publishes that
 release. Never open any other pull request against `main`
 (`.github/scripts/check-promotion.sh` fails it).
 
-Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
+`composer version:bump` works out the next version from the commits since the
+last bump and writes their changelog section from each commit's description
+and details. The changelog always comes from the commits: never write entries
+under `## [Unreleased]` by hand; put what users should read in the commit
+(the pull request's title and the start of its description). Naming the bump (`composer version:bump -- minor`) overrides what
+the commits call for: only when Dave decides so, and say so in the pull
+request.
 
 ## Decisions so far
 
@@ -129,3 +163,10 @@ Record every user-visible change under `## [Unreleased]` in `CHANGELOG.md`.
 - Phase 8 (hardening): `Rest\Gate` answers 401 to every logged-out request under the REST namespace before WordPress validates arguments, and hides the routes from the public index; keep it when adding routes. The global settings are changed only through `Settings::update()` (`POST /settings`), which takes known keys of the right type and public post types only. `Crypto\Rotator` re-encrypts after a key change and never overwrites what it cannot read. Uninstall lives in `Uninstaller`, uses no other class and names every key literally: when a new option, transient, table or meta key is added, check it is removed there. There is no WP-CLI command (no stubs for PHPStan; docs/SPEC-DIFFERENCES.md). The review record is in ARCHITECTURE.md section 10.
 - The audit log is read only by users with the Administrator role (`socdis_view_audit`, Dave's decision 2026-12-14), not by everyone with `socdis_manage_settings`. The Social Dispatch menu opens on the dashboard (`page=social-dispatch`); the list is `page=social-dispatch-posts` (the old queue slug redirects there).
 - Phase 10 (1.2.0): one `socdis_social_post` record per share, `standalone` or `attached` (meta `socdis_kind`, `socdis_source`; `PostTypes\Records`). Targets point at the record; an attached record resolves to its source's content (so hashes match) and its `edit_post`/`delete_post`/`read_post` map to the source. Migration 2 (`AttachRecords`) moved existing shares, under a lock in `Migrator::maybe_migrate()`. `Workflow` is untouched: only `ItemsController` turns a source post into its record. `GET /queue?group=post` feeds the one-row-per-post Social Posts list; plain `GET /queue` still returns targets.
+- Phase 12 (1.4.0, media): an author converts, shrinks or crops an image per account by pressing a button (never automatic); the edit lives in the target's `override.edits`, is part of the content hash (re-approval after a change) and is left out of the resolved content when empty so older hashes hold. `Media\Preparer` writes the sent copy into `uploads/social-dispatch/` (kept 30 days after last use); `Media\Collection` is the `socdis_media_collection` taxonomy behind the picker's first tab (`GET`/`POST /media/collection`). The mock platform takes Instagram's shapes (4:5 to 1.91:1) so the crop prompt can be tested.
+- Phase 13 (1.5.0, Discord embeds): `Capabilities::embeds` marks a platform that takes one embed (Discord, and the mock platform for tests). The setting is the target's `override.embed` (`title`, `description`, `color`; a missing field follows the post's title and excerpt through `ContentBuilder::link_card`), added to the resolved content only when on, so it is in the hash and older hashes hold. The embed opens the account's link and shows its first image (`attachment://`, under a safe file name); `Content::message_text()` drops that link from the text. A Discord edit always sends `embeds` (an empty list removes one). A live edit may change text, link and embed; media, alt and image edits stay as sent.
+- Phase 14 (2.0.0, event sync; docs/ARCHITECTURE.md section 13): events are read from events plugins (`Events\EventSource`: Events Manager, The Events Calendar, Divi Events Extended's own `de_event` posts (`DiviEventsSource`, written from that paid plugin's code and never run: it needs Divi; Dave's ask 2026-12-15), more through the `socdis_event_sources` filter) and made on platforms whose `Capabilities::events` is true: `discord` and `ridewithgps` (club API key and token). One way, WordPress to platform; Facebook and Strava have no event API and are not synced. A repeating event is one platform event per date: `socdis_event_occurrences` holds a row per date, the next `event_window` dates (setting, default 4) are kept live, and the series' hash leaves its dates out so it is approved once. `Events\EventSync` wraps the adapter call of the send, edit and delete jobs; `Workflow` is untouched. New dates go out only while the approval stands, and nothing is deleted from a platform unless the acting user holds Delete (threat 23). The sources only read the events plugins' meta and tables; the Semgrep prefix rule lets the source files read foreign meta keys and nothing write them. On the classic edit screen `Admin\ShareBox` opens the item panel in a dialog (`assets/src/components/ShareBox.js`; Dave's choice 2026-12-15), never a link away. Wording written for one account (event name, description, message) never follows the event and never holds a change back: a saved event still updates date, time and place there, the wording is sent again as it is, and the edit screens raise one warning toast per change (`EventContent::own_wording()`, `Events\RecentChange`, the summary's `wording` and `review`, `assets/src/wording.js`; Dave's decision 2026-12-15). A change to a live event saved by someone without Manage on the account is not sent: it waits for approval by someone who holds Manage (`Events\UpdateRequests`, post meta `socdis_event_review` on the record; `Notifier::update_requested()` and `update_approved()`; the summary's `requested`; the approval is the ordinary `Transition::Edit`, so `Workflow` and `Permissions` stay untouched; Dave's decision 2026-12-15). For someone who holds Manage, what follows the event always goes out by itself, whatever the account words itself; while the job their save queued is waiting, the summary's `sending` makes the screens say the update is on its way instead of offering a button (Dave's decision 2026-12-15). `EventsManagerSource` reads an event's own `em_events` row before its meta, because Events Manager 7.10 writes the start and end meta one save late. Events Manager 7.10.1 was run on a test site against the scripted platform; neither platform nor The Events Calendar or Divi Events Extended has been run live.
+- Phase 16 (2.0.0, second hardening review; the record is in ARCHITECTURE.md section 10, "Found and fixed in the second review"). Keep these when adding code: `Rest\Gate` reads an address the way WordPress matches a route (any case) and answers with a response, never an error object, because WordPress's batch route hands the answer on as it is. The plugin's meta keys (prefix `socdis_`) are protected through `is_protected_meta` (`Records::protect_meta()`): write them only from the plugin's own code with `update_post_meta()` or `meta_input`, never from a form or REST field. Media named in an override goes through `OverrideInput::usable_media()` before it is stored. A full view of a target carries `content_hash`; whatever approves, sends, edits a live post or reposts takes it back (`content_hash`, or `content_hashes` for several targets) and hands it to `Workflow` as `seen_hash`, which refuses with `content_not_as_seen` when the content is no longer that, and a save that comes right before an action answers with `previous_content_hash` or `previous_content_hashes`: a new screen or route that authorises content must do the same. Audit details are bounded in `AuditLog`, and a refusal recorded for someone who holds no right goes through `RateLimiter::REFUSALS`. Jobs ask whether the account is connected before they ask about rights, because nobody holds a right on an account that is not active. A callback WordPress calls takes `mixed` and checks what it was handed. A number from a request is bounded before it is multiplied (a huge page number times the page size is a float, and a float ends a typed call in an error); `MalformedInputTest` sends every route each parameter it reads in unexpected shapes and fails on a PHP error, a failed query or a `500`. The same holds for a number in a platform's answer: read it with `Adapters\Data::int()` (never a cast), a wait with `Api::wait()` and a Meta token lifetime with `Graph::token_life()`, which bound it before anything is added. In tests, `IntegrationTestCase::redirect_of()` runs code that ends in a redirect and `exit`.
+- Titles go to platforms as plain text (2.0.0): use `EffectiveContent::plain_title()` (or `plain()`) wherever a post's title or text leaves WordPress or is shown by React, never `get_the_title()`, which returns HTML entities such as `&#8211;`. The title is part of the content hash.
+- Discord (2.0.0, Dave's decisions 2026-12-15): one account is a bot token and a channel ID; it posts messages in the channel and makes events in the channel's server (`Discord\ServerEvents`). All webhook code is gone, which is the breaking change behind 2.0.0: an account still on a webhook (no `kind: bot` in its settings) is not migrated, makes no request, and answers every call with an `auth` failure asking to be reconnected; reconnecting keeps its ID, grants and targets. An adapter that does both keeps its event rules in `Capabilities::$event_rules` and implements `Adapters\AlsoMakesEvents`. An event shared to such an account is an event (default), a message or both: `override.event.as` (`message`, `both`) and `override.event.announcement`, in the hash and fixed once live; the message beside an event is the occurrence row with the key `message`, one per series. Ride with GPS is approved as built; leave it alone until Dave comes back to it.
+

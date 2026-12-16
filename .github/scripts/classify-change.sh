@@ -17,7 +17,9 @@
 # Usage: .github/scripts/classify-change.sh <base-commit> <head-commit>
 # Prints `wordpress=true` or `wordpress=false` on STDOUT (the reasons go to
 # STDERR), ready to append to $GITHUB_OUTPUT. Both commits must be present in
-# the local repository. Nothing from the head commit is executed.
+# the local repository, with the history back to the last version bump (in a
+# shallow clone a version bump gets the full run). Nothing from the head commit
+# is executed.
 #
 # @since 0.2.0
 
@@ -85,11 +87,16 @@ work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 mkdir "${work}/bin"
 git show "${base}:bin/version.php" > "${work}/bin/version.php" || full "the base commit has no bin/version.php"
+# bin/version.php loads this file since 1.3.1; an older base commit has none and needs none.
+git show "${base}:bin/conventional-commits.php" > "${work}/bin/conventional-commits.php" 2> /dev/null || rm -f "${work}/bin/conventional-commits.php"
 for file in "${versioned[@]}" CHANGELOG.md; do
 	git show "${base}:${file}" > "${work}/${file}" || full "the base commit has no ${file}"
 done
 
-if ! php "${work}/bin/version.php" bump "${new_version}" > /dev/null 2>&1; then
+# The copy is not a Git repository, so the script is told where to read the
+# commits since the last bump: this repository, up to the base commit.
+if ! SOCDIS_VERSION_REPO="$(git rev-parse --show-toplevel)" SOCDIS_VERSION_REV="${base}" \
+	php "${work}/bin/version.php" bump "${new_version}" > /dev/null 2>&1; then
 	full "the base commit's bin/version.php refused to bump to ${new_version}"
 fi
 

@@ -12,23 +12,28 @@
  */
 import { Button, Notice } from '@wordpress/components';
 import { useDispatch, useSelect } from '@wordpress/data';
+import { useEffect, useRef, useState } from '@wordpress/element';
 import {
 	PluginDocumentSettingPanel,
 	PluginPrePublishPanel,
 	PluginSidebar,
 	PluginSidebarMoreMenuItem,
 } from '@wordpress/editor';
-import { useEffect, useState } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { registerPlugin } from '@wordpress/plugins';
 
 /**
  * Internal dependencies
  */
-import { get } from './api';
-import { ITEM_EVENT, ItemPanel } from './components/ItemPanel';
+import { ItemPanel, useItemTargets } from './components/ItemPanel';
 import { AccountName } from './components/PlatformIcon';
 import { stateLabel } from './labels';
+import {
+	firstSight,
+	wordingAction,
+	wordingMessage,
+	wordingToReview,
+} from './wording';
 import './style.scss';
 
 /**
@@ -52,39 +57,36 @@ function usePost() {
 }
 
 /**
- * Loads the accounts a post is shared to, and keeps them current while the
- * sidebar changes them.
+ * Counts the saves of the post that have ended.
  *
- * @param {number}  postId The post.
- * @param {boolean} isNew  Whether the post was never saved, so it cannot be shared yet.
- * @return {?Object[]} The targets; null while loading, or when the user may not see the item.
+ * The editor saves without reloading, so whatever was loaded about the post
+ * before a save (the post's own, and the one of the boxes an events plugin
+ * adds below it) has to be loaded again after it.
+ *
+ * @return {number} How many saves have ended since the editor opened.
  */
-export function useTargets( postId, isNew ) {
-	const [ targets, setTargets ] = useState( null );
+function useSavesEnded() {
+	const saving = useSelect( ( select ) => {
+		const editor = select( 'core/editor' );
+		const screen = select( 'core/edit-post' );
+		return (
+			( editor.isSavingPost() && ! editor.isAutosavingPost() ) ||
+			Boolean(
+				screen && screen.isSavingMetaBoxes && screen.isSavingMetaBoxes()
+			)
+		);
+	}, [] );
+	const [ ended, setEnded ] = useState( 0 );
+	const wasSaving = useRef( false );
 
 	useEffect( () => {
-		if ( isNew || ! postId ) {
-			return undefined;
+		if ( wasSaving.current && ! saving ) {
+			setEnded( ( count ) => count + 1 );
 		}
-		get( `/items/${ postId }` )
-			.then( ( item ) => setTargets( item.targets ) )
-			.catch( () => setTargets( null ) );
-		/**
-		 * Takes the item from the sidebar's panel when it loads or changes it.
-		 *
-		 * @param {Event} event The panel's event, carrying the item.
-		 * @return {void}
-		 */
-		const follow = ( event ) => {
-			if ( event.detail && event.detail.id === postId ) {
-				setTargets( event.detail.targets );
-			}
-		};
-		window.addEventListener( ITEM_EVENT, follow );
-		return () => window.removeEventListener( ITEM_EVENT, follow );
-	}, [ postId, isNew ] );
+		wasSaving.current = saving;
+	}, [ saving ] );
 
-	return targets;
+	return ended;
 }
 
 /**
@@ -113,7 +115,7 @@ export function OpenSidebar( { variant = 'secondary' } ) {
  */
 export function Summary() {
 	const { postId, isNew } = usePost();
-	const targets = useTargets( postId, isNew );
+	const targets = useItemTargets( postId, isNew );
 
 	return (
 		<PluginDocumentSettingPanel
@@ -208,7 +210,7 @@ export function reminder( targets ) {
  */
 export function PrePublish() {
 	const { postId, isNew } = usePost();
-	const targets = useTargets( postId, isNew );
+	const targets = useItemTargets( postId, isNew );
 
 	return (
 		<PluginPrePublishPanel
@@ -225,15 +227,58 @@ export function PrePublish() {
 }
 
 /**
+ * The ID of the editor notice about wording written for one account, so a later one replaces it.
+ */
+const WORDING_NOTICE = 'socdis-event-wording';
+
+/**
+ * Warns, after an event is saved, about accounts whose own wording did not follow the change.
+ *
+ * The editor saves without reloading, so this looks at the post's targets
+ * again each time a save ends and raises a toast when the server says such
+ * wording needs a look.
+ *
+ * @return {null} Nothing is drawn here; the editor shows the notice.
+ */
+export function WordingWatch() {
+	const { postId, isNew } = usePost();
+	const targets = useItemTargets( postId, isNew, useSavesEnded() );
+	const { createWarningNotice } = useDispatch( 'core/notices' );
+	const { openGeneralSidebar } = useDispatch( 'core/edit-post' );
+
+	useEffect( () => {
+		const review = wordingToReview( targets );
+		if ( ! review || ! firstSight( postId, review.token ) ) {
+			return;
+		}
+		createWarningNotice( wordingMessage( review.accounts ), {
+			id: WORDING_NOTICE,
+			type: 'snackbar',
+			explicitDismiss: true,
+			actions: [
+				{
+					label: wordingAction(),
+					onClick: () => openGeneralSidebar( SIDEBAR ),
+				},
+			],
+		} );
+	}, [ targets, postId, createWarningNotice, openGeneralSidebar ] );
+
+	return null;
+}
+
+/**
  * The sidebar's content for the post being edited.
  *
  * A post that was never saved has no stable content to share yet, so the
- * panel waits for the first save.
+ * panel waits for the first save. After each later save the panel loads the
+ * post again: it approves and sends only what it has shown.
  *
- * @return {Element} The sidebar, with the summary and the pre-publish reminder.
+ * @return {Element} The sidebar, with the summary, the pre-publish reminder and the watch for wording that a change left behind.
  */
 export function Sidebar() {
 	const { postId, isNew } = usePost();
+	const saves = useSavesEnded();
 
 	return (
 		<>
@@ -254,12 +299,17 @@ export function Sidebar() {
 							) }
 						</Notice>
 					) : (
-						<ItemPanel key={ postId } itemId={ postId } />
+						<ItemPanel
+							key={ postId }
+							itemId={ postId }
+							refresh={ saves }
+						/>
 					) }
 				</div>
 			</PluginSidebar>
 			<Summary />
 			<PrePublish />
+			<WordingWatch />
 		</>
 	);
 }

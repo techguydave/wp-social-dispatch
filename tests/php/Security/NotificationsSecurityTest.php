@@ -67,13 +67,17 @@ final class NotificationsSecurityTest extends IntegrationTestCase {
 	 * @param int         $user_id The logged-in user.
 	 * @param string|null $nonce   The nonce the form sends; null for none.
 	 * @param string      $notice  The notice to dismiss; empty for all.
+	 * @param string      $from    The page the form says it was pressed on; empty for none.
 	 * @return bool Whether WordPress accepts the nonce for this user, so a test can tell a refusal for the nonce from any other.
 	 */
-	private function press_dismiss( int $user_id, ?string $nonce, string $notice ): bool {
+	private function press_dismiss( int $user_id, ?string $nonce, string $notice, string $from = '' ): bool {
 		wp_set_current_user( $user_id );
 		$this->assertTrue( current_user_can( 'read' ), 'The user may use the admin, so only the nonce can refuse the request.' );
 		$_POST    = array( 'notice' => $notice );
 		$_REQUEST = null === $nonce ? array() : array( '_wpnonce' => $nonce );
+		if ( '' !== $from ) {
+			$_REQUEST['_wp_http_referer'] = $from;
+		}
 		return null !== $nonce && false !== wp_verify_nonce( $nonce, Notices::ACTION );
 	}
 
@@ -123,6 +127,51 @@ final class NotificationsSecurityTest extends IntegrationTestCase {
 		try {
 			( new Notices( $store ) )->dismiss_in_place();
 			$this->fail( 'A background request without a valid nonce was accepted.' );
+		} catch ( WPDieException $refused ) {
+			$this->assertCount( 1, $store->all( $user ) );
+		}
+	}
+
+	/**
+	 * Threat 6 and rule: without JavaScript the Dismiss form answers with a redirect back to the page it was pressed on. An address on another site is never followed: the user lands on the dashboard instead. Without the nonce there is no redirect at all.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_the_dismiss_form_returns_to_the_same_site_only(): void {
+		$store = new NoticeStore();
+		$user  = self::factory()->user->create( array( 'role' => 'editor' ) );
+		foreach ( array( 'One', 'Two', 'Three', 'Four' ) as $message ) {
+			$store->add( $user, 'info', $message );
+		}
+		wp_set_current_user( $user );
+		$nonce   = wp_create_nonce( Notices::ACTION );
+		$notices = new Notices( $store );
+		$dismiss = static function () use ( $notices ): void {
+			$notices->dismiss();
+		};
+		$here    = '/wp-admin/edit.php?post_type=page';
+
+		$this->assertTrue( $this->press_dismiss( $user, $nonce, $store->all( $user )[0]['id'] ?? '?', $here ) );
+		$this->assertSame( $here, $this->redirect_of( $dismiss ) );
+		$this->assertCount( 3, $store->all( $user ) );
+
+		foreach ( array( 'https://elsewhere.example/wp-admin/', '//elsewhere.example/wp-admin/' ) as $left => $elsewhere ) {
+			$this->assertTrue( $this->press_dismiss( $user, $nonce, $store->all( $user )[0]['id'] ?? '?', $elsewhere ) );
+			$this->assertSame( admin_url(), $this->redirect_of( $dismiss ), $elsewhere );
+			$this->assertCount( 2 - $left, $store->all( $user ) );
+		}
+
+		$this->assertTrue( $this->press_dismiss( $user, $nonce, $store->all( $user )[0]['id'] ?? '?' ) );
+		$this->assertSame( admin_url(), $this->redirect_of( $dismiss ), 'No page named: the dashboard.' );
+		$this->assertSame( array(), $store->all( $user ) );
+
+		$store->add( $user, 'info', 'Kept' );
+		$this->assertFalse( $this->press_dismiss( $user, 'wrong', '', $here ) );
+		try {
+			$went = $this->redirect_of( $dismiss );
+			$this->fail( 'A request without the nonce was answered with a redirect to "' . $went . '".' );
 		} catch ( WPDieException $refused ) {
 			$this->assertCount( 1, $store->all( $user ) );
 		}

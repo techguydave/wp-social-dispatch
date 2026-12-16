@@ -2,9 +2,71 @@
 
 All notable changes to Social Dispatch are recorded here.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the plugin uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Run `composer version:bump -- <major|minor|patch>` to move the Unreleased section into a new version.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the plugin uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). After 1.3.0, commits follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `composer version:bump` works out the next version from the commits since the last one and writes their section here, each entry made of a commit's description and the details in its body (docs/DEVELOPMENT.md). Entries are not written by hand.
 
 ## [Unreleased]
+
+## [2.0.0] - 2026-12-16
+
+### Breaking changes
+
+- **events:** Discord accounts connected with a webhook stop posting until they are reconnected with a bot token and the channel's ID. Their permissions and history are kept.
+
+### Added
+
+- **events:** make events on Discord and Ride with GPS, and connect Discord with a bot.
+  Events of Events Manager, The Events Calendar and Divi Events Extended can now be shared as events to a Discord server and to a Ride with GPS club. It works one way, from WordPress to the platform. Discord is now connected with a bot, and one Discord account both posts messages and makes events.
+  - **Discord accounts are a bot and a channel.** Connect one with a bot token and the channel's ID. It posts messages in that channel and makes events in the channel's server. Webhooks are no longer used: an account connected with a webhook stops posting and is marked "needs reconnecting" until it is reconnected with a bot. Its permissions and history are kept.
+  - **An event shared to Discord can be an event, a message, or both.** With both, one message is posted beside the event, with its own text if you write one. The choice cannot change while the share is live.
+  - Tick the events plugin's content type under Settings, "Content that can be shared", then share an event from its edit screen: the **Share this event** button in the Social Dispatch box opens the share screen in a pop-up over the event, and closing it leaves you on the event. The account's card shows the event's name, description, dates, place, cover image and, for Ride with GPS, routes.
+  - A repeating event becomes one event per date on the platform. The next 4 dates are kept there (a new setting, 1 to 12), a new one is made as dates pass, and approving the series once covers all its dates.
+  - When the event changes in WordPress, the platform is updated shortly after the save (about 20 seconds) if the person saving holds Manage on the account, and until then the box on the edit screen and the event's share screen say the new details are on their way, with nothing to press. This holds whatever the account words itself: the date, time and place always go out.
+  - When the person saving does not hold Manage on the account, their change is sent for approval instead of to the platform. Everyone who holds Manage on the account gets a notice and an email, once per waiting update, and the event's share screen shows them who made the change with an **Approve the update** button, which sends it. The person who made the change is told when it has gone out.
+  - Wording you wrote for one account (an event name, description or message of its own) stays as you wrote it when the event changes. The event still saves, and its date, time and place are still updated on that platform. A warning at the bottom of the edit screen then names the account and leads to its wording, so you can update it with the new details.
+  - On Discord, turning on **Send as an embed** now fills a card that would start out blank (a social post written in the plugin, or a link to another site) from the text you already typed: the first line becomes the title, which opens the link, and the rest the description. A card that follows the post's own title and excerpt is left as it is.
+  - Nothing is removed from a platform unless someone who holds Delete asks for it. Moving an event to the trash never removes anything.
+  - Facebook and Strava are not supported: neither offers a way for a plugin to make events.
+  - Fixed: a post's title reached platforms with HTML codes in it, for example `Cool Event &#8211; Rad Edition` for a title typed as "Cool Event - Rad Edition". Titles now go out as typed, on every platform. A share with such a title that was approved but not sent yet asks for approval again, and a live event with such a title is corrected by its next update.
+  - Fixed: deleting the plugin with "remove all data" on left queued jobs behind.
+
+### Security
+
+- Close the gaps found in the second hardening review.
+  A second review of every route, screen, job and adapter found nine weaknesses, and all nine are fixed. None came from a report: they were found by reading the code and by new tests.
+  - **An approval is for what was on the screen.** Approve, Send, Publish, a change to a live post and Delete and repost now apply to the content the person was shown. If someone saved a change in the meantime, nothing is approved or sent: the person is told "The content changed after you opened it", and the screen shows the content as it is now. Before, a change saved between an approver opening the page and pressing the button was approved unseen.
+  - **A social post cannot be pointed at another post through custom fields.** The plugin's own fields are now protected from WordPress's custom field editors. Before, someone who could edit one social post could make it show the title, text and image of a post they may not read.
+  - **Media is added only by people who could see it.** Someone who may not use the Media Library can add to a share only the media the shared post or the share already has, and media they may read. Before, any file could be named by its number, including the image of another author's private post.
+  - **Logged-out requests are stopped however the address is written.** A request that wrote the plugin's address in capitals got past the first check (the routes still refused it), and one sent through WordPress's batch route ended in a PHP error. Both now get the same "log in first" answer as any other.
+  - **The audit log cannot be filled by someone without rights.** An entry's details have a size limit, and refused attempts to change permissions are recorded in short, at most 20 a minute for one user. The attempt is refused every time all the same.
+  - **A change or delete on a disconnected account says so.** It now ends with "This account is not connected. Reconnect it and try again." Before, it said that the person who made it may no longer manage posts on the account, and recorded a refusal in the audit log.
+  - **A page number past the last page shows an empty page.** A very large page number used to end the list of posts in an error, and showed the wrong page of the audit log.
+  - **A very large number in a platform's answer no longer ends a send or a login in an error.** A wait stated after a rate limit is read as at most a week, and a token lifetime as at most ten years.
+
+## [1.5.0-beta.1] - 2026-12-15
+
+### Added
+
+- **discord:** send a post as an embed.
+  A Discord account can now send a post as an embed: a card with a title, a description, a colour, the post's link and its first image.
+  - Turn on **Send as an embed** on the Discord account's card. The title and description follow the post's title and excerpt until you change them for that account; a standalone post starts with them empty.
+  - Pick one of Discord's colours or any other colour for the card's edge.
+  - The link the card opens is left out of the message text, so Discord does not show a second card for it.
+  - The embed is part of the approved content: changing it after approval needs approval again.
+  - The preview draws the card, and editing a live post updates or removes it.
+
+## [1.4.0-beta.1] - 2026-12-15
+
+### Added
+
+- **media:** convert, shrink and crop images per account.
+  When a platform does not take an image as it is, the account's card on the Social Posts edit page now says why and offers a button to fix it. Nothing is converted on its own: the author presses the button.
+  - **Convert**: for example a PNG or WebP to JPEG for Instagram. Transparent areas become white, and an animation sends its first frame. The card says "Will be sent as JPEG."
+  - **Make smaller**: lowers quality, then size, until the file fits the platform's limit.
+  - **Crop**: preset shapes (1:1, 4:5, 1.91:1, 16:9, limited to what the platform takes) or a free crop, by dragging or with the arrow keys. Each account keeps its own crop, and the preview shows it. An Instagram image outside 4:5 to 1.91:1 is flagged with crop offered as the fix.
+  - The original stays in the Media Library untouched. A prepared copy is sent, and **Use the original** undoes the edit.
+  - A crop or conversion is part of the approved content, so changing it after approval needs approval again.
+  - The media picker opens on a **Social Dispatch** collection of files chosen before, with **All media** one click away. The Media Library's list view can filter by that collection.
+  - On WordPress 7.2.1 the space between a platform icon and the account name on the Check tabs now shows. The earlier fix (PR 37) did not reach the label that 7.2.1 wraps around the tab's text.
 
 ## [1.3.0] - 2026-12-15
 

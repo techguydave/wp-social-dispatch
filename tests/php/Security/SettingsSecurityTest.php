@@ -19,6 +19,8 @@ use SocialDispatch\Crypto\Rotator;
 use SocialDispatch\Crypto\Secret;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\Database\Migrator;
+use SocialDispatch\Database\Schema;
+use SocialDispatch\Events\UpdateRequests;
 use SocialDispatch\Plugin;
 use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
@@ -26,7 +28,10 @@ use SocialDispatch\Settings;
 use SocialDispatch\Support\RateLimiter;
 use SocialDispatch\Tests\Integration\IntegrationTestCase;
 use SocialDispatch\Uninstaller;
+use SocialDispatch\Media\Collection;
+use SocialDispatch\Media\Preparer;
 use WP_REST_Request;
+use WP_REST_Response;
 
 /**
  * Protects the Phase 8 hardening rules (docs/ARCHITECTURE.md, sections 7 and 9; threats 1, 14, 15, 18 and 24).
@@ -38,6 +43,7 @@ use WP_REST_Request;
  * @covers \SocialDispatch\Settings
  * @covers \SocialDispatch\Crypto\Rotator
  * @covers \SocialDispatch\Uninstaller
+ * @covers \SocialDispatch\Media\Collection
  */
 final class SettingsSecurityTest extends IntegrationTestCase {
 
@@ -106,6 +112,97 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 
 		// A logged-in user still gets WordPress's own answers, so the gate changes nothing for them.
 		$this->assertSame( 404, $this->rest( $this->user( 'administrator' ), 'GET', '/no-such-route' )->get_status() );
+	}
+
+	/**
+	 * Threat 1: WordPress matches a route without regard to case and lets a line break end it, so the gate does too. An address spelled another way used to pass the gate and have its arguments checked for a logged-out caller.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_logged_out_requests_get_401_however_the_address_is_spelled(): void {
+		$requests = array(
+			array( 'GET', '/Social-Dispatch/v1/queue', array( 'state' => 'x' ) ),
+			array( 'POST', '/SOCIAL-DISPATCH/V1/grants', array() ),
+			array( 'POST', '/social-dispatch/V1/targets/bulk', array( 'ids' => 'x' ) ),
+			array( 'GET', '/SOCIAL-dispatch/v1', array() ),
+			array( 'GET', "/social-dispatch/v1\n", array() ),
+			array( 'GET', "/Social-dispatch/v1/settings\n", array() ),
+		);
+		wp_set_current_user( 0 );
+		foreach ( $requests as list( $method, $route, $params ) ) {
+			$request = new WP_REST_Request( $method, $route );
+			if ( 'GET' === $method ) {
+				$request->set_query_params( $params );
+			} else {
+				$request->set_body_params( $params );
+			}
+			$response = rest_get_server()->dispatch( $request );
+			$this->assertSame( 401, $response->get_status(), $method . ' ' . wp_json_encode( $route ) );
+			$this->assertSame( 'socdis_forbidden', self::body( $response )['code'] ?? null, $method . ' ' . wp_json_encode( $route ) );
+		}
+
+		// An address that only begins alike is someone else's, and is left to WordPress.
+		foreach ( array( '/social-dispatch/v10/queue', '/social-dispatch/v1x', '/social-dispatch' ) as $route ) {
+			$response = rest_get_server()->dispatch( new WP_REST_Request( 'GET', $route ) );
+			$this->assertSame( 404, $response->get_status(), $route );
+			$this->assertSame( 'rest_no_route', self::body( $response )['code'] ?? null, $route );
+		}
+
+		// Spelled the same way by someone who is logged in, the route answers as it always did.
+		wp_set_current_user( $this->user( 'administrator' ) );
+		$this->assertSame( 200, rest_get_server()->dispatch( new WP_REST_Request( 'GET', '/Social-Dispatch/V1/settings' ) )->get_status() );
+	}
+
+	/**
+	 * Threat 1: WordPress's batch route is one more way to name an address. A logged-out visitor gets the same 401 for each of the plugin's addresses there, route or not, and the request ends properly: the gate used to answer with an error object, which the batch route hands on as it is to code that takes only responses, and the request died of a PHP error.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_logged_out_requests_get_401_through_the_batch_route(): void {
+		// WordPress 7 hooks code of its own here that takes nothing but a response; this stands for it on any version.
+		$typed = static fn ( WP_REST_Response $response ): WP_REST_Response => $response;
+		add_filter( 'rest_post_dispatch', $typed );
+		wp_set_current_user( 0 );
+
+		$batch = new WP_REST_Request( 'POST', '/batch/v1' );
+		$batch->set_header( 'Content-Type', 'application/json' );
+		$batch->set_body(
+			(string) wp_json_encode(
+				array(
+					'requests' => array(
+						array(
+							'method' => 'POST',
+							'path'   => '/social-dispatch/v1/targets/bulk',
+							'body'   => array( 'ids' => 'x' ),
+						),
+						array(
+							'method' => 'POST',
+							'path'   => '/SOCIAL-DISPATCH/v1/grants',
+						),
+						array(
+							'method' => 'DELETE',
+							'path'   => '/social-dispatch/v1/no-such-route',
+						),
+					),
+				)
+			)
+		);
+		$response = rest_get_server()->dispatch( $batch );
+		remove_filter( 'rest_post_dispatch', $typed );
+
+		$this->assertSame( 207, $response->get_status() );
+		$answers = self::body( $response )['responses'] ?? null;
+		$this->assertIsArray( $answers );
+		$this->assertCount( 3, $answers );
+		foreach ( $answers as $answer ) {
+			$this->assertIsArray( $answer );
+			$this->assertSame( 401, $answer['status'] ?? null );
+			$this->assertSame( 'socdis_forbidden', is_array( $answer['body'] ?? null ) ? $answer['body']['code'] ?? null : null );
+		}
 	}
 
 	/**
@@ -193,6 +290,7 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 				'remove_data_on_uninstall' => false,
 				'email_notifications'      => true,
 				'post_types'               => array( 'page' ),
+				'event_window'             => 4,
 			),
 			$settings
 		);
@@ -358,6 +456,17 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		update_option( Migrator::LOCK_OPTION, '1' );
 		// A kind left on a post that is not a record, such as one whose type was changed by hand.
 		update_post_meta( $other, Records::KIND_META, Records::ATTACHED );
+		// Since 2.0.0: an event's update that was waiting for approval, likewise left on such a post.
+		update_post_meta( $other, UpdateRequests::META, '{"1":{"by":1,"at":1}}' );
+		// Since 1.4.0: the media collection and the prepared files.
+		$picked = self::factory()->attachment->create( array( 'post_mime_type' => 'image/jpeg' ) );
+		( new Collection() )->add( array( $picked ) );
+		$folder = Preparer::dir();
+		$this->assertNotNull( $folder );
+		$prepared = $folder['path'] . '/' . str_repeat( 'a', 32 ) . '.jpg';
+		$theirs   = $folder['path'] . '/notes.txt';
+		file_put_contents( $prepared, 'x' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- test fixture.
+		file_put_contents( $theirs, 'x' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- test fixture.
 
 		// Setting off: nothing goes.
 		$this->assertFalse( Uninstaller::run() );
@@ -367,7 +476,23 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		$this->assertNotSame( '', get_user_meta( $admin, 'socdis_notices', true ) );
 
 		Settings::update( array( 'remove_data_on_uninstall' => true ) );
+		// Jobs wait in the queue with their arguments; none may outlive the tables it would read.
+		as_schedule_single_action( time() + 3600, 'socdis_job_send', array( 5 ), 'social-dispatch' );
+		as_schedule_single_action( time() + 3600, 'socdis_job_events', array( 5, 6 ), 'social-dispatch' );
+		// The test framework turns DROP TABLE into a no-op on these tables, so the statements themselves are checked.
+		$dropped = array();
+		$watch   = static function ( $query ) use ( &$dropped ) {
+			if ( is_string( $query ) && str_starts_with( ltrim( $query ), 'DROP ' ) ) {
+				$dropped[] = $query;
+			}
+			return $query;
+		};
+		add_filter( 'query', $watch, 1 );
 		$this->assertTrue( Uninstaller::run() );
+		remove_filter( 'query', $watch, 1 );
+		foreach ( Schema::all() as $table ) {
+			$this->assertStringContainsString( '`' . $table . '`', implode( "\n", $dropped ), 'Every table the plugin made is dropped, the event dates (since 2.0.0) included.' );
+		}
 		$this->assertSame( '', get_user_meta( $admin, 'socdis_notices', true ) );
 		wp_cache_flush();
 
@@ -382,7 +507,16 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		$this->assertNotNull( get_post( $other ) );
 		$this->assertNull( get_post( $attached ), 'Attached records go with the standalone ones.' );
 		$this->assertSame( '', get_post_meta( $other, Records::KIND_META, true ) );
+		$this->assertSame( '', get_post_meta( $other, UpdateRequests::META, true ) );
 		$this->assertFalse( self::administrators()->has_cap( Plugin::CAP_MANAGE_SETTINGS ) );
+		$this->assertFileDoesNotExist( $prepared );
+		$this->assertFileExists( $theirs, 'Only files the plugin names itself are deleted.' );
+		unlink( $theirs ); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- test cleanup.
+		wp_cache_flush();
+		$this->assertNull( term_exists( Collection::TERM, Collection::TAXONOMY ) );
+		$this->assertSame( array(), wp_get_object_terms( $picked, Collection::TAXONOMY, array( 'fields' => 'ids' ) ) );
+		$this->assertFalse( as_has_scheduled_action( 'socdis_job_send' ), 'A queued job with arguments is cancelled too.' );
+		$this->assertFalse( as_has_scheduled_action( 'socdis_job_events' ) );
 
 		// The role object outlives the test's database rollback, so the capability is put back by hand.
 		self::administrators()->add_cap( Plugin::CAP_MANAGE_SETTINGS );

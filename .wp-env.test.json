@@ -14,6 +14,7 @@
 	},
 	"port": 8889,
 	"mappings": {
-		"wp-content/mu-plugins/socdis-e2e.php": "./tests/e2e/mu-plugins/socdis-e2e.php"
+		"wp-content/mu-plugins/socdis-e2e.php": "./tests/e2e/mu-plugins/socdis-e2e.php",
+		"wp-content/mu-plugins/socdis-e2e-events.php": "./tests/e2e/mu-plugins/socdis-e2e-events.php"
 	}
 }

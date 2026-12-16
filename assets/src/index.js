@@ -2,12 +2,13 @@
  * Admin app entry point.
  *
  * Mounts one of the plugin's screens into the shell rendered by
- * SocialDispatch\Plugin: the dashboard, the Social Queue, the schedule
+ * SocialDispatch\Plugin: the dashboard, the Social Posts list, the schedule
  * calendar, Settings (accounts and permissions), or the audit log. The shell says which
  * (`data-screen`); the server has already checked that the user may open it,
  * and every route checks again. On WordPress's own edit screen for a social
- * post it mounts the item panel instead, and on WordPress's Dashboard the
- * Social Dispatch widget.
+ * post it mounts the item panel instead, on WordPress's Dashboard the
+ * Social Dispatch widget, and on the classic edit screen of a shareable post
+ * the Social Dispatch box.
  */
 
 /**
@@ -33,6 +34,7 @@ import { Dashboard, DashboardWidget } from './components/Dashboard';
 import { ItemPanel } from './components/ItemPanel';
 import { Permissions } from './components/Permissions';
 import { Queue } from './components/Queue';
+import { ShareBox } from './components/ShareBox';
 import './style.scss';
 
 /**
@@ -53,10 +55,10 @@ export function linkedItem() {
 }
 
 /**
- * The Social Queue screen: the list, or one of its items in place of it.
+ * The Social Posts screen: the list, or one of its items in place of it.
  *
  * An opened row shows its item here, which works for every item the user sees
- * in the queue, including posts they may review but not edit, which
+ * in the list, including posts they may review but not edit, which
  * WordPress's own edit screen would refuse. The address follows, so the
  * browser's Back button returns to the list. Going back to the list asks first
  * when the item has unsaved changes, as leaving the page does.
@@ -228,8 +230,8 @@ export function EditScreen( { itemId } ) {
 }
 
 /**
- * Mounts the app, the Dashboard widget or the item panel into its root
- * element, if the current page has one.
+ * Mounts the app, the Dashboard widget, the Social Dispatch box or the item
+ * panel into its root element, if the current page has one.
  *
  * @param {Document} doc The document to mount into.
  * @return {boolean} Whether anything was mounted.
@@ -269,6 +271,19 @@ export function mount( doc ) {
 			<div className="socdis-app">
 				<DashboardWidget />
 			</div>
+		);
+		return true;
+	}
+
+	const box = doc.getElementById( 'social-dispatch-share' );
+	const boxItem = Number( box?.dataset.itemId );
+	if ( box && boxItem ) {
+		// The box replaces the plain list and link the server drew, which stay when this script does not run.
+		createRoot( box ).render(
+			<ShareBox
+				itemId={ boxItem }
+				isEvent={ box.dataset.event === '1' }
+			/>
 		);
 		return true;
 	}

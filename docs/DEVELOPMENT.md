@@ -46,6 +46,12 @@ environment, add `define( 'SOCDIS_ENABLE_MOCK_ADAPTER', true );` to its
 `wp-config.php`; a form to add a mock account then appears under
 Settings. Never define it on a live site.
 
+It also loads `tests/e2e/mu-plugins/socdis-e2e-events.php` (since 2.0.0),
+which stands in for an events plugin and an events platform: a post type
+"E2E events" whose posts are events on 1 January 2100 (weekly when the title
+says "weekly"), and the scripted "Fake events" platform of the PHP tests.
+Neither file is in the release ZIP.
+
 A mock account imitates no particular network. The text you type is only its
 label (any name, no `@` needed); the plugin gives it its own internal ID, so
 several mock accounts can exist side by side. Nothing shared to one leaves the
@@ -130,26 +136,135 @@ app can see. Use a test Page and test Instagram account.
 Never commit credentials, `.env` files or override files. gitleaks runs in CI
 and blocks commits that contain them.
 
+## Commit messages
+
+Every commit and every pull request title follows
+[Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
+
+```
+<type>[(scope)][!]: <description>
+
+[body]
+
+[footers]
+```
+
+| Type | Use it for | Release | Changelog heading |
+|---|---|---|---|
+| `feat` | A new feature users can see | Minor | Added |
+| `fix` | A bug fix users can see (`fix(security): …` for a security fix) | Patch | Fixed (Security) |
+| `perf` | A change that only makes something faster | Patch | Changed |
+| `revert` | Undoing an earlier commit; name it in a `Refs:` footer | Patch | Reverted |
+| `docs`, `style`, `refactor`, `test`, `build`, `ci`, `chore` | Everything users do not notice | None | Not listed |
+
+- The scope is optional: one word for the part of the plugin, such as
+  `queue`, `calendar`, `rest-api`, `instagram`, `deps`.
+- A **breaking change** (the MAJOR list in `CLAUDE.md`) is marked with `!`
+  before the colon, or with a footer `BREAKING CHANGE: <what breaks>`, on any
+  type. It makes the next release a major one.
+- The body, if there is one, starts after one blank line. Footers such as
+  `Refs: #12` or `Co-Authored-By: …` come last.
+- The specification allows any type; this project accepts only the ones above,
+  so a mistyped type fails instead of being left out of the changelog. It also
+  counts `perf` and `revert` as a patch, which the specification leaves open.
+
+Examples:
+
+```
+feat(calendar): show a post once per day
+fix: keep the schedule when a post is edited
+docs: explain the Cloudflare tunnel
+feat(rest-api)!: remove the `when` field from GET /queue
+chore(release): 1.4.0
+```
+
+Pull requests are squash-merged into `dev`, so **the pull request title
+becomes the commit's first line and the pull request description its body**
+(the repository's squash setting should be "Pull request title and
+description"). The changelog entry is built from both:
+
+- the title is the entry itself, so write it as the sentence a user should
+  read;
+- the **details** are printed under it. They are the lines of the body up to
+  the first Markdown heading (`## …`), horizontal rule (`---`) or footer.
+  HTML comments and attribution lines are left out.
+
+So a pull request that users will notice starts its description with what
+changed for them, in plain sentences or a short list, and keeps everything
+for reviewers (how it was built, what was tested) under a heading after that:
+
+```
+feat(queue): add a retry button            <- title: the changelog entry
+
+A failed post now has a **Retry** button   <- details: printed under the entry
+in its row. It keeps the post's schedule.
+
+## How it works                            <- from here on: reviewers only
+…
+```
+
+The same holds for a commit written by hand: its body, up to the footers, is
+its details. The commits inside a pull request are checked too, but only the
+squashed commit reaches `dev` and the changelog. GitHub's Revert button proposes `Revert "…"`: retitle it
+`revert: …`. Merge commits (the promotion of `dev` to `main`, "Update
+branch") are written by Git and GitHub and are not checked, but the promotion
+pull request's own title is: use `chore(release): X.Y.Z`.
+
+Where it is checked:
+
+- `composer hooks:install` (once per clone) turns on `.githooks/commit-msg`,
+  which refuses a bad message when you commit.
+- CI's **Conventional Commits** job checks the title and every commit of a
+  pull request, and is part of **CI passed**. After correcting a title, re-run
+  that job: it reads the title afresh.
+- The **PR title** workflow checks the title again whenever it is edited.
+
+History up to and including the 1.3.0 bump predates this rule and is left as
+it is; the tools only read the commits after the last version bump.
+
 ## Versions and releases
 
 The plugin follows [Semantic Versioning 2.0.0](https://semver.org). The
 `Version:` header in `social-dispatch.php` is the source of truth;
 `bin/version.php` keeps the `SOCDIS_VERSION` constant, `readme.txt`,
-`package.json` and `CHANGELOG.md` in step with it.
+`package.json` and `CHANGELOG.md` in step with it, and works out the next
+version and its changelog section from the commits.
 
 All work happens on `dev`, the default branch: every pull request targets it,
 version bumps included. `main` holds stable releases only and accepts one kind
 of pull request, the promotion of `dev` (docs/CI.md, "Branches").
 
-1. Add entries under `## [Unreleased]` in `CHANGELOG.md` as you work.
-2. To prepare a stable release, run `composer version:bump -- minor` (or
-   `major`, `patch`, or an explicit version such as `0.2.0`). This updates
-   every version string and turns the Unreleased section into a dated version
-   section. It refuses to release an empty section.
-3. Commit, open a pull request into `dev` and merge it. Nothing is released
+1. Merge work into `dev` under Conventional Commit titles, with what changed
+   for users at the start of the description ("Commit messages" above).
+   Nothing is added to `CHANGELOG.md` by hand: it is always written from the
+   commits.
+2. To prepare a stable release, run `composer version:bump` on an up-to-date
+   `dev` with its full history (not a shallow clone). It reads the commits
+   since the last version bump and
+   - picks the version: a breaking change gives a major release, otherwise a
+     `feat` gives a minor one, otherwise a `fix`, `perf` or `revert` gives a
+     patch. `composer version:next` prints it without changing anything;
+   - updates every version string;
+   - writes a dated section in `CHANGELOG.md`: one entry per commit, its
+     description with its details under it, under Breaking changes, Added,
+     Changed, Fixed, Security or Reverted. Commits of the other types are left
+     out. This section becomes the release notes, so read it in the bump's
+     pull request.
+
+   It refuses when no commit calls for a release, and it warns about any commit that is not a Conventional
+   Commit, which it leaves out.
+
+   **To decide the version yourself**, name it: `composer version:bump --
+   minor` (or `major`, `patch`, or a version such as `1.4.0`). The changelog
+   is generated the same way. When the commits call for more than was named
+   (a breaking change released as a minor version, say), the script prints a
+   warning and does as it was told; say why in the pull request.
+3. Commit as `chore(release): X.Y.Z`, open a pull request into `dev` with
+   that title and merge it. Also set the two version fields at the top of
+   `package-lock.json`, which the script does not touch. Nothing is released
    yet: a stable version on `dev` waits to be promoted.
-4. Open a pull request from `dev` into `main` and merge it (as a merge
-   commit, the only method `main` allows). Merging publishes the release:
+4. Open a pull request from `dev` into `main`, titled `chore(release):
+   X.Y.Z`, and merge it (as a merge commit, the only method `main` allows). Merging publishes the release:
    `release.yml` sees a stable version on `main` that has no tag, builds it,
    creates the tag and publishes the GitHub Release. CI refuses the pull
    request unless it comes from `dev` and brings a stable version that has no
@@ -174,15 +289,18 @@ A beta is a full release build (same checks, ZIP, SBOM and checksums) that
 GitHub marks as a pre-release. Pre-release versions are `X.Y.Z-beta.N` and
 `X.Y.Z-rc.N` only.
 
-1. Start the first beta by naming it: `composer version:bump -- 0.2.0-beta.1`.
-   The Unreleased section becomes `## [0.2.0-beta.1]`, which is that beta's
-   release notes.
+1. Start the first beta with `composer version:bump -- beta`: it is the first
+   beta of the version the commits call for (`0.2.0-beta.1`). Or name it:
+   `composer version:bump -- 0.2.0-beta.1`. The commits since the last bump
+   become `## [0.2.0-beta.1]`, which is that beta's release notes.
 2. Merge the pull request into `dev`. That publishes `v0.2.0-beta.1` from
    `dev`: betas and release candidates never go to `main`. Do not merge a
    bump to a beta or release candidate until you mean to release it.
-3. For each further beta, record the fixes under `## [Unreleased]` and run
-   `composer version:bump -- beta` (`0.2.0-beta.2`, and so on). Its section
-   holds only what changed since the previous beta.
+3. For each further beta, run `composer version:bump -- beta`
+   (`0.2.0-beta.2`, and so on). Its section holds only the commits since the
+   previous beta. The script warns when those commits call for more than the
+   version in progress (a breaking change during the betas of a minor
+   version): name a higher version if you agree.
 4. `composer version:bump -- rc` moves from a beta to `0.2.0-rc.1`, and from
    one release candidate to the next.
 5. For the final release run `composer version:bump -- patch` (or name it:

@@ -31,6 +31,18 @@ final class Api {
 	private const MESSAGE_LENGTH = 300;
 
 	/**
+	 * The longest wait a platform is taken at its word for, in seconds: a week.
+	 *
+	 * The queue gives up long before (docs/ARCHITECTURE.md, section 5), so a
+	 * longer wait changes nothing, and the bound keeps a number of any size an
+	 * integer.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	public const WAIT_MAX = 604800;
+
+	/**
 	 * Builds the helper.
 	 *
 	 * @since 0.2.0
@@ -85,6 +97,23 @@ final class Api {
 	}
 
 	/**
+	 * Reads a wait a platform states in seconds, with or without a fraction.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param mixed $stated The number as the platform gave it, in a header or a body.
+	 * @return int|null Whole seconds, from 1 to WAIT_MAX; null when it is not a number.
+	 */
+	public static function wait( mixed $stated ): ?int {
+		$seconds = is_numeric( $stated ) ? (float) $stated : NAN;
+		if ( is_nan( $seconds ) ) {
+			return null;
+		}
+		// Bounded while it is still a float: a platform's number can be beyond PHP's integers, where a cast gives an integer that means nothing (threat 22).
+		return (int) max( 1.0, min( (float) self::WAIT_MAX, ceil( $seconds ) ) );
+	}
+
+	/**
 	 * Classifies an unsuccessful response by its status (section 5).
 	 *
 	 * @since 0.2.0
@@ -96,8 +125,7 @@ final class Api {
 	public static function failure( Response $response, string $detail ): Failure {
 		$message = self::message( $response->status, $detail );
 		if ( 429 === $response->status ) {
-			$wait = $response->header( 'retry-after' );
-			return Failure::retryable( $message, is_numeric( $wait ) ? max( 1, (int) ceil( (float) $wait ) ) : null );
+			return Failure::retryable( $message, self::wait( $response->header( 'retry-after' ) ) );
 		}
 		if ( $response->status >= 500 || 408 === $response->status ) {
 			return Failure::retryable( $message );

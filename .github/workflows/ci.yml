@@ -39,12 +39,14 @@ jobs:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
-      # Two commits deep: a pull request is checked out as a merge commit whose
-      # first parent is the base branch, which is what the change is compared with.
+      # A pull request is checked out as a merge commit whose first parent is
+      # the base branch, which is what the change is compared with. The whole
+      # history, because replaying a version bump reads the commits since the
+      # last one.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       # Pull requests test the oldest and newest supported PHP on each supported
       # WordPress, and skip the WordPress jobs when only documentation or the
       # version changed. A pull request into main must be the promotion of dev,
@@ -72,6 +74,39 @@ jobs:
             echo 'matrix={"php":["8.2","8.3","8.4","8.5"],"wp":["7.2-branch","master"]}' >> "${GITHUB_OUTPUT}"
           fi
           cat "${GITHUB_OUTPUT}"
+
+  # Conventional Commits 1.0.0 (docs/DEVELOPMENT.md, "Commit messages"). A
+  # squash merge into dev turns the pull request's title into the commit, and
+  # the version and the changelog are worked out from those commits.
+  commits:
+    name: Conventional Commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read  # Reads the pull request's current title.
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Asked from GitHub, not taken from the event, so that re-running this
+      # job after the title was corrected checks the new title.
+      - name: The pull request's title
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: gh api "repos/${REPO}/pulls/${NUMBER}" --jq .title | php bin/conventional-commits.php lint-stdin
+      # A promotion into main brings commits that were checked on their way
+      # into dev, some of them older than this rule.
+      - name: The pull request's commits
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        run: php bin/conventional-commits.php lint-range HEAD^1 HEAD^2
 
   lint:
     name: Lint and version check
@@ -203,7 +238,7 @@ jobs:
           tools: composer:${{ env.COMPOSER_VERSION }}
           coverage: pcov
       - run: composer install --no-progress --prefer-dist --working-dir=tools/infection
-      - name: Infection (MSI >= 85%, covered MSI >= 90%)
+      - name: Infection (MSI >= 95%, covered MSI >= 95%)
         run: composer infection
       - name: Upload reports
         if: always()
@@ -318,10 +353,11 @@ jobs:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
+      # The whole history: replaying a version bump reads the commits since the last one.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       # Decided here, not taken from the "Plan the run" job, so this job (the
       # longest one) does not have to wait for another job before it starts.
       - name: Decide whether Plugin Check is needed
@@ -562,7 +598,7 @@ jobs:
   required:
     name: CI passed
     if: always()
-    needs: [changes, lint, phpstan, taint, semgrep, unit, integration, e2e, package, supply-chain, secrets, workflows]
+    needs: [changes, commits, lint, phpstan, taint, semgrep, unit, integration, e2e, package, supply-chain, secrets, workflows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

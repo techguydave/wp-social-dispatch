@@ -59,10 +59,27 @@ final class Recipients {
 	 * @return list<int> User IDs, at most LIMIT.
 	 */
 	public function approvers( int $account_id ): array {
+		return $this->holders( $account_id, Action::Approve );
+	}
+
+	/**
+	 * The users who hold one right on an account.
+	 *
+	 * Found like the approvers, and checked the same way, for a right other
+	 * than Approve: the people who may change a live post (Manage) are who an
+	 * event's waiting update is sent to.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param int    $account_id The account.
+	 * @param Action $action     The right.
+	 * @return list<int> User IDs, at most LIMIT.
+	 */
+	public function holders( int $account_id, Action $action ): array {
 		$candidates = array();
 		$roles      = array();
 		foreach ( $this->grants->grants_for_account( $account_id ) as $grant ) {
-			if ( Action::Approve->value !== $grant['action'] ) {
+			if ( $action->value !== $grant['action'] ) {
 				continue;
 			}
 			if ( 'user' === $grant['principal_type'] ) {
@@ -90,13 +107,13 @@ final class Recipients {
 			$candidates = array_merge( $candidates, $this->managers() );
 		}
 
-		$approvers = array();
+		$holders = array();
 		foreach ( array_unique( $candidates ) as $user_id ) {
-			if ( count( $approvers ) < self::LIMIT && $this->resolver->holds( $user_id, $account_id, Action::Approve ) ) {
-				$approvers[] = $user_id;
+			if ( count( $holders ) < self::LIMIT && $this->resolver->holds( $user_id, $account_id, $action ) ) {
+				$holders[] = $user_id;
 			}
 		}
-		return $approvers;
+		return $holders;
 	}
 
 	/**

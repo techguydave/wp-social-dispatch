@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Tests\Integration\Adapters;
 
+use SocialDispatch\Adapters\Api;
 use SocialDispatch\Adapters\ConnectException;
 use SocialDispatch\Adapters\ConnectRequest;
 use SocialDispatch\Adapters\Content;
@@ -470,5 +471,52 @@ final class FacebookAdapterTest extends AdapterTestCase {
 		$this->assertSame( 'meta', $adapter->auth()->app() );
 		$this->assertTrue( $adapter->capabilities()->can_edit );
 		$this->assertTrue( $adapter->capabilities()->needs_public_media );
+	}
+
+	/**
+	 * Threat 22 and finding 9 of the second review: a wait or a token lifetime too large for PHP to count with is capped. Multiplied or added to the time it would be a float, which ended the send or the login in a PHP error.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_a_wait_or_lifetime_too_large_to_count_with_is_capped(): void {
+		$connection = $this->connection( 'facebook', '111', array( 'access_token' => self::TOKEN ) );
+		foreach ( array( PHP_INT_MAX, 1.0e30, '99999999999999999999', 20000 ) as $minutes ) {
+			$usage   = (string) wp_json_encode( array( '111' => array( array( 'estimated_time_to_regain_access' => $minutes ) ) ) );
+			$http    = ( new FakeRequester() )->answer( 400, self::error( 32, 'Page request limit reached' ), array( 'x-business-use-case-usage' => $usage ) );
+			$failure = self::adapter( $http )->publish( new Content( 'Hello' ), $connection )->failure;
+			$this->assertNotNull( $failure, $usage );
+			$this->assertSame( Failure::RETRYABLE, $failure->kind, $usage );
+			$this->assertSame( Api::WAIT_MAX, $failure->retry_after, $usage );
+		}
+
+		foreach ( array( PHP_INT_MAX, 1.0e30, '99999999999999999999', Graph::LIFE_MAX + 1 ) as $life ) {
+			$http  = ( new FakeRequester() )
+				->answer( 200, array( 'access_token' => 'EAAShortUserToken' ) )
+				->answer(
+					200,
+					array(
+						'access_token' => 'EAALongUserToken',
+						'expires_in'   => $life,
+					)
+				)
+				->answer(
+					200,
+					array(
+						'data' => array(
+							array(
+								'id'           => '111',
+								'name'         => 'First Page',
+								'access_token' => self::TOKEN,
+							),
+						),
+					)
+				);
+			$graph = new Graph( $http, MetaLogin::BASE );
+			$login = ( new MetaLogin( $graph, Plugin::instance()->app_credentials() ) )->complete( new ConnectRequest( array( 'code' => 'THE-CODE' ), 'https://example.org/cb', 'state', 'the-verifier' ) );
+			$this->assertIsInt( $login['expires_at'], (string) wp_json_encode( $life ) );
+			$this->assertEqualsWithDelta( time() + Graph::LIFE_MAX, $login['expires_at'], 5, (string) wp_json_encode( $life ) );
+		}
 	}
 }

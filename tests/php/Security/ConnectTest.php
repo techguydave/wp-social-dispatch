@@ -38,12 +38,18 @@ use SocialDispatch\Tests\Integration\IntegrationTestCase;
 final class ConnectTest extends IntegrationTestCase {
 
 	/**
-	 * A webhook token shaped like Discord's.
+	 * A made-up bot token shaped like Discord's: three runs of URL-safe characters with dots between.
+	 *
+	 * Built from repeated letters so the secret scan does not take it for a real one.
 	 *
 	 * @since 0.2.0
-	 * @var string
+	 * @since 2.0.0 A bot's token; it was a webhook's before.
+	 *
+	 * @return string The token.
 	 */
-	private const TOKEN = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_xyz';
+	private static function token(): string {
+		return str_repeat( 'a', 24 ) . '.' . str_repeat( 'B', 6 ) . '.' . str_repeat( 'c', 36 );
+	}
 
 	/**
 	 * The scripted transport the Discord adapter uses in these tests.
@@ -171,20 +177,27 @@ final class ConnectTest extends IntegrationTestCase {
 	 */
 	public function test_connecting_through_rest_never_returns_the_credential(): void {
 		$wpdb = Schema::db();
-		self::$http->answer(
-			200,
-			array(
-				'id'   => '123456789012345678',
-				'name' => 'News hook',
+		self::$http
+			->answer(
+				200,
+				array(
+					'id'       => '123456789012345678',
+					'type'     => 0,
+					'name'     => 'news',
+					'guild_id' => '222222222222222222',
+				)
 			)
-		);
+			->answer( 200, array( 'name' => 'Wheelers' ) );
 		$response = $this->rest(
 			$this->admin,
 			'POST',
 			'/accounts/connect',
 			array(
 				'platform' => 'discord',
-				'fields'   => array( 'webhook_url' => 'https://discord.com/api/webhooks/123456789012345678/' . self::TOKEN ),
+				'fields'   => array(
+					'bot_token'  => self::token(),
+					'channel_id' => '123456789012345678',
+				),
 			)
 		);
 		$this->assertSame( 200, $response->get_status() );
@@ -192,7 +205,7 @@ final class ConnectTest extends IntegrationTestCase {
 		$this->assertSame( '', $body['redirect'] );
 		$account = self::rows( $body['accounts'] )[0];
 		$this->assertSame( 'discord', $account['platform'] );
-		$this->assertSame( 'News hook', $account['label'] );
+		$this->assertSame( '#news in Wheelers', $account['label'] );
 		$this->assertSame( array( 'id', 'platform', 'label', 'remote_name', 'status' ), array_keys( $account ) );
 
 		$stored = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT credentials FROM %i WHERE platform = %s', Schema::accounts(), 'discord' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test read.
@@ -203,7 +216,7 @@ final class ConnectTest extends IntegrationTestCase {
 		$audit     = $wpdb->get_col( $wpdb->prepare( 'SELECT context FROM %i', Schema::audit_log() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test read.
 		$haystack  = wp_json_encode( array( $body, self::body( $platforms ), $stored, $audit, get_option( AppCredentials::option( 'fakeapp' ) ) ) );
 		$this->assertIsString( $haystack );
-		$this->assertStringNotContainsString( self::TOKEN, $haystack );
+		$this->assertStringNotContainsString( self::token(), $haystack );
 		$this->assertStringNotContainsString( 'app-secret-value-123456', $haystack );
 		$this->assertStringContainsString( '1234567890', $haystack, 'The app ID is not a secret and is shown.' );
 	}
@@ -222,7 +235,8 @@ final class ConnectTest extends IntegrationTestCase {
 		}
 		$this->assertSame( 'form', $platforms['discord']['auth'] );
 		$this->assertNull( $platforms['discord']['app'] );
-		$this->assertSame( 'webhook_url', self::rows( $platforms['discord']['fields'] )[0]['name'] );
+		$this->assertSame( array( 'bot_token', 'channel_id' ), array_column( self::rows( $platforms['discord']['fields'] ), 'name' ) );
+		$this->assertSame( 'password', self::rows( $platforms['discord']['fields'] )[0]['type'] );
 		$this->assertSame( 2000, self::body_of( $platforms['discord']['capabilities'] )['text_limit'] );
 		$this->assertSame( 'oauth2', $platforms['fakeoauth']['auth'] );
 		$this->assertSame(
@@ -428,21 +442,25 @@ final class ConnectTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Section 11: reconnecting a Discord account with a new webhook keeps the account ID; credentials of another account or platform are refused.
+	 * Section 11: reconnecting a Discord account with another channel keeps the account ID, which is also how an account that was connected with a webhook moves to a bot; a channel of another account, or an account of another platform, is refused.
 	 *
 	 * @since 0.2.0
 	 *
 	 * @return void
 	 */
 	public function test_reconnecting_in_place_keeps_the_account(): void {
-		$connect = function ( string $webhook_id, int $account_id ) {
-			self::$http->answer(
-				200,
-				array(
-					'id'   => $webhook_id,
-					'name' => 'Hook ' . $webhook_id,
+		$connect = function ( string $channel, int $account_id ) {
+			self::$http
+				->answer(
+					200,
+					array(
+						'id'       => $channel,
+						'type'     => 0,
+						'name'     => 'channel-' . $channel,
+						'guild_id' => '999999999999999999',
+					)
 				)
-			);
+				->answer( 200, array( 'name' => 'Wheelers' ) );
 			return $this->rest(
 				$this->admin,
 				'POST',
@@ -450,7 +468,10 @@ final class ConnectTest extends IntegrationTestCase {
 				array(
 					'platform'   => 'discord',
 					'account_id' => $account_id,
-					'fields'     => array( 'webhook_url' => 'https://discord.com/api/webhooks/' . $webhook_id . '/' . self::TOKEN ),
+					'fields'     => array(
+						'bot_token'  => self::token(),
+						'channel_id' => $channel,
+					),
 				)
 			);
 		};
@@ -468,7 +489,34 @@ final class ConnectTest extends IntegrationTestCase {
 		$this->assertSame( '333333333333333333', $account->remote_id );
 		$this->assertSame( Account::ACTIVE, $account->status );
 
-		$this->assertSame( 422, $connect( '222222222222222222', $first )->get_status(), 'Another account already uses that webhook.' );
+		$this->assertSame( 422, $connect( '222222222222222222', $first )->get_status(), 'Another account already posts in that channel.' );
+
+		// Since 2.0.0: an account as earlier versions stored it, with a webhook's ID and token, becomes a bot's in place.
+		$json  = wp_json_encode( array( 'token' => 'a-webhook-token' ) );
+		$hook  = Plugin::instance()->accounts()->connect(
+			'discord',
+			str_repeat( '8', 18 ),
+			'News hook',
+			'News',
+			new Secret( false === $json ? '{}' : $json ),
+			null,
+			$this->admin,
+			array(
+				'guild_id'  => '888888888888888888',
+				'thread_id' => '777777777777777777',
+			)
+		);
+		$moved = $connect( '555555555555555555', $hook );
+		$this->assertSame( 200, $moved->get_status() );
+		$this->assertSame( $hook, self::rows( self::body( $moved )['accounts'] )[0]['id'] );
+		$account = Plugin::instance()->accounts()->find( $hook );
+		$this->assertNotNull( $account );
+		$this->assertSame( '555555555555555555', $account->remote_id );
+		$this->assertSame( 'News', $account->label, 'The label the site gave the account stays.' );
+		$this->assertSame( 'bot', $account->settings['kind'] ?? null );
+		$this->assertSame( '999999999999999999', $account->settings['guild_id'] ?? null );
+		$this->assertSame( '', $account->settings['thread_id'] ?? null, 'A bot posts in a thread by its ID as the channel, so the webhook\'s thread is forgotten.' );
+
 		$mock = $this->account();
 		$this->assertSame( 422, $connect( '444444444444444444', $mock )->get_status(), 'An account of another platform cannot be reconnected as Discord.' );
 		$this->assertSame( 422, $this->rest( $this->admin, 'POST', '/accounts/connect', array( 'platform' => 'nope' ) )->get_status() );

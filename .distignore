@@ -8,6 +8,7 @@
 /.github
 /.gitignore
 /.gitattributes
+/.githooks
 /.editorconfig
 /.distignore
 /.nvmrc

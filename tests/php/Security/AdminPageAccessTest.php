@@ -58,6 +58,24 @@ final class AdminPageAccessTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Rule (section 4.4): the plugin's script is offered only where it has a screen and only to its users. Someone with no grant gets none on the Dashboard or on a post's screens, and a hook suffix that is no text (other code firing WordPress's hook its own way) loads nothing instead of stopping the page with an error.
+	 *
+	 * @since 2.0.0
+	 * @covers \SocialDispatch\Plugin::enqueue_admin_assets
+	 *
+	 * @return void
+	 */
+	public function test_outsiders_and_odd_hooks_get_no_script(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertFalse( current_user_can( MetaCapabilities::USE_PLUGIN ) );
+
+		foreach ( array( 'index.php', 'post.php', 'post-new.php', 'edit.php', '', null, 7, array( 'index.php' ) ) as $suffix ) {
+			Plugin::instance()->enqueue_admin_assets( $suffix );
+			$this->assertFalse( wp_script_is( Plugin::SCRIPT_HANDLE, 'enqueued' ), (string) wp_json_encode( $suffix ) );
+		}
+	}
+
+	/**
 	 * The menu entry requires the plugin's use capability, which users without grants lack.
 	 *
 	 * WordPress records every add_menu_page() call and hides entries whose

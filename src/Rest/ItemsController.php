@@ -7,6 +7,11 @@
  * view the content of at least one of its targets; anything else gets the
  * uniform denial.
  *
+ * Since 2.0.0 "publish" takes the `content_hash` of each draft the user was
+ * shown (`content_hashes`) and sends only those, and a save of the item's
+ * text says what each target's content was just before it
+ * (`previous_content_hashes`); see threat 6 and section 10.
+ *
  * @package SocialDispatch
  * @since   0.2.0
  */
@@ -18,6 +23,7 @@ namespace SocialDispatch\Rest;
 use SocialDispatch\Access\MetaCapabilities;
 use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Accounts\AccountRepository;
+use SocialDispatch\Events\EventContent;
 use SocialDispatch\Permissions\Action;
 use SocialDispatch\Permissions\TargetAbility;
 use SocialDispatch\PostTypes\Records;
@@ -51,6 +57,7 @@ final class ItemsController extends Controller {
 	 * @param AccountRepository $accounts   Accounts.
 	 * @param TargetAuthorizer  $authorizer Permission checks.
 	 * @param TargetPresenter   $presenter  Target serialisation.
+	 * @param EventContent|null $events     Tells events and the accounts that make them from the rest; since 2.0.0.
 	 */
 	public function __construct(
 		private readonly Workflow $workflow,
@@ -58,6 +65,7 @@ final class ItemsController extends Controller {
 		private readonly AccountRepository $accounts,
 		private readonly TargetAuthorizer $authorizer,
 		private readonly TargetPresenter $presenter,
+		private readonly ?EventContent $events = null,
 	) {
 	}
 
@@ -124,10 +132,12 @@ final class ItemsController extends Controller {
 				'callback'            => array( $this, 'publish' ),
 				'permission_callback' => array( $this, 'can_use' ),
 				'args'                => array(
-					'scheduled_at' => array(
+					'scheduled_at'   => array(
 						'type'   => 'string',
 						'format' => 'date-time',
 					),
+					// Since 2.0.0: the `content_hash` the user was shown for each target, by target ID. A draft whose content is no longer that is not sent (threat 6).
+					'content_hashes' => self::hashes_schema(),
 				),
 			)
 		);
@@ -198,6 +208,7 @@ final class ItemsController extends Controller {
 	 * target back for approval when they differ (T9a).
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 The response also holds `previous_content_hashes`.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response|WP_Error The item, or the uniform denial.
@@ -214,6 +225,14 @@ final class ItemsController extends Controller {
 		if ( 'auto-draft' === $post->post_status && ! current_user_can( MetaCapabilities::COMPOSE ) ) {
 			return self::denied();
 		}
+		// What each target's content was just before this change, for those who see it. A screen that saves and then sends in one go compares it with what it showed (threat 6).
+		$before  = array();
+		$user_id = get_current_user_id();
+		foreach ( $this->targets_of( $post->ID ) as $target ) {
+			if ( $this->presenter->can_view( $target, $user_id ) ) {
+				$before[ $target->id ] = $this->presenter->content_hash( $target );
+			}
+		}
 		wp_update_post(
 			array(
 				'ID'           => $post->ID,
@@ -221,7 +240,12 @@ final class ItemsController extends Controller {
 				'post_content' => wp_slash( sanitize_textarea_field( self::string_param( $request, 'text' ) ) ),
 			)
 		);
-		return $this->respond( $post->ID );
+		$response = $this->respond( $post->ID );
+		if ( $response instanceof WP_REST_Response ) {
+			$data = $response->get_data();
+			$response->set_data( ( is_array( $data ) ? $data : array() ) + array( 'previous_content_hashes' => (object) $before ) );
+		}
+		return $response;
 	}
 
 	/**
@@ -247,6 +271,10 @@ final class ItemsController extends Controller {
 			return self::denied();
 		}
 		$item = Records::item_for( $post->ID );
+		// An account that makes events has nothing to make of a post that is not an event. Said only to someone who could add the account; anyone else gets the Workflow's refusal below.
+		if ( null !== $this->events && $this->events->events_only( $account ) && ! $this->events->is_event( $post->ID ) && $this->authorizer->can_create( $user->ID, $account, $item > 0 ? $item : $post->ID ) ) {
+			return new WP_Error( 'socdis_events_only', __( 'This account makes events only. Share an event from an events plugin with it.', 'social-dispatch' ), array( 'status' => 400 ) );
+		}
 		if ( 0 === $item ) {
 			// Nobody gets an empty record: without the right to add this account, the Workflow refuses on the post itself and audits it.
 			$item = $this->authorizer->can_create( $user->ID, $account, $post->ID ) ? Records::ensure( $post->ID, $user->ID ) : $post->ID;
@@ -280,6 +308,7 @@ final class ItemsController extends Controller {
 	 * decided on its own, so one refusal does not stop the others.
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 `content_hashes`: a draft is sent only when its content is what the user was shown.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response|WP_Error The item with `done` and `skipped` lists, or the uniform denial.
@@ -293,14 +322,29 @@ final class ItemsController extends Controller {
 			return self::denied();
 		}
 		$when    = self::time_param( $request, 'scheduled_at' );
+		$seen    = self::hashes_param( $request, 'content_hashes' );
+		$named   = null !== $request->get_param( 'content_hashes' );
 		$done    = array();
 		$skipped = array();
 		foreach ( $this->targets_of( $post->ID ) as $target ) {
 			if ( State::Draft !== $target->state || ! $this->presenter->can_view( $target, $user_id ) ) {
 				continue;
 			}
+			if ( $named && ! isset( $seen[ $target->id ] ) ) {
+				// A caller that says what it showed did not show a draft it leaves out, such as an account someone else added meanwhile (threat 6).
+				$skipped[] = array(
+					'id'      => $target->id,
+					'reason'  => 'content_not_as_seen',
+					'message' => self::reason_message( 'content_not_as_seen' ),
+				);
+				continue;
+			}
 			$transition = $this->authorizer->can( $user_id, TargetAbility::Send, $target ) ? Transition::Send : Transition::Submit;
-			$outcome    = $this->workflow->apply( $target->id, $transition, $user_id, null === $when ? array() : array( 'scheduled_at' => $when ) );
+			$args       = null === $when ? array() : array( 'scheduled_at' => $when );
+			if ( isset( $seen[ $target->id ] ) ) {
+				$args['seen_hash'] = $seen[ $target->id ];
+			}
+			$outcome = $this->workflow->apply( $target->id, $transition, $user_id, $args );
 			if ( $outcome->is_ok() ) {
 				$done[] = array(
 					'id'         => $target->id,
@@ -430,7 +474,12 @@ final class ItemsController extends Controller {
 		}
 
 		$available = array();
+		$is_event  = null !== $this->events && $this->events->is_event( $post->ID );
 		foreach ( $this->accounts->all() as $account ) {
+			// Accounts that make nothing but events are offered for events only.
+			if ( ! $is_event && null !== $this->events && $this->events->events_only( $account->id ) ) {
+				continue;
+			}
 			if ( ! in_array( $account->id, $used, true ) && $this->authorizer->can_create( $user_id, $account->id, $record > 0 ? $record : $post->ID ) ) {
 				$available[] = $account->to_public_array();
 			}
@@ -445,6 +494,8 @@ final class ItemsController extends Controller {
 				'source_id'          => $source,
 				'source_edit_url'    => $source > 0 && $can_edit ? (string) get_edit_post_link( $source, 'raw' ) : '',
 				'is_social_post'     => $social,
+				// Since 2.0.0: whether the shared post is an event of an events plugin.
+				'is_event'           => $is_event,
 				'title'              => TargetPresenter::item_title( $record > 0 ? $record : $post->ID ),
 				// The text of someone else's draft is content: only its editors and those who may view a target's content get it, and the latter read it from the target.
 				'text'               => $social && $can_edit ? $post->post_content : null,
@@ -493,6 +544,7 @@ final class ItemsController extends Controller {
 				'source_id'          => Records::source( $record ),
 				'source_edit_url'    => '',
 				'is_social_post'     => false,
+				'is_event'           => false,
 				'title'              => TargetPresenter::item_title( $record ),
 				'text'               => null,
 				'can_edit'           => false,

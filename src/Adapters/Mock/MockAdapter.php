@@ -114,6 +114,11 @@ final class MockAdapter implements Adapter, AuthStrategy {
 			image_types: array( 'image/jpeg', 'image/png', 'image/gif', 'image/webp' ),
 			video_types: array( 'video/mp4' ),
 			alt_limit: 1000,
+			// Instagram's shape rule, so the crop prompt can be tested without a real platform.
+			image_ratio_min: 0.8,
+			image_ratio_max: 1.91,
+			// Like Discord, so the embed fields can be tested without a real platform.
+			embeds: true,
 			can_edit: true,
 			can_delete: true,
 			async: true,
@@ -232,7 +237,7 @@ final class MockAdapter implements Adapter, AuthStrategy {
 	 * @return list<string> Problems.
 	 */
 	public function validate( Content $content ): array {
-		return Validator::problems( $content, $this->capabilities(), $content->text_with_link() );
+		return Validator::problems( $content, $this->capabilities(), $content->message_text() );
 	}
 
 	/**
@@ -245,7 +250,7 @@ final class MockAdapter implements Adapter, AuthStrategy {
 	 * @return PublishResult The outcome.
 	 */
 	public function publish( Content $content, Connection $connection ): PublishResult {
-		$text = $content->text_with_link();
+		$text = $content->message_text();
 		if ( str_contains( $text, '[fail]' ) ) {
 			return PublishResult::failed( Failure::permanent( __( 'The mock platform was told to fail.', 'social-dispatch' ) ) );
 		}
@@ -292,7 +297,7 @@ final class MockAdapter implements Adapter, AuthStrategy {
 	 */
 	public function edit( Target $target, Content $content, Connection $connection ): Result {
 		unset( $connection );
-		$text = $content->text_with_link();
+		$text = $content->message_text();
 		if ( str_contains( $text, '[fail-edit]' ) ) {
 			return Result::failed( Failure::permanent( __( 'The mock platform was told to refuse the edit.', 'social-dispatch' ) ) );
 		}

@@ -20,6 +20,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { platformFacts } from '../api';
 import { PlatformIcon } from './PlatformIcon';
 import { Counter } from './Counter';
+import { CroppedImage } from './MediaEdits';
 
 /**
  * The platforms with a layout of their own; any other platform gets the plain one.
@@ -85,10 +86,47 @@ function Avatar( { label } ) {
 }
 
 /**
+ * Tells whether an image is cropped for this account and can be drawn so.
+ *
+ * @param {Object} item The media item.
+ * @return {boolean} True when it has a crop, an address and its size.
+ */
+function cropped( item ) {
+	return Boolean(
+		item.edit && item.edit.crop && item.url && item.width && item.height
+	);
+}
+
+/**
+ * The picture in one tile: cropped when the image is cropped for the account.
+ *
+ * @param {Object} props      Component props.
+ * @param {Object} props.item The media item.
+ * @return {Element} The picture, or the file's name when there is none.
+ */
+function TileImage( { item } ) {
+	const alt = item.alt || item.title || '';
+	if ( cropped( item ) ) {
+		return (
+			<CroppedImage
+				item={ item }
+				crop={ item.edit.crop }
+				alt={ alt }
+				style={ { width: '100%', height: '100%' } }
+			/>
+		);
+	}
+	if ( item.thumb ) {
+		return <img src={ item.thumb } alt={ alt } />;
+	}
+	return <span>{ item.title }</span>;
+}
+
+/**
  * Shows the media, as thumbnails in a grid of up to four.
  *
  * @param {Object}   props       Component props.
- * @param {Object[]} props.media The media, each with `id`, `thumb`, `title` and `alt`.
+ * @param {Object[]} props.media The media, each with `id`, `thumb`, `title` and `alt`, and `edit`, `url`, `width` and `height` when it is cropped.
  * @return {?Element} The grid; nothing without media.
  */
 function Media( { media } ) {
@@ -104,15 +142,18 @@ function Media( { media } ) {
 				<div
 					className="socdis-pv__tile"
 					key={ `${ item.id }-${ index }` }
+					// A cropped image shows in its new shape, as the platform will get it.
+					style={
+						cropped( item )
+							? {
+									aspectRatio: `${
+										item.edit.crop[ 2 ] * item.width
+									} / ${ item.edit.crop[ 3 ] * item.height }`,
+								}
+							: undefined
+					}
 				>
-					{ item.thumb ? (
-						<img
-							src={ item.thumb }
-							alt={ item.alt || item.title || '' }
-						/>
-					) : (
-						<span>{ item.title }</span>
-					) }
+					<TileImage item={ item } />
 					{ index === 3 && media.length > 4 && (
 						<span className="socdis-pv__more">
 							{ sprintf(
@@ -149,6 +190,45 @@ function LinkCard( { link, title } ) {
 }
 
 /**
+ * Shows a Discord embed: a card with a coloured edge, the title (a link when
+ * there is one), the description and the image. Since 1.5.0.
+ *
+ * @param {Object} props       Component props.
+ * @param {Object} props.embed The embed as sent: `title`, `description`, `url`, `color` (0xRRGGBB or null) and `image` (a media item or null).
+ * @return {Element} The card.
+ */
+function EmbedCard( { embed } ) {
+	const edge = Number.isInteger( embed.color )
+		? `#${ embed.color.toString( 16 ).padStart( 6, '0' ) }`
+		: undefined;
+	const title = embed.title.trim();
+	return (
+		<div
+			className="socdis-pv__embed"
+			style={ edge ? { borderInlineStartColor: edge } : undefined }
+		>
+			{ title && (
+				<strong
+					className={
+						embed.url
+							? 'socdis-pv__embed-title socdis-pv__embed-title--link'
+							: 'socdis-pv__embed-title'
+					}
+				>
+					{ title }
+				</strong>
+			) }
+			{ embed.description.trim() && (
+				<p className="socdis-pv__embed-text">
+					{ embed.description.trim() }
+				</p>
+			) }
+			{ embed.image && <Media media={ [ embed.image ] } /> }
+		</div>
+	);
+}
+
+/**
  * Shows the preview.
  *
  * @param {Object}   props          Component props.
@@ -158,6 +238,7 @@ function LinkCard( { link, title } ) {
  * @param {string}   props.link     The link that will be posted; empty for none.
  * @param {Object[]} props.media    The media that will be posted, each with `id`, `thumb`, `title` and `mime`.
  * @param {string}   props.title    The title of the shared WordPress post, for the link card; empty for a post written on its own.
+ * @param {?Object}  props.embed    The embed as sent, or null for none. Since 1.5.0.
  * @param {boolean}  props.counter  Whether to show how much of the platform's text limit is used; off where the text field beside it already does.
  * @return {Element} The preview.
  */
@@ -168,6 +249,7 @@ export function Preview( {
 	link,
 	media,
 	title = '',
+	embed = null,
 	counter = true,
 } ) {
 	const facts = platformFacts( platform );
@@ -243,8 +325,17 @@ export function Preview( {
 					<span className="socdis-muted">{ facts.name }</span>
 				</p>
 				{ body }
-				{ link && <p className="socdis-pv__link">{ link }</p> }
-				<Media media={ media } />
+				{ link && ! ( embed && embed.url === link ) && (
+					<p className="socdis-pv__link">{ link }</p>
+				) }
+				<Media
+					media={
+						embed && embed.image
+							? media.filter( ( item ) => item !== embed.image )
+							: media
+					}
+				/>
+				{ embed && <EmbedCard embed={ embed } /> }
 			</>
 		);
 	} else {
@@ -255,11 +346,25 @@ export function Preview( {
 				<div className="socdis-pv__column">
 					{ name }
 					{ body }
-					{ layout === 'discord' && link && (
-						<span className="socdis-pv__link">{ link }</span>
+					{ layout === 'discord' &&
+						link &&
+						! ( embed && embed.url === link ) && (
+							<span className="socdis-pv__link">{ link }</span>
+						) }
+					<Media
+						media={
+							layout === 'discord' && embed && embed.image
+								? media.filter(
+										( item ) => item !== embed.image
+									)
+								: media
+						}
+					/>
+					{ layout === 'discord' && embed ? (
+						<EmbedCard embed={ embed } />
+					) : (
+						card
 					) }
-					<Media media={ media } />
-					{ card }
 				</div>
 			</div>
 		);

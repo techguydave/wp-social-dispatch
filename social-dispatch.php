@@ -3,7 +3,7 @@
  * Plugin Name:       Social Dispatch
  * Plugin URI:        https://github.com/techguydave/wp-social-dispatch
  * Description:       Share posts to Facebook Pages, Instagram, Threads, Bluesky and Discord, with per-account permissions, approvals, scheduling and an audit log.
- * Version:           1.3.0
+ * Version:           2.0.0
  * Requires at least: 7.2
  * Requires PHP:      8.2
  * Author:            techguydave
@@ -38,7 +38,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * @since 0.1.0
  * @var string
  */
-const SOCDIS_VERSION = '1.3.0';
+const SOCDIS_VERSION = '2.0.0';
 
 /**
  * Absolute path to this file, used for activation hooks and asset URLs.

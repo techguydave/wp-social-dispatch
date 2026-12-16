@@ -16,6 +16,7 @@ tools/*/composer.lock linguist-generated=true -diff
 # Keep development files out of `git archive` exports. Release ZIPs are built
 # by bin/build-zip.sh from .distignore, which is the authoritative list.
 /.github export-ignore
+/.githooks export-ignore
 /.semgrep export-ignore
 /tests export-ignore
 /tools export-ignore

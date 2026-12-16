@@ -4,6 +4,8 @@
  *
  * See docs/ARCHITECTURE.md, section 9 and threat 18: grant changes and bulk
  * actions each have a sliding-window counter per user, kept in a transient.
+ * The same counter bounds how many refused grant changes of one user are
+ * written to the audit log (threat 19, since 2.0.0).
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -63,6 +65,14 @@ final class RateLimiter {
 	public const SETTINGS = 'settings';
 
 	/**
+	 * Bucket for the audit entries of refused grant changes: how many of one user's refusals are written down.
+	 *
+	 * @since 2.0.0
+	 * @var string
+	 */
+	public const REFUSALS = 'refusals';
+
+	/**
 	 * Requests allowed per window, by bucket.
 	 *
 	 * @since 0.2.0
@@ -74,6 +84,7 @@ final class RateLimiter {
 		self::CONNECT  => 10,
 		self::HEALTH   => 10,
 		self::SETTINGS => 10,
+		self::REFUSALS => 20,
 	);
 
 	/**

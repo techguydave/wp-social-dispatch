@@ -7,7 +7,9 @@
  * arguments before it asks that callback, and lists every route with its
  * arguments in the public index. This gate answers first, so a visitor who is
  * not logged in gets the same 401 from every address under the namespace,
- * whatever they send, and does not see the routes in the index.
+ * whatever they send, however they spell it and whichever way they ask
+ * (WordPress's batch route included), and does not see the routes in the
+ * index.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -42,7 +44,15 @@ final class Gate {
 	/**
 	 * Answers 401 to a logged-out request for anything under the plugin's namespace.
 	 *
+	 * The answer is a response, not an error object. WordPress turns an
+	 * error into a response for an ordinary request, but its batch route
+	 * (`/batch/v1`) hands this filter's answer on as it is to
+	 * `rest_post_dispatch`, where code may take nothing but a response:
+	 * WordPress 7's own does, so an error here ended a logged-out batch
+	 * request that named one of these addresses with a PHP error.
+	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 Answers with a response instead of an error object.
 	 *
 	 * @param mixed $result  An earlier filter's answer, or null.
 	 * @param mixed $server  The REST server.
@@ -53,7 +63,7 @@ final class Gate {
 		if ( null !== $result || ! $request instanceof WP_REST_Request || is_user_logged_in() ) {
 			return $result;
 		}
-		return self::in_namespace( $request->get_route() ) ? Controller::denied() : $result;
+		return self::in_namespace( $request->get_route() ) ? rest_convert_error_to_response( Controller::denied() ) : $result;
 	}
 
 	/**
@@ -89,13 +99,18 @@ final class Gate {
 	/**
 	 * Whether a route is the plugin's namespace or lies under it.
 	 *
+	 * Read the way WordPress matches a request to a route: without regard to
+	 * case, and with a line break allowed at the very end (its pattern is
+	 * `@^<route>$@i`). A stricter comparison here would let
+	 * `/SOCIAL-DISPATCH/v1/queue` past the gate and on to the route.
+	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 Matches as WordPress does, whatever the case of the address.
 	 *
 	 * @param string $route The route, such as "/social-dispatch/v1/queue".
 	 * @return bool True for the plugin's own routes.
 	 */
 	private static function in_namespace( string $route ): bool {
-		$base = '/' . Controller::REST_NAMESPACE;
-		return $base === $route || str_starts_with( $route, $base . '/' );
+		return 1 === preg_match( '@^/' . preg_quote( Controller::REST_NAMESPACE, '@' ) . '(?:/|$)@i', $route );
 	}
 }

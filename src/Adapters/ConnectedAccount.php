@@ -22,7 +22,7 @@ final class ConnectedAccount {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param string                $remote_id   The platform's ID for the account (Page ID, DID, webhook ID).
+	 * @param string                $remote_id   The platform's ID for the account (Page ID, DID, channel ID).
 	 * @param string                $remote_name Its handle or name, for display.
 	 * @param array<string, string> $credentials Tokens and the like. Stored encrypted, never returned.
 	 * @param int|null              $expires_at  When the credentials stop working, as a Unix time; null when they do not expire.

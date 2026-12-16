@@ -32,17 +32,43 @@ The platform-by-platform detail is in [PLATFORM-CAPABILITIES.md, "Differences fr
 18. **Notifications:** a published post leaves a notice inside WordPress but sends no email, to keep inboxes quiet. Notices appear on the Dashboard, post lists and the plugin's screens, not on every admin screen.
 19. **Previews are laid out like each platform** (since 1.3.0, at Dave's ask in Phase 11; before that they were a neutral card), but drawn from the plugin's own markup: no fonts, images, styles or link cards are loaded from the platforms, the account picture is the label's initials, and the only logos are the bundled single-colour icons, as the platforms' brand rules ask. Each preview says it is an approximation.
 20. **One pull request per phase**, not one per adapter, because each build session could push to a single branch.
+21. **Prepared images are kept for 30 days after their last use**, not deleted as soon as a post is sent. Instagram and Threads fetch the file from the site after the request, retries and "delete and repost" need it again, and an unchanged edit reuses the same file. They are removed at uninstall with the rest.
+22. **The media collection is a filter in the Media Library's list view only.** WordPress's grid view has no hook for an extra filter without replacing its script. In the plugin's own picker the collection is the first tab; a file uploaded there joins the collection once it is chosen.
+23. **A Discord embed has no link or image fields of its own.** It opens the account's link and shows the account's first image, so a post cannot point the card somewhere other than the text, and one image is not uploaded twice. One embed per message; no fields, footer, author or thumbnail (the owner chose an automatic card with editable fields, not an embed builder).
 
 ## CI and release
 
-21. **Build provenance attestation is skipped** because the repository is private; releases carry the ZIP, a checksum and an SBOM instead. CodeQL is replaced by ESLint, Semgrep and zizmor for the same reason ([CI.md](CI.md)).
-22. **The v0.1.0 release has an empty SBOM.** It was fixed for later releases; the published file cannot be replaced without re-tagging.
-23. **Sessions cannot push tags or start workflows.** A release is published by merging its version-bump pull request, which the owner does.
+24. **Build provenance attestation is skipped** because the repository is private; releases carry the ZIP, a checksum and an SBOM instead. CodeQL is replaced by ESLint, Semgrep and zizmor for the same reason ([CI.md](CI.md)).
+25. **The v0.1.0 release has an empty SBOM.** It was fixed for later releases; the published file cannot be replaced without re-tagging.
+26. **Sessions cannot push tags or start workflows.** A release is published by merging its version-bump pull request, which the owner does.
 
 ## Left open
 
-24. **Privacy tools.** The plugin does not register a personal-data exporter or eraser with WordPress. The audit log holds user IDs, login names and a hashed address, pruned after the retention period (30 days to 10 years, default 90).
-25. **Leftover Action Scheduler rows after uninstall** when no other plugin has Action Scheduler loaded at that moment. Nothing runs them.
-26. **A logged-in user with no rights who sends malformed arguments gets WordPress's `400`** instead of the uniform `403`. It reveals only argument names, which are documented.
-27. **Multisite is supported but lightly tested.** Tables, options and settings are per site and one key serves the network; the test suites run on a single site.
-28. **Translations.** Every string is translation-ready, but no translation ships.
+27. **Privacy tools.** The plugin does not register a personal-data exporter or eraser with WordPress. The audit log holds user IDs, login names and a hashed address, pruned after the retention period (30 days to 10 years, default 90).
+28. **Leftover Action Scheduler rows after uninstall** when no other plugin has Action Scheduler loaded at that moment. Nothing runs them.
+29. **A logged-in user with no rights who sends malformed arguments gets WordPress's `400`** instead of the uniform `403`. It reveals only argument names, which are documented.
+30. **Multisite is supported but lightly tested.** Tables, options and settings are per site and one key serves the network; the test suites run on a single site.
+31. **Translations.** Every string is translation-ready, but no translation ships.
+
+## Event sync (added after the brief, 2.0.0)
+
+Event sync was not in the original brief; the owner asked for it on 2026-12-15 for Discord, Facebook, Ride with GPS and Strava. Platform detail is in [PLATFORM-CAPABILITIES.md, "Events"](PLATFORM-CAPABILITIES.md#events-since-200).
+
+32. **Facebook and Strava events are not synced.** Neither has an official API that can make an event: Meta's Graph API cannot create Page events and removed its Groups API in 2024, and Strava's API has no event endpoints. Scraping or driving a browser is ruled out by the project's rules, so only Discord and Ride with GPS are built.
+33. **Discord is connected with a bot, and webhook accounts stop working (a breaking change, the owner's decision 2026-12-15).** A channel webhook cannot make events, so a Discord account is now a bot token and a channel ID: one account posts messages in the channel and makes events in its server. The webhook code is removed. An account connected with a webhook before 2.0.0 is not migrated, because a webhook cannot be turned into a bot: it cannot post, is marked "needs reconnecting" and keeps its permissions and history once reconnected with a bot. The bot cannot edit a message a webhook posted, and deletes one only with Manage Messages. An event shared to such an account can be made as an event, posted as a message, or both (the owner's decision); with both, one message is posted beside the event, or beside a whole series, and the choice cannot change while the share is live.
+34. **A repeating event becomes one platform event per date** (the owner's decision). Ride with GPS has no repeat rule and Discord's cannot hold an end date, so neither platform's own repeat is used. The next four dates are kept on the platform (a setting, 1 to 12) and a new one is made each day as dates pass; the series is approved once.
+35. **"Club account only" on Ride with GPS is by instruction, not enforced.** The plugin does not check that the token belongs to an organization, because the endpoint that would tell returns the club's member list, which the plugin has no reason to fetch. A personal token would make personal events.
+36. **Ride with GPS events are created public**, and an update never changes the visibility or, when the share names none, the routes, so changes made on Ride with GPS survive.
+37. **Events come from events plugins only** (Events Manager, The Events Calendar and Divi Events Extended, others through a hook). There is no event editor in the plugin, and nothing is read back from a platform: sync is one way.
+38. **Repeating events of The Events Calendar need its paid Pro add-on**, which could not be installed; its reader follows Pro's stored data as documented and is untested. Events Manager 7.10.1 was run on a test site against a scripted platform, never against Discord or Ride with GPS; The Events Calendar and Divi Events Extended (which needs the paid Divi theme) were read from their source code, not run. See "Items to confirm with live calls", items 14 to 16.
+39. **Ride with GPS has no bundled logo.** The icon set the plugin bundles (Simple Icons) has none, so its accounts show the generic icon.
+40. **A change saved in WordPress reaches the platform by itself only when the person saving holds Manage on the account.** Otherwise the update waits for approval (the owner's decision 2026-12-15): the people who hold Manage on the account are told by notice and email, and one of them presses "Approve the update" on the event's share screen. The review goes to Manage, not Approve, because Manage is the right that lets someone change a live post. There is no button to refuse an update: it stays unsent until someone approves it or the change is undone. A date removed in WordPress is removed from the platform only for someone who holds Delete.
+41. **Wording written for one account is kept, not rewritten, when the event changes** (the owner's decision 2026-12-15). The event's date, time and place are updated on that platform all the same, and a warning on the edit screen asks for the wording to be updated by hand. The warning is tied to the save: it shows once per change and browser tab, for five minutes after the save, and is not kept as a standing mark on the share. An event that its author chose to post as a message only is not updated by itself, like any other message.
+42. **A post's title goes out as its author typed it**, not as the theme shows it: WordPress's typographic quotes and dashes and the changes of `the_title` filters (a "Private:" prefix, a translation plugin) are not applied, because they come as HTML that a platform would show letter by letter.
+
+## Second hardening review (2.0.0)
+
+The review record is in [ARCHITECTURE.md, section 10](ARCHITECTURE.md#10-threat-model).
+
+43. **A social post's link to the post it announces is not checked after the fact.** From 1.2.0 until 2.0.0, someone who could edit a social post could change which post it announces through WordPress's custom-field handlers. 2.0.0 closes that, but a link changed that way before the update cannot be told from a genuine one, and the audit log shows nothing of it, because the change went through WordPress and not through the plugin. Existing records are left as they are.
+44. **The audit log does not record every refusal.** Refused attempts to change permissions by someone who may not are recorded in short and at most 20 a minute for one user, so that nobody can fill the log by asking. The request is refused every time all the same.

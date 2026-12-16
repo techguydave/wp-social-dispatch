@@ -24,20 +24,25 @@ final class Multipart {
 	 * Builds a body.
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 A field may hold a list, sent as one part per value under `name[]`; the fields' content type can be left out.
 	 *
-	 * @param array<string, string>                                               $fields Plain fields, by name.
-	 * @param array<string, array{filename: string, mime: string, bytes: string}> $files  Files, by field name.
-	 * @param string                                                              $boundary A boundary that does not occur in the content; random by default.
+	 * @param array<string, string|list<string>>                                  $fields     Plain fields, by name.
+	 * @param array<string, array{filename: string, mime: string, bytes: string}> $files      Files, by field name.
+	 * @param string                                                              $boundary   A boundary that does not occur in the content; random by default.
+	 * @param string                                                              $field_type The content type each plain field is sent with; empty for none, as a web form sends them.
 	 * @return array{body: string, content_type: string} The body and its Content-Type header.
 	 */
-	public static function build( array $fields, array $files, string $boundary = '' ): array {
+	public static function build( array $fields, array $files, string $boundary = '', string $field_type = 'application/json' ): array {
 		$boundary = '' === $boundary ? 'socdis-' . bin2hex( random_bytes( 16 ) ) : $boundary;
+		$type     = '' === $field_type ? '' : 'Content-Type: ' . self::quote( $field_type ) . "\r\n";
 		$body     = '';
 		foreach ( $fields as $name => $value ) {
-			$body .= '--' . $boundary . "\r\n"
-				. 'Content-Disposition: form-data; name="' . self::quote( $name ) . "\"\r\n"
-				. "Content-Type: application/json\r\n\r\n"
-				. $value . "\r\n";
+			foreach ( is_array( $value ) ? $value : array( $value ) as $one ) {
+				$body .= '--' . $boundary . "\r\n"
+					. 'Content-Disposition: form-data; name="' . self::quote( is_array( $value ) ? $name . '[]' : $name ) . "\"\r\n"
+					. $type . "\r\n"
+					. $one . "\r\n";
+			}
 		}
 		foreach ( $files as $name => $file ) {
 			$body .= '--' . $boundary . "\r\n"

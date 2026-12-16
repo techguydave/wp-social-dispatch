@@ -2,6 +2,13 @@
 /**
  * The edit and delete job handlers.
  *
+ * See docs/ARCHITECTURE.md, section 5: T14 to T19. They call the platform
+ * outside any database transaction and hand the result to the Workflow. A
+ * delete whose actor has lost the Delete right ends in `delete_failed`; a
+ * repost (T19) authorises the content its actor agreed to when asking
+ * (`remote_state.repost_hash`, since 2.0.0), so content changed in between is
+ * sent back for approval by the send job instead of going out.
+ *
  * @package SocialDispatch
  * @since   0.2.0
  */
@@ -19,6 +26,7 @@ use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Adapters\Result;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\Scrubber;
+use SocialDispatch\Events\EventSync;
 use SocialDispatch\Health\AccountMonitor;
 use SocialDispatch\Permissions\Action;
 use SocialDispatch\Targets\Target;
@@ -89,6 +97,7 @@ final class SyncJob {
 	 * @param AccountMonitor       $monitor  Account health.
 	 * @param AuditLog             $audit    The audit log.
 	 * @param Clock                $clock    Time source.
+	 * @param EventSync|null       $events   Changes and removes the events of an event target, one per date; since 2.0.0.
 	 */
 	public function __construct(
 		private readonly Workflow $workflow,
@@ -101,6 +110,7 @@ final class SyncJob {
 		private readonly AccountMonitor $monitor,
 		private readonly AuditLog $audit,
 		private readonly Clock $clock,
+		private readonly ?EventSync $events = null,
 	) {
 	}
 
@@ -121,6 +131,12 @@ final class SyncJob {
 			return;
 		}
 
+		// Asked before the right: on an account that is not connected nobody holds one, and "you may no longer manage posts" would be the wrong thing to tell the user and to write in the audit log.
+		if ( ! $this->auth->account_active( $target->account_id ) ) {
+			$this->end_edit( $target, $actor_id, self::not_connected() );
+			return;
+		}
+
 		if ( ! $this->auth->holds( $actor_id, $target->account_id, Action::Manage ) ) {
 			$this->audit->record( 'target.edit', 'denied', $actor_id, $target, array( 'reason' => 'right_revoked' ) );
 			$this->end_edit( $target, $actor_id, __( 'The change was not applied: the person who made it may no longer manage posts on this account.', 'social-dispatch' ) );
@@ -134,14 +150,17 @@ final class SyncJob {
 		}
 		list( $adapter, $connection ) = $ready;
 
-		$content  = $this->builder->build( $target );
+		$content  = $this->builder->build( $target, $adapter->capabilities() );
 		$problems = $adapter->validate( $content );
 		if ( array() !== $problems ) {
 			$this->end_edit( $target, $actor_id, implode( ' ', $problems ) );
 			return;
 		}
 
-		$failure = $adapter->edit( $target, $content, $connection )->failure;
+		// An event target has one event per date; EventSync works out which of them changed.
+		$failure = null !== $content->event && null !== $this->events
+			? $this->events->edit( $adapter, $target, $content, $connection, $actor_id )->failure
+			: $adapter->edit( $target, $content, $connection )->failure;
 		if ( null === $failure ) {
 			$this->end_edit( $target, $actor_id, null );
 			return;
@@ -170,6 +189,12 @@ final class SyncJob {
 		$actor_id = is_numeric( $actor_id ) ? (int) $actor_id : 0;
 		$repost   = true === $repost || 1 === $repost || '1' === $repost;
 		if ( null === $target || State::Deleting !== $target->state ) {
+			return;
+		}
+
+		// As for an edit: an account that is not connected is not a right its user lost.
+		if ( ! $this->auth->account_active( $target->account_id ) ) {
+			$this->fail_delete( $target, $actor_id, self::not_connected() );
 			return;
 		}
 
@@ -209,8 +234,9 @@ final class SyncJob {
 			return;
 		}
 
-		// T19, second half: the Workflow checks that the actor may still send or approve, and that the content is still valid.
-		$reposted = $this->workflow->record( $target->id, Transition::Repost, $actor_id );
+		// T19, second half: the Workflow checks that the actor may still send or approve and that the content is still valid, and authorises the content the actor agreed to when asking.
+		$agreed   = $target->remote_state['repost_hash'] ?? null;
+		$reposted = $this->workflow->record( $target->id, Transition::Repost, $actor_id, is_string( $agreed ) ? array( 'agreed_hash' => $agreed ) : array() );
 		if ( ! $reposted->is_ok() ) {
 			$this->audit->record( 'target.repost', 'error', $actor_id, $target, array( 'reason' => $reposted->reason ?? $reposted->status ) );
 			$this->targets->update_if_state( $target->id, State::Deleted, array( 'last_error' => __( 'The post was deleted but could not be sent again: you may no longer send or approve on this account, or its content is no longer valid.', 'social-dispatch' ) ) );
@@ -253,6 +279,10 @@ final class SyncJob {
 	 * @return Result The outcome.
 	 */
 	private function delete_remote( Adapter $adapter, Target $target, Connection $connection ): Result {
+		// Told by what was made, not by what the item is now: the events must go even if the WordPress event no longer exists.
+		if ( null !== $this->events && $this->events->tracks( $target->id ) ) {
+			return $this->events->delete( $adapter, $target, $connection );
+		}
 		if ( null === $target->remote_id || '' === $target->remote_id ) {
 			return Result::failed( Failure::permanent( __( 'This target has no record of a live post to delete.', 'social-dispatch' ) ) );
 		}
@@ -260,9 +290,21 @@ final class SyncJob {
 	}
 
 	/**
-	 * Finds the adapter and credentials for a target.
+	 * What a job stores when its account is no longer connected.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return string The reason, in user-safe words.
+	 */
+	private static function not_connected(): string {
+		return __( 'This account is not connected. Reconnect it and try again.', 'social-dispatch' );
+	}
+
+	/**
+	 * Finds the adapter and credentials for a target whose account is connected.
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 The callers check that the account is connected before they ask about rights, so this no longer does.
 	 *
 	 * @param Target $target The target.
 	 * @return array{0: Adapter, 1: Connection}|string Both, or why the job cannot run, in user-safe words.
@@ -270,11 +312,8 @@ final class SyncJob {
 	private function prepare( Target $target ): array|string {
 		$account = $this->accounts->find( $target->account_id );
 		$adapter = null === $account ? null : $this->registry->get( $account->platform );
-		if ( null === $account || null === $adapter ) {
+		if ( null === $adapter ) {
 			return __( 'This account\'s platform is not available on this site.', 'social-dispatch' );
-		}
-		if ( ! $account->is_active() ) {
-			return __( 'This account is not connected. Reconnect it and try again.', 'social-dispatch' );
 		}
 		$connection = $this->accounts->connection( $target->account_id );
 		if ( null === $connection ) {

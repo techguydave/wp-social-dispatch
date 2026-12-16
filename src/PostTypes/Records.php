@@ -6,7 +6,9 @@
  * point at that record. A standalone record is its own content. An attached
  * record announces another WordPress post (its source): it takes its text,
  * image and link from the source, and whoever may edit the source may edit it
- * (docs/ARCHITECTURE.md, section 2 and section 4.2).
+ * (docs/ARCHITECTURE.md, section 2 and section 4.2). Because the kind and the
+ * source decide whose content a record shows, the plugin's meta keys are
+ * protected: only the plugin's code writes them (since 2.0.0, threat 2).
  *
  * @package SocialDispatch
  * @since   1.2.0
@@ -59,14 +61,47 @@ final class Records {
 	public const ATTACHED = 'attached';
 
 	/**
-	 * Hooks the capability mapping that lets editors of a source edit its record.
+	 * The prefix of every meta key the plugin owns.
+	 *
+	 * @since 2.0.0
+	 * @var string
+	 */
+	public const META_PREFIX = 'socdis_';
+
+	/**
+	 * Hooks the capability mapping that lets editors of a source edit its record, and keeps the plugin's meta out of WordPress's own meta editors.
 	 *
 	 * @since 1.2.0
+	 * @since 2.0.0 Also protects the plugin's meta keys.
 	 *
 	 * @return void
 	 */
 	public static function register(): void {
 		add_filter( 'map_meta_cap', array( self::class, 'map_meta_cap' ), 10, 4 );
+		add_filter( 'is_protected_meta', array( self::class, 'protect_meta' ), 10, 2 );
+	}
+
+	/**
+	 * Marks the plugin's meta keys as protected, so only the plugin's own code writes them.
+	 *
+	 * A record's kind and source decide whose content it shows and who may
+	 * edit it, so they must never be typed in by a user. WordPress lets
+	 * anyone who may edit a post add, change and delete its unprotected meta:
+	 * through the Custom Fields form handlers of the edit screen (which run
+	 * whether or not the post type shows that box), `admin-ajax.php` and
+	 * XML-RPC. A protected key is refused by all of them, and the
+	 * `add_post_meta`, `edit_post_meta` and `delete_post_meta` capabilities
+	 * are denied for it. The plugin writes its meta with `update_post_meta()`
+	 * and `meta_input`, which ask nobody.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param mixed $is_protected Whether WordPress or another filter already protects the key.
+	 * @param mixed $meta_key     The meta key.
+	 * @return mixed True for a key with the plugin's prefix, on any kind of object; otherwise `$is_protected` unchanged.
+	 */
+	public static function protect_meta( mixed $is_protected, mixed $meta_key ): mixed {
+		return is_string( $meta_key ) && str_starts_with( $meta_key, self::META_PREFIX ) ? true : $is_protected;
 	}
 
 	/**
@@ -130,7 +165,11 @@ final class Records {
 	/**
 	 * Finds the attached record of a post.
 	 *
+	 * Only a record of the attached kind counts: a source ID left on any
+	 * other record names nothing, as in `source()`.
+	 *
 	 * @since 1.2.0
+	 * @since 2.0.0 The record must be of the attached kind.
 	 *
 	 * @param int $source_id The announced post.
 	 * @return int The record's ID, in any status but auto-draft; 0 when the post has none.
@@ -148,11 +187,16 @@ final class Records {
 				'order'          => 'ASC',
 				'fields'         => 'ids',
 				'no_found_rows'  => true,
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- one indexed meta key per call, only when a share is opened or created.
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- two indexed meta keys per call, only when a share is opened or created.
 				'meta_query'     => array(
+					'relation' => 'AND',
 					array(
 						'key'   => self::SOURCE_META,
 						'value' => (string) $source_id,
+					),
+					array(
+						'key'   => self::KIND_META,
+						'value' => self::ATTACHED,
 					),
 				),
 			)

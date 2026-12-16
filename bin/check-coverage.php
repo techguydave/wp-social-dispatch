@@ -26,14 +26,17 @@ if ( 'cli' !== PHP_SAPI ) {
  * Minimum line coverage, in percent, for each directory relative to the repo root.
  *
  * These directories hold the permission, state machine and security rules,
- * where an untested line is an unverified rule.
+ * where an untested line is an unverified rule. Both stood at 100% when the
+ * floors were raised from 90 to 98 (2.0.0); raise them when the code allows,
+ * never lower them to make a build pass.
  *
  * @since 0.1.0
+ * @since 2.0.0 98% for both; it was 90%.
  * @var array<string, float>
  */
 const SOCDIS_COVERAGE_FLOORS = array(
-	'src/Permissions' => 90.0,
-	'src/Workflow'    => 90.0,
+	'src/Permissions' => 98.0,
+	'src/Workflow'    => 98.0,
 );
 
 $socdis_root   = dirname( __DIR__ );

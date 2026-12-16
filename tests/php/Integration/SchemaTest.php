@@ -51,9 +51,11 @@ final class SchemaTest extends WP_UnitTestCase {
 	public function test_unique_keys(): void {
 		$wpdb = Schema::db();
 		$keys = array(
-			Schema::targets()  => 'item_account',
-			Schema::accounts() => 'platform_remote',
-			Schema::grants()   => 'grant_unique',
+			Schema::targets()     => 'item_account',
+			Schema::accounts()    => 'platform_remote',
+			Schema::grants()      => 'grant_unique',
+			// Since 2.0.0: one row per date of an event on a target, so a date is never made twice.
+			Schema::occurrences() => 'target_occurrence',
 		);
 		foreach ( $keys as $table => $key ) {
 			$row = $wpdb->get_row( $wpdb->prepare( 'SHOW INDEX FROM %i WHERE Key_name = %s', $table, $key ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- schema check.

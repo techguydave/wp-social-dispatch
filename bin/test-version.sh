@@ -15,6 +15,23 @@
 #         PHP's version_compare() (what WordPress uses) ranks it above the
 #         current release and below the next one.
 #
+# Then, in a throwaway Git repository, the rules that tie the version and the
+# changelog to Conventional Commits 1.0.0 (bin/conventional-commits.php):
+#
+#   Rule: a commit message needs a known type, a colon, a space and a
+#         description; the body starts after one blank line; a breaking change
+#         is a "!" or an upper-case "BREAKING CHANGE:" footer.
+#   Rule: a breaking change is a major release, feat a minor one, fix a patch;
+#         the highest one among the commits since the last bump wins.
+#   Rule: commits of other types (docs, chore, ci and so on) release nothing
+#         and are not listed in the changelog.
+#   Rule: a named bump overrides what the commits call for.
+#   Rule: the new changelog section lists the commits since the last bump
+#         under headings by type, after the entries written by hand.
+#   Rule: a changelog entry carries the commit's details: the lines of its
+#         body up to the first heading, horizontal rule or footer, without
+#         HTML comments and attribution lines.
+#
 # Usage: bin/test-version.sh
 #
 # @package SocialDispatch\Tools
@@ -27,7 +44,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
 mkdir "${work}/bin"
-cp "${root}/bin/version.php" "${work}/bin/"
+cp "${root}/bin/version.php" "${root}/bin/conventional-commits.php" "${work}/bin/"
 
 cat > "${work}/social-dispatch.php" <<'PHP'
 <?php
@@ -203,6 +220,186 @@ expect_fail "a release with no recorded change is refused" bump patch
 add_entry Fixed "Fix three."
 expect_ok "a patch release" bump patch
 expect_version 1.3.1
+
+# ---------------------------------------------------------------------------
+# Conventional Commits: the message rules.
+# ---------------------------------------------------------------------------
+
+# lint <message>: checks one message the way a pull request title is checked.
+lint() {
+	printf '%s' "$1" | php "${work}/bin/conventional-commits.php" lint-stdin > /dev/null 2>&1
+}
+
+# Rule: type, optional scope, optional "!", colon, space, description.
+for message in \
+	'feat: add a retry button' \
+	'fix(queue): keep the schedule when a post is edited' \
+	'feat!: remove the old queue route' \
+	'feat(rest-api)!: rename a field' \
+	'Docs: correct spelling of CHANGELOG' \
+	$'fix: prevent racing of requests\n\nIntroduce a request id.\n\nReviewed-by: Z\nRefs: #123' \
+	$'feat: allow one thing\n\nBREAKING CHANGE: the other thing is gone' \
+	$'chore: drop a tool\n\nBREAKING-CHANGE: hyphen form' \
+	'revert: let us never again speak of the noodle incident' \
+	'Merge pull request #40 from techguydave/dev'; do
+	lint "${message}" || fail "a valid message was refused: ${message%%$'\n'*}"
+done
+for message in \
+	'Add a retry button' \
+	'feet: add a retry button' \
+	'feat:add a retry button' \
+	'feat: ' \
+	'feat (queue): add a retry button' \
+	'feat(the queue): add a retry button' \
+	'feat(): add a retry button' \
+	'Revert "feat: add a retry button"' \
+	$'feat: add a retry button\nbody without a blank line' \
+	$'feat: add a thing\n\nbreaking change: lower case is not a breaking change footer' \
+	$'feat: add a thing\n\nBREAKING CHANGE:' \
+	''; do
+	if lint "${message}"; then
+		fail "an invalid message was accepted: ${message%%$'\n'*}"
+	fi
+done
+
+# Rule: the commit-msg hook ignores what Git itself strips from the message.
+printf 'fix: one thing\n\n# Please enter the commit message\n# ------------------------ >8 ------------------------\ndiff --git a/x b/x\n' > "${work}/msg"
+php "${work}/bin/conventional-commits.php" lint-file "${work}/msg" > /dev/null 2>&1 || fail "comment lines in a commit message file must be ignored"
+printf 'one thing\n' > "${work}/msg"
+if php "${work}/bin/conventional-commits.php" lint-file "${work}/msg" > /dev/null 2>&1; then
+	fail "the commit-msg hook must refuse a message without a type"
+fi
+
+# ---------------------------------------------------------------------------
+# Conventional Commits: the version and the changelog come from the commits.
+# ---------------------------------------------------------------------------
+
+# Runs Git in the throwaway repository, never signing and never asking who you are.
+g() {
+	git -C "${work}" -c user.name=Test -c user.email=test@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"
+}
+
+# commit <message>: records an empty commit with this message.
+commit() {
+	g commit --quiet --allow-empty -m "$1"
+}
+
+# release_commit: commits the bumped files, as a version bump pull request does.
+release_commit() {
+	g add -A
+	g commit --quiet -m "chore(release): $(v current)"
+}
+
+# expect_next <version> [args...]: `next` must print this version and change no file.
+expect_next() {
+	local want="$1" got
+	shift
+	got="$(v next "$@" 2> /dev/null || true)"
+	[[ "${got}" == "${want}" ]] || fail "expected next $* to be ${want}, got '${got}'"
+	[[ -z "$(g status --porcelain)" ]] || fail "next $* must not change a file"
+}
+
+g init --quiet --initial-branch=dev
+g add -A
+g commit --quiet -m "Bump version to 1.3.1"
+
+# Rule: commits of other types release nothing.
+commit "docs: explain the hook"
+commit "chore: tidy up"
+commit "ci(deps): bump an action"
+expect_fail "nothing to release without a feat, fix or breaking change" bump
+expect_fail "no first beta without a feat, fix or breaking change" bump beta
+
+# Rule: fix is a patch.
+commit "fix: keep the schedule when a post is edited (#41)"
+expect_next 1.3.2
+# Rule: feat is a minor release, and the highest level wins.
+# Rule: a changelog entry carries the commit's details (here the body a squash merge takes from a pull request).
+commit $'feat(queue): add a retry button (#42)\n\n<!-- claude-projects-attribution: {"github_login":"someone"} -->\n_Requested by **Someone** · [project thread](https://example.invalid)_\n\nA failed post now has a **Retry** button in its row.\n\n- It keeps the schedule.\n- Posts #1 and #2 are retried together.\n\n## Checked\n\n- Not part of the changelog.\n\nCo-authored-by: Someone <someone@example.invalid>'
+commit $'fix(security): escape the account name (#43)\n\nThe name is now escaped wherever it is shown.\n\nRefs: #40\nCo-authored-by: Someone <someone@example.invalid>'
+commit "Not a conventional message"
+expect_next 1.4.0
+expect_next 1.4.0-beta.1 beta
+# Rule: a named bump overrides what the commits call for.
+expect_next 1.3.2 patch
+v next patch 2>&1 > /dev/null | grep -q 'warning: the commits call for a minor release (1.4.0)' || fail "a named bump below what the commits call for must warn"
+v next 2>&1 > /dev/null | grep -q 'Not a conventional message' || fail "a commit that is not conventional must be named in a warning"
+
+# Rule: the new section lists the commits under headings by type, after hand-written entries.
+add_entry Added "Written by hand."
+expect_ok "bump from the commits" bump
+expect_version 1.4.0
+expected="$(cat <<'MD'
+## [1.4.0] - DATE
+
+### Added
+
+- Written by hand.
+- **queue:** add a retry button.
+  A failed post now has a **Retry** button in its row.
+  - It keeps the schedule.
+  - Posts #1 and #2 are retried together.
+
+### Fixed
+
+- Keep the schedule when a post is edited
+
+### Security
+
+- Escape the account name.
+  The name is now escaped wherever it is shown.
+
+MD
+)"
+actual="$(sed -E 's/^(## \[1\.4\.0\] - ).*/\1DATE/' "${work}/CHANGELOG.md" | awk '/^## \[1\.4\.0\]/ { on = 1 } /^## \[1\.3\.1\]/ { on = 0 } on')"
+if [[ "${actual}" != "${expected}" ]]; then
+	fail "the changelog section must be generated from the commits"
+	diff <(echo "${expected}") <(echo "${actual}") >&2 || true
+fi
+release_commit
+
+# Rule: a breaking change is a major release, by "!" or by footer, whatever the type.
+commit "fix: one more fix"
+commit $'refactor(rest-api): rename a field\n\nThe old name was misleading.\n\nBREAKING CHANGE: the `when` field of GET /queue is now `scheduled_at`\nin every response.\nRefs: #50'
+expect_next 2.0.0
+commit "feat!: remove the old queue route"
+expect_next 2.0.0-rc.1 rc
+# Rule: a named bump overrides what the commits call for (a minor release instead of a major one).
+expect_ok "a named minor bump despite a breaking change" bump minor
+expect_version 1.5.0
+grep -qxF -- '- **rest-api:** the `when` field of GET /queue is now `scheduled_at` in every response.' "${work}/CHANGELOG.md" || fail "a BREAKING CHANGE footer must be listed with its own text"
+grep -qxF -- '- Remove the old queue route' "${work}/CHANGELOG.md" || fail "a breaking change marked with ! must be listed with its description"
+[[ "$(grep -n -m1 '^### ' "${work}/CHANGELOG.md" | cut -d: -f2)" == "### Breaking changes" ]] || fail "breaking changes must be listed first"
+release_commit
+
+# Rule: in a pre-release, each bump lists only the commits since the previous one.
+commit "feat: first feature"
+expect_ok "first beta from the commits" bump beta
+expect_version 1.6.0-beta.1
+release_commit
+expect_fail "a pre-release cannot be bumped without saying how" bump
+expect_fail "no next beta without a change" bump beta
+commit $'fix: a fix found in the beta\n\nDetails of the beta fix.'
+expect_ok "next beta" bump beta
+expect_version 1.6.0-beta.2
+release_commit
+commit "docs: nothing users see"
+commit "fix: a last fix"
+expect_ok "the final version" bump patch
+expect_version 1.6.0
+[[ "$(grep -c -e '- First feature' -e '- A fix found in the beta' -e '- A last fix' "${work}/CHANGELOG.md")" == "3" ]] || fail "the final section must hold each pre-release entry once"
+grep -q 'Nothing users see' "${work}/CHANGELOG.md" && fail "a docs commit must not be listed in the changelog"
+# Rule: details stay under their entry when pre-release sections are folded into the final one.
+grep -A1 -e '^- A fix found in the beta\.$' "${work}/CHANGELOG.md" | grep -qx '  Details of the beta fix\.' || fail "the details of a pre-release entry must follow it in the final section"
+release_commit
+
+# Rule: another repository and revision can be named (how CI replays a bump on a copy of the files).
+copy="$(mktemp -d)"
+cp -r "${work}/bin" "${work}/social-dispatch.php" "${work}/readme.txt" "${work}/package.json" "${work}/CHANGELOG.md" "${copy}/"
+commit "feat: a feature after the copy was made"
+got="$(SOCDIS_VERSION_REPO="${work}" SOCDIS_VERSION_REV=HEAD php "${copy}/bin/version.php" next 2> /dev/null || true)"
+[[ "${got}" == "1.7.0" ]] || fail "expected the copy to read the commits of the named repository, got '${got}'"
+rm -rf "${copy}"
 
 if [[ "${failures}" -gt 0 ]]; then
 	echo "version tests: ${failures} failed" >&2

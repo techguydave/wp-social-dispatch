@@ -57,7 +57,8 @@ interface AuthStrategy {
 	/**
 	 * How to set this platform up, for the connect form.
 	 *
-	 * The same steps as the platform's README section, so nobody has to
+	 * The same steps as the platform's section of
+	 * docs/CONNECTING-ACCOUNTS.md, so nobody has to
 	 * leave the screen to find them. Plain text only: the form escapes it.
 	 *
 	 * @since 0.2.0
