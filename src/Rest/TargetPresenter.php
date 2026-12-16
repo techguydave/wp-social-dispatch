@@ -126,8 +126,8 @@ final class TargetPresenter {
 			// So the screen can say why a live post offers no edit, instead of just showing no button.
 			'platform_can_edit' => null !== $adapter && $adapter->capabilities()->can_edit,
 			'deletes_left'      => null === $account ? null : self::deletes_left( $account->health ),
-			// Since 1.5.0: what an embed's title and description show when the author leaves them alone.
-			'embed_defaults'    => null !== $adapter && $adapter->capabilities()->embeds ? ContentBuilder::link_card( $content['link'] ) : null,
+			// Since 1.5.0: what an embed's title and description show when the author leaves them alone. Since 2.0.1 only a post visitors can open, or the shared post itself, fills them (threat 20).
+			'embed_defaults'    => null !== $adapter && $adapter->capabilities()->embeds ? ContentBuilder::link_card( $content['link'], Records::content_post( $target->item_id ) ) : null,
 			'item_status'       => ItemState::of( $target->item_id ),
 			// Since 2.0.0: for a target that makes an event, its dates and whether the platform is behind; otherwise null.
 			'event'             => null === $this->events ? null : $this->events->summary( $target, $user_id ),

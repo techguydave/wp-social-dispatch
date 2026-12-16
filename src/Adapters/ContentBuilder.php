@@ -13,6 +13,7 @@ namespace SocialDispatch\Adapters;
 use SocialDispatch\Events\EventContent;
 use SocialDispatch\Media\ImageEdit;
 use SocialDispatch\Media\Preparer;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\Targets\EffectiveContent;
 use SocialDispatch\Targets\Target;
 
@@ -115,7 +116,7 @@ final class ContentBuilder {
 			$media[] = $item;
 		}
 
-		$card  = self::link_card( $resolved['link'] );
+		$card  = self::link_card( $resolved['link'], Records::content_post( $target->item_id ) );
 		$embed = null;
 		// An event is not a message, so it carries no embed; a message that goes out beside it does.
 		if ( isset( $resolved['embed'] ) && ! isset( $resolved['event'] ) ) {
@@ -148,16 +149,28 @@ final class ContentBuilder {
 	/**
 	 * Describes a link for a link card or an embed.
 	 *
-	 * @since 1.5.0
+	 * The link is the author's to set, and WordPress reads an address such
+	 * as `?p=123` as any post of any type. So a post describes itself only
+	 * when every visitor could open it: published, without a password, and of
+	 * a type the site shows. A reusable block, a form entry or somebody
+	 * else's social post is published too, and is nobody's to read through a
+	 * card (threat 20). The post the target itself shares is let through
+	 * whatever its type, because whoever sees the target sees that post
+	 * already: an events plugin's repeating event, for one, is of a type
+	 * that has no page.
 	 *
-	 * @param string $link The link.
-	 * @return array{title: string, description: string} The title and a short description; empty strings when the link is not a published post of this site.
+	 * @since 1.5.0
+	 * @since 2.0.1 Takes the shared post, and describes no other post that visitors cannot open.
+	 *
+	 * @param string $link   The link.
+	 * @param int    $shared The post the target shares (`Records::content_post()`); 0 when no target is at hand.
+	 * @return array{title: string, description: string} The title and a short description; empty strings when the link is not a published post of this site that visitors can open.
 	 */
-	public static function link_card( string $link ): array {
+	public static function link_card( string $link, int $shared = 0 ): array {
 		$post_id = '' === $link ? 0 : url_to_postid( $link );
 		$post    = $post_id > 0 ? get_post( $post_id ) : null;
 		// Only a published post of this site describes itself here; any other link is described by its own page.
-		if ( ! $post instanceof \WP_Post || 'publish' !== $post->post_status || '' !== $post->post_password ) {
+		if ( ! $post instanceof \WP_Post || 'publish' !== $post->post_status || '' !== $post->post_password || ( $post->ID !== $shared && ! is_post_publicly_viewable( $post ) ) ) {
 			return array(
 				'title'       => '',
 				'description' => '',
