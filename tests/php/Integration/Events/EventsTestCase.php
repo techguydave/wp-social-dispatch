@@ -13,6 +13,7 @@ namespace SocialDispatch\Tests\Integration\Events;
 use SocialDispatch\Adapters\Mock\MockAdapter;
 use SocialDispatch\Crypto\Secret;
 use SocialDispatch\Events\EventSync;
+use SocialDispatch\Events\LastSave;
 use SocialDispatch\Events\OccurrenceRepository;
 use SocialDispatch\Events\OccurrenceRow;
 use SocialDispatch\Events\Sources;
@@ -235,6 +236,25 @@ abstract class EventsTestCase extends IntegrationTestCase {
 		$target = $this->send( $id );
 		$this->assertSame( State::Sent, $target->state, (string) $target->last_error );
 		return $id;
+	}
+
+	/**
+	 * Runs the check of a saved event as the queue does a moment after a user saved it.
+	 *
+	 * A check acts only for whoever saved the event last (since 2.0.1), so
+	 * the save is written down first, as `EventWatcher::saved()` does. A test
+	 * that is about two people saving in turn saves the post itself and runs
+	 * the jobs by their hook.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param int $post The event post.
+	 * @param int $user The user who saved it; 0 for nobody in particular.
+	 * @return void
+	 */
+	protected function check( int $post, int $user ): void {
+		LastSave::note( Records::record_for( $post ), $user, time() );
+		do_action( 'socdis_job_events', $post, $user );
 	}
 
 	/**

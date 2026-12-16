@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Tests\Security;
 
+use SocialDispatch\Events\LastSave;
 use SocialDispatch\Events\UpdateRequests;
 use SocialDispatch\Notifications\NoticeStore;
 use SocialDispatch\Plugin;
@@ -523,7 +524,7 @@ final class RecordMetaTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Threats 2 and 7 (since 2.0.1): what the plugin writes about a record is read back as written although a row under a look-alike key is already there. WordPress updates whichever rows the database finds for a key, so an update would have gone into the look-alike row and left the real key without the note, and with it an event's request for approval would have been lost.
+	 * Threats 2 and 7 (since 2.0.1): what the plugin writes about a record is read back as written although a row under a look-alike key is already there. WordPress updates whichever rows the database finds for a key, so an update would have gone into the look-alike row and left the real key without the note, and with it an event's request for approval, or who saved it last, would have been lost.
 	 *
 	 * @since 2.0.1
 	 *
@@ -533,8 +534,23 @@ final class RecordMetaTest extends IntegrationTestCase {
 		$ids    = $this->own_share();
 		$target = Plugin::instance()->targets()->find( $ids['target'] );
 		$this->assertNotNull( $target );
-		// The same key in capital letters, which the database takes for the plugin's.
+		// The same keys in capital letters, which the database takes for the plugin's.
+		add_post_meta( $ids['record'], strtoupper( LastSave::META ), '{"by":' . $this->editor . ',"at":1}' );
 		add_post_meta( $ids['record'], strtoupper( UpdateRequests::META ), '{"' . $ids['target'] . '":{"by":' . $this->editor . ',"at":1}}' );
+
+		$this->assertNull( LastSave::of( $ids['record'] ), 'A look-alike row is not the note.' );
+		LastSave::note( $ids['record'], $this->author, 100 );
+		wp_cache_flush();
+		$this->assertSame(
+			array(
+				'by' => $this->author,
+				'at' => 100,
+			),
+			LastSave::of( $ids['record'] )
+		);
+		LastSave::note( $ids['record'], $this->editor, 200 );
+		wp_cache_flush();
+		$this->assertSame( 200, LastSave::of( $ids['record'] )['at'] ?? null, 'Nor does the second write go astray.' );
 
 		$this->assertNull( UpdateRequests::find( $target ), 'A look-alike row is no request.' );
 		$this->assertTrue( UpdateRequests::open( $target, $this->author, 300 ) );

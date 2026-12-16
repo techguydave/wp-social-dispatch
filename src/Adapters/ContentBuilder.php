@@ -57,6 +57,19 @@ final class ContentBuilder {
 	}
 
 	/**
+	 * Tells whether a target that is being edited still has the content its edit was agreed for.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param Target $target The target, in `syncing_edit`.
+	 * @param int    $now    The current Unix time.
+	 * @return bool False when the content changed after the edit was agreed (`EffectiveContent::stands()`).
+	 */
+	public function edit_stands( Target $target, int $now ): bool {
+		return $this->effective->stands( $target, ( $target->remote_state ?? array() )['edit'] ?? null, $now );
+	}
+
+	/**
 	 * The message that goes out beside a target's event, where its author chose both an event and a message.
 	 *
 	 * It is the post the target would be as a message alone: the same link,

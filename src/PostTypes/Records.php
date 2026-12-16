@@ -105,7 +105,7 @@ final class Records {
 	 * `add_post_meta`, `edit_post_meta` and `delete_post_meta` capabilities
 	 * are denied for it. The plugin's own writes ask nobody: `meta_input` on
 	 * a record that is new, and, where a value changes later, a delete
-	 * followed by an add (`UpdateRequests`). They never update:
+	 * followed by an add (`LastSave`, `UpdateRequests`). They never update:
 	 * WordPress updates whichever rows the database finds for a key, look-alike
 	 * rows included, and would leave the row under the real key as it was.
 	 *

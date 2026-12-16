@@ -176,6 +176,21 @@ final class Recorder implements AuditSink, JobQueue, TransitionListener, Content
 	/**
 	 * {@inheritDoc}
 	 *
+	 * @since 2.0.1
+	 *
+	 * @param Target $target Target.
+	 * @return array{hash: string, dates: array<int|string, array{0: int, 1: int}>} The hash, and one date so the tests can see it kept.
+	 */
+	public function snapshot( Target $target ): array {
+		return array(
+			'hash'  => $this->hash( $target ),
+			'dates' => array( 'single' => array( 10, 20 ) ),
+		);
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
 	 * @since 0.2.0
 	 *
 	 * @param Target $target Target.

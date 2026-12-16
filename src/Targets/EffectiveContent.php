@@ -153,6 +153,67 @@ final class EffectiveContent implements ContentInspector {
 	/**
 	 * {@inheritDoc}
 	 *
+	 * The dates stand beside the hash because a series' hash leaves them
+	 * out, so that new dates go out under the approval the series has. An
+	 * edit of what is live is another matter: it moves and removes dates,
+	 * and may only do so as far as its giver saw.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param Target   $target The target.
+	 * @param int|null $now    The current Unix time; null for the system clock.
+	 * @return array{hash: string, dates: array<int|string, array{0: int, 1: int}>} The content's hash and, for an event, the start and end of each of its dates by the date's key.
+	 */
+	public function snapshot( Target $target, ?int $now = null ): array {
+		$dates   = array();
+		$details = null === $this->events ? null : $this->events->details( $target, $now );
+		foreach ( null === $details ? array() : $details->occurrences as $occurrence ) {
+			$dates[ $occurrence->key ] = array( $occurrence->start, $occurrence->end );
+		}
+		return array(
+			'hash'  => $this->hash( $target ),
+			'dates' => $dates,
+		);
+	}
+
+	/**
+	 * Tells whether a target's content is still what an edit of its live post was agreed for.
+	 *
+	 * The content must hash as it did, and every date the event had must be
+	 * when it was. A date that is no longer listed has either begun, which is
+	 * only time passing (a series lists what is to come), or was taken away,
+	 * which is a change. A date that is new is not one: a series' dates go
+	 * out under the approval it has.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param Target $target The target, as it is now.
+	 * @param mixed  $agreed What `snapshot()` gave when the edit was agreed, as stored with the edit; anything else for an edit queued before 2.0.1.
+	 * @param int    $now    The current Unix time.
+	 * @return bool False when the content changed since; true when it stands, and for an edit that names no content.
+	 */
+	public function stands( Target $target, mixed $agreed, int $now ): bool {
+		if ( ! is_array( $agreed ) || ! is_string( $agreed['hash'] ?? null ) ) {
+			return true;
+		}
+		$current = $this->snapshot( $target, $now );
+		if ( ! hash_equals( $agreed['hash'], $current['hash'] ) ) {
+			return false;
+		}
+		foreach ( is_array( $agreed['dates'] ?? null ) ? $agreed['dates'] : array() as $key => $span ) {
+			$start = is_array( $span ) ? Schema::int( $span[0] ?? 0 ) : 0;
+			$end   = is_array( $span ) ? Schema::int( $span[1] ?? 0 ) : 0;
+			$date  = $current['dates'][ $key ] ?? null;
+			if ( null === $date ? $start > $now : array( $start, $end ) !== $date ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
 	 * @since 0.2.0
 	 *
 	 * @param Target $target The target.

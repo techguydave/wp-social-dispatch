@@ -470,7 +470,11 @@ final class Workflow {
 				}
 				$changes = array(
 					'override'     => $override,
-					'remote_state' => array( 'previous_override' => $target->override ),
+					'remote_state' => array(
+						'previous_override' => $target->override,
+						// Since 2.0.1: what this edit is for, and when it was agreed. The job carries it out later, perhaps hours later on another try, and does not send what somebody else changed in between (threat 6).
+						'edit'              => $this->content->snapshot( $target->with_override( $override ) ) + array( 'at' => $now ),
+					),
 				);
 				$jobs[]  = array( 'edit', $actor_id );
 				break;

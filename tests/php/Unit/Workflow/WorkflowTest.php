@@ -607,7 +607,19 @@ final class WorkflowTest extends TestCase {
 		$target = $this->stored();
 		$this->assertSame( State::SyncingEdit, $target->state );
 		$this->assertSame( array( 'text' => 'new' ), $target->override );
-		$this->assertSame( array( 'previous_override' => array( 'text' => 'hi' ) ), $target->remote_state );
+		$this->assertSame(
+			array(
+				'previous_override' => array( 'text' => 'hi' ),
+				// Since 2.0.1 (threat 6): the content this edit is for, which is the content with the change, its dates, and when it was agreed.
+				'edit'              => array(
+					'hash'  => $this->rec->hash( $target ),
+					'dates' => array( 'single' => array( 10, 20 ) ),
+					'at'    => $this->rec->now,
+				),
+			),
+			$target->remote_state
+		);
+		$this->assertNotSame( $this->rec->hash( $target->with_override( array( 'text' => 'hi' ) ) ), $target->remote_state['edit']['hash'], 'Not the content before the change.' );
 		$this->assertSame( array( 'edit:1:7' ), $this->rec->jobs );
 	}
 
