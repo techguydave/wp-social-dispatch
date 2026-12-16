@@ -517,8 +517,9 @@ final class Workflow {
 	 * @return array{changes: array<string, mixed>, jobs: list<array{0: string, 1: int, 2?: int|bool}>}|Outcome The plan, or a refusal.
 	 */
 	private function plan_repost( Target $target, int $actor_id, int $now, ?string $agreed = null ): array|Outcome {
-		$send    = $this->auth->holds( $actor_id, $target->account_id, Action::Send );
-		$approve = $send || $this->auth->holds( $actor_id, $target->account_id, Action::Approve );
+		$send = $this->auth->holds( $actor_id, $target->account_id, Action::Send );
+		// Through Approve alone the repost is an approval, which the different-approver rule keeps from the author of the content (threat 5). The request was checked for it. It is asked again here because the delete ran in the background, and the Send that let an author through may be gone by now (threat 7).
+		$approve = $send || ( $this->auth->holds( $actor_id, $target->account_id, Action::Approve ) && ! $this->auth->blocked_as_approver( $actor_id, $target ) );
 		if ( $actor_id <= 0 || ! $approve ) {
 			$this->audit->record( 'target.repost', 'denied', $actor_id, $target );
 			return Outcome::refused( Outcome::DENIED );

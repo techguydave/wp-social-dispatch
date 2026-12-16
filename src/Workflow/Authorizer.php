@@ -38,6 +38,17 @@ interface Authorizer {
 	public function can( int $user_id, TargetAbility $ability, Target $target ): bool;
 
 	/**
+	 * Whether the different-approver rule keeps the user from approving the target.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param int    $user_id The user.
+	 * @param Target $target  The target.
+	 * @return bool True when the target's account requires a different approver and the user wrote the target, or was the last to edit it as an author.
+	 */
+	public function blocked_as_approver( int $user_id, Target $target ): bool;
+
+	/**
 	 * Whether the user holds an action on an active account.
 	 *
 	 * @since 0.2.0

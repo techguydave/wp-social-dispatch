@@ -1204,6 +1204,29 @@ final class WorkflowTest extends TestCase {
 	}
 
 	/**
+	 * Threats 5 and 7, rule T19: through Approve alone the repost is an approval, so none is recorded for a user the different-approver rule keeps from approving the target, also when the Send that let them ask has gone while the delete ran. With Send the content is theirs to post.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_record_repost_follows_the_different_approver_rule(): void {
+		$this->auth->grant( self::AUTHOR, self::ACCOUNT, Action::Approve );
+		$this->auth->blocked[ self::AUTHOR ] = true;
+
+		$this->target( State::Deleted );
+		$this->assertSame( Outcome::DENIED, $this->workflow->record( 1, Transition::Repost, self::AUTHOR )->status );
+		$this->assertSame( State::Deleted, $this->stored()->state );
+		$this->assertSame( array( 'target.repost', 'denied' ), array_slice( $this->last_audit(), 0, 2 ) );
+		$this->assertSame( array(), $this->rec->jobs );
+
+		$this->auth->grant( self::AUTHOR, self::ACCOUNT, Action::Send );
+		$this->assertTrue( $this->workflow->record( 1, Transition::Repost, self::AUTHOR )->is_ok() );
+		$this->assertSame( 'send', $this->stored()->authorized_via );
+		$this->assertSame( State::Scheduled, $this->stored()->state );
+	}
+
+	/**
 	 * Threat 6, rule T19: the authorisation recorded after the delete is for the content the user agreed to post again, so a change made meanwhile is found by the send job (T9a); an older delete that kept no hash authorises the content as it is.
 	 *
 	 * @since 2.0.0

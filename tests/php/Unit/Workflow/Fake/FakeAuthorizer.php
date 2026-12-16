@@ -47,6 +47,14 @@ final class FakeAuthorizer implements Authorizer {
 	public array $creators = array();
 
 	/**
+	 * Users the different-approver rule keeps from approving, by user ID.
+	 *
+	 * @since 2.0.1
+	 * @var array<int, true>
+	 */
+	public array $blocked = array();
+
+	/**
 	 * Whether accounts are active.
 	 *
 	 * @since 0.2.0
@@ -97,6 +105,19 @@ final class FakeAuthorizer implements Authorizer {
 	 */
 	public function can( int $user_id, TargetAbility $ability, Target $target ): bool {
 		return isset( $this->abilities[ $user_id . ':' . $ability->value ] );
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param int    $user_id User.
+	 * @param Target $target  Target.
+	 * @return bool Whether the rule blocks the user.
+	 */
+	public function blocked_as_approver( int $user_id, Target $target ): bool {
+		return isset( $this->blocked[ $user_id ] );
 	}
 
 	/**
