@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-16
+
+### Security
+
+- Close the gaps found in the third security review.
+  A review of the whole plugin with Claude Code's `/security-review` found seven gaps. All are closed:
+  - A custom field whose name only looked like one of the plugin's own (written in capital letters, for example) could make a social post pass for the share of another post, or give away the title of a private post. Such names are now refused, and never read.
+  - A link card or a Discord card could show the title and the first lines of a published post that visitors cannot open. A link is now described only by the post being shared, or by a post every visitor can open.
+  - On a multisite network, someone who was taken off a site kept their rights on that site's accounts. Their rights now end at once and are removed, and rights can be given only to members of the site.
+  - When two people saved a live event shortly after one another, the change of someone without the Manage right could go out under the rights of someone who holds it. An update now goes out, or is sent for approval, only in the name of whoever saved last, and a change to a live post is sent as it was made or not at all.
+  - What a Discord card takes from the post, its title and excerpt, was not part of what is approved, so the card could change after approval. It is now. After the update, a Discord post with such a card that was approved and has not gone out yet asks for approval once more.
+  - With "Require a different approver" on, an author who held Approve and Delete, but not Send, could put their own change online through "Delete and repost". That now needs Send, or somebody else's approval.
+  - A request for a page of another site (for a Bluesky link card) could, for an address written in an unusual way, leave without being held to the address that had been checked. It is held to it now, and an address whose host ends in a dot is refused.
+
 ## [2.0.0] - 2026-12-16
 
 ### Breaking changes
