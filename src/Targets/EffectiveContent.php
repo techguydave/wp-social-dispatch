@@ -44,10 +44,15 @@ final class EffectiveContent implements ContentInspector {
 	/**
 	 * The resolved content: text, ordered media attachment IDs, alt text by attachment, and link.
 	 *
+	 * It is read from the posts as they are at that moment, so two calls for
+	 * one target need not agree: static analysis is told so.
+	 *
 	 * @since 0.2.0
 	 *
+	 * @phpstan-impure
+	 *
 	 * @param Target $target The target.
-	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>, embed?: array{title?: string, description?: string, color?: int}, event?: array<string, mixed>} The content; `edits` only when an image is converted or cropped, `embed` only when the message is sent as an embed, `event` only when the target makes an event.
+	 * @return array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>, embed?: array{title?: string, description?: string, color?: int}, event?: array<string, mixed>, embed_from?: array{title?: string, description?: string}} The content; `edits` only when an image is converted or cropped, `embed` only when the message is sent as an embed, `event` only when the target makes an event, `embed_from` only when an embed that goes out takes its title or description from a post.
 	 */
 	public function resolve( Target $target ): array {
 		$base     = self::base( $target->item_id );
@@ -96,7 +101,90 @@ final class EffectiveContent implements ContentInspector {
 		if ( null !== $event ) {
 			$resolved['event'] = $event;
 		}
+		// Since 2.0.1, only when an embed goes out (an event alone carries none) and takes its title or its description from a post: what the post says there is then part of what is approved (threat 6). Everything else keeps its hash.
+		$from = null === $embed || ( null !== $event && ! array_key_exists( 'message', $event ) ) ? array() : self::embed_from( $embed, $link, Records::content_post( $target->item_id ) );
+		if ( array() !== $from ) {
+			$resolved['embed_from'] = $from;
+		}
 		return $resolved;
+	}
+
+	/**
+	 * What an embed takes from the post behind its link: the fields its author left to follow the post.
+	 *
+	 * The description is named by a digest of the text it is cut from, not
+	 * by the cut itself. How many words make a description depends on the
+	 * language of the request (`wp_trim_words()`), and which shortcodes are
+	 * taken out of it on the plugins loaded for that request, while a hash
+	 * has to come out the same on a screen and in a queued job. So a change
+	 * to that text counts even where it is past what a card shows.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param array{title?: string, description?: string, color?: int} $embed  The embed's own settings (`Embed::settings()`).
+	 * @param string                                                   $link   The link the target posts.
+	 * @param int                                                      $shared The post the target shares (`Records::content_post()`).
+	 * @return array{title?: string, description?: string} The post's title as plain text, and the SHA-256 of the text its description is cut from; each only where the embed follows the post and the post has it.
+	 */
+	private static function embed_from( array $embed, string $link, int $shared ): array {
+		$post = isset( $embed['title'], $embed['description'] ) ? null : self::described_by( $link, $shared );
+		if ( null === $post ) {
+			return array();
+		}
+		$from   = array();
+		$title  = self::plain_title( $post );
+		$source = self::description_source( $post );
+		if ( ! isset( $embed['title'] ) && '' !== $title ) {
+			$from['title'] = $title;
+		}
+		if ( ! isset( $embed['description'] ) && '' !== $source ) {
+			$from['description'] = hash( 'sha256', $source );
+		}
+		return $from;
+	}
+
+	/**
+	 * The post of this site behind a link, when it is one that may describe the link in a card or an embed.
+	 *
+	 * The link is the author's to set, and WordPress reads an address such
+	 * as `?p=123` as any post of any type. So a post stands behind a link
+	 * only when every visitor could open it: published, without a password,
+	 * and of a type the site shows. A reusable block, a form entry or
+	 * somebody else's social post is published too, and is nobody's to read
+	 * through a card (threat 20). The post the target itself shares is let
+	 * through whatever its type and status, because whoever sees the target
+	 * sees that post already: an events plugin's repeating event, for one, is
+	 * of a type that has no page. Whether such a post is ready to be shown
+	 * in a card is for the caller to say (`ContentBuilder::link_card()`).
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param string $link   The link.
+	 * @param int    $shared The post the target shares (`Records::content_post()`); 0 when no target is at hand.
+	 * @return \WP_Post|null The post; null for any other link.
+	 */
+	public static function described_by( string $link, int $shared = 0 ): ?\WP_Post {
+		$post_id = '' === $link ? 0 : url_to_postid( $link );
+		$post    = $post_id > 0 ? get_post( $post_id ) : null;
+		if ( ! $post instanceof \WP_Post ) {
+			return null;
+		}
+		if ( $post->ID === $shared ) {
+			return $post;
+		}
+		return 'publish' === $post->post_status && '' === $post->post_password && is_post_publicly_viewable( $post ) ? $post : null;
+	}
+
+	/**
+	 * The text a post's description is cut from, for a link card or an embed.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param \WP_Post $post The post.
+	 * @return string Its excerpt as stored, or its content when it has no excerpt.
+	 */
+	public static function description_source( \WP_Post $post ): string {
+		return '' !== $post->post_excerpt ? $post->post_excerpt : $post->post_content;
 	}
 
 	/**

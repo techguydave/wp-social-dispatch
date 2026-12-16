@@ -98,9 +98,9 @@ final class ContentBuilder {
 	 *
 	 * @since 2.0.0
 	 *
-	 * @param array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>, embed?: array{title?: string, description?: string, color?: int}, event?: array<string, mixed>} $resolved The resolved content.
-	 * @param Target                                                                                                                                                                                                                 $target   The target.
-	 * @param Capabilities|null                                                                                                                                                                                                      $caps     The platform's rules.
+	 * @param array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>, embed?: array{title?: string, description?: string, color?: int}, event?: array<string, mixed>, embed_from?: array{title?: string, description?: string}} $resolved The resolved content.
+	 * @param Target                                                                                                                                                                                                                                                                           $target   The target.
+	 * @param Capabilities|null                                                                                                                                                                                                                                                                $caps     The platform's rules.
 	 * @return Content The content.
 	 */
 	private function make( array $resolved, Target $target, ?Capabilities $caps ): Content {
@@ -162,15 +162,10 @@ final class ContentBuilder {
 	/**
 	 * Describes a link for a link card or an embed.
 	 *
-	 * The link is the author's to set, and WordPress reads an address such
-	 * as `?p=123` as any post of any type. So a post describes itself only
-	 * when every visitor could open it: published, without a password, and of
-	 * a type the site shows. A reusable block, a form entry or somebody
-	 * else's social post is published too, and is nobody's to read through a
-	 * card (threat 20). The post the target itself shares is let through
-	 * whatever its type, because whoever sees the target sees that post
-	 * already: an events plugin's repeating event, for one, is of a type
-	 * that has no page.
+	 * Only a post that may describe the link does so (threat 20,
+	 * `EffectiveContent::described_by()`), and only once it has a page to
+	 * describe: the post a target shares is let through there before it is
+	 * published, and says nothing here until it is.
 	 *
 	 * @since 1.5.0
 	 * @since 2.0.1 Takes the shared post, and describes no other post that visitors cannot open.
@@ -180,10 +175,9 @@ final class ContentBuilder {
 	 * @return array{title: string, description: string} The title and a short description; empty strings when the link is not a published post of this site that visitors can open.
 	 */
 	public static function link_card( string $link, int $shared = 0 ): array {
-		$post_id = '' === $link ? 0 : url_to_postid( $link );
-		$post    = $post_id > 0 ? get_post( $post_id ) : null;
+		$post = EffectiveContent::described_by( $link, $shared );
 		// Only a published post of this site describes itself here; any other link is described by its own page.
-		if ( ! $post instanceof \WP_Post || 'publish' !== $post->post_status || '' !== $post->post_password || ( $post->ID !== $shared && ! is_post_publicly_viewable( $post ) ) ) {
+		if ( null === $post || 'publish' !== $post->post_status || '' !== $post->post_password ) {
 			return array(
 				'title'       => '',
 				'description' => '',
@@ -191,7 +185,7 @@ final class ContentBuilder {
 		}
 		return array(
 			'title'       => EffectiveContent::plain_title( $post ),
-			'description' => wp_trim_words( EffectiveContent::plain( strip_shortcodes( '' !== $post->post_excerpt ? $post->post_excerpt : $post->post_content ) ), 40, '…' ),
+			'description' => wp_trim_words( EffectiveContent::plain( strip_shortcodes( EffectiveContent::description_source( $post ) ) ), 40, '…' ),
 		);
 	}
 

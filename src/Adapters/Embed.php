@@ -15,8 +15,10 @@ namespace SocialDispatch\Adapters;
  *
  * A target turns the embed on by storing `embed` in its override; the fields
  * it leaves out follow the shared post (its title and excerpt), and the link
- * and image are the target's own link and first image. Discord's limits are in
- * docs/PLATFORM-CAPABILITIES.md.
+ * and image are the target's own link and first image. Since 2.0.1 what the
+ * embed takes from the post is approved with the rest: the resolved content
+ * names it as `embed_from` (`EffectiveContent::resolve()`). Discord's limits
+ * are in docs/PLATFORM-CAPABILITIES.md.
  *
  * @since 1.5.0
  */
@@ -89,8 +91,9 @@ final class Embed {
 	 * Reads the embed settings stored in a target's override.
 	 *
 	 * Used both to clean input and to read what is stored, so the content
-	 * hash covers exactly what is sent. Strings are not escaped here: they are
-	 * cleaned when stored (`OverrideInput`) and sent as JSON text.
+	 * hash covers these settings exactly as they are sent. Strings are not
+	 * escaped here: they are cleaned when stored (`OverrideInput`) and sent
+	 * as JSON text.
 	 *
 	 * @since 1.5.0
 	 *
