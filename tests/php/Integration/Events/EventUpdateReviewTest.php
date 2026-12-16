@@ -91,6 +91,20 @@ final class EventUpdateReviewTest extends EventsTestCase {
 	}
 
 	/**
+	 * Saves the event as a user, the way an edit screen does, without running the check that the save queues.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param int $user The saving user.
+	 * @param int $post The event post.
+	 * @return void
+	 */
+	private function save_as( int $user, int $post ): void {
+		wp_set_current_user( $user );
+		$this->assertSame( $post, wp_update_post( array( 'ID' => $post ) ) );
+	}
+
+	/**
 	 * A live event that the editor then moved by an hour.
 	 *
 	 * @since 2.0.0
@@ -103,7 +117,7 @@ final class EventUpdateReviewTest extends EventsTestCase {
 		( new NoticeStore() )->dismiss( $this->user );
 		reset_phpmailer_instance();
 		FakeEventSource::$dates[ $post ] = array( array( self::START + 3600, self::START + 9000 ) );
-		do_action( 'socdis_job_events', $post, $this->editor );
+		$this->check( $post, $this->editor );
 		return array( $post, $id );
 	}
 
@@ -150,7 +164,7 @@ final class EventUpdateReviewTest extends EventsTestCase {
 
 		// The editor saves again before anyone looked: the same request stands, and nobody is told twice.
 		FakeEventSource::$dates[ $post ] = array( array( self::START + 5400, self::START + 9000 ) );
-		do_action( 'socdis_job_events', $post, $this->editor );
+		$this->check( $post, $this->editor );
 		$this->assertCount( 1, self::notices( $this->manager ) );
 		$this->assertCount( count( $mailed ), self::mails() );
 	}
@@ -196,7 +210,7 @@ final class EventUpdateReviewTest extends EventsTestCase {
 
 		// The event is put back as it was: there is nothing left to approve.
 		FakeEventSource::$dates[ $post ] = array( array( self::START, self::START + 7200 ) );
-		do_action( 'socdis_job_events', $post, $this->editor );
+		$this->check( $post, $this->editor );
 		$this->assertNull( UpdateRequests::find( $this->target( $id ) ) );
 		$this->assertSame( array(), self::notices( $this->editor ) );
 	}
@@ -214,11 +228,148 @@ final class EventUpdateReviewTest extends EventsTestCase {
 		( new NoticeStore() )->dismiss( $this->user );
 
 		FakeEventSource::$dates[ $post ] = array( array( self::START + 3600, self::START + 9000 ) );
-		do_action( 'socdis_job_events', $post, $this->manager );
+		$this->check( $post, $this->manager );
 
 		$this->assertSame( State::SyncingEdit, $this->target( $id )->state );
 		$this->assertNull( UpdateRequests::find( $this->target( $id ) ) );
 		$this->assertSame( array(), self::notices( $this->manager ) );
 		$this->assertSame( array(), self::notices( $this->user ) );
+	}
+
+	/**
+	 * Rule (threat 7, since 2.0.1): a check speaks for the event as its user saved it. When someone without Manage saves after a Manage holder whose check has yet to run, that check sends nothing and asks for nothing; the later change waits for approval in its own name.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_a_later_save_without_manage_is_not_sent_by_an_earlier_check(): void {
+		$post = $this->event( array( array( self::START, self::START + 7200 ) ) );
+		$id   = $this->sent( $post );
+		( new NoticeStore() )->dismiss( $this->user );
+
+		// The manager saves; the check of that save runs a moment later.
+		$this->save_as( $this->manager, $post );
+		// Before it does, the editor moves the event.
+		FakeEventSource::$dates[ $post ] = array( array( self::START + 3600, self::START + 9000 ) );
+		$this->save_as( $this->editor, $post );
+
+		do_action( 'socdis_job_events', $post, $this->manager );
+		$this->assertSame( State::Sent, $this->target( $id )->state, 'The manager\'s check does not send what the editor changed after it.' );
+		$this->assertNull( UpdateRequests::find( $this->target( $id ) ), 'Nor does it ask for approval in the manager\'s name.' );
+
+		do_action( 'socdis_job_events', $post, $this->editor );
+		$this->assertSame( State::Sent, $this->target( $id )->state );
+		$request = UpdateRequests::find( $this->target( $id ) );
+		$this->assertNotNull( $request );
+		$this->assertSame( $this->editor, $request['by'] );
+		$this->assertSame( array(), FakeEventsAdapter::seen( 'edit' ) );
+		$this->assertCount( 1, self::notices( $this->manager ), 'The people who hold Manage are asked.' );
+	}
+
+	/**
+	 * Rule (Dave's decision 2026-12-15, kept in 2.0.1): the other way round nothing changed. A Manage holder who saves after someone else sends the event as it stands, and the earlier save's check leaves it to them.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_a_later_save_with_manage_sends_the_event_as_it_stands(): void {
+		$post = $this->event( array( array( self::START, self::START + 7200 ) ) );
+		$id   = $this->sent( $post );
+		( new NoticeStore() )->dismiss( $this->user );
+
+		FakeEventSource::$dates[ $post ] = array( array( self::START + 3600, self::START + 9000 ) );
+		$this->save_as( $this->editor, $post );
+		$this->save_as( $this->manager, $post );
+
+		do_action( 'socdis_job_events', $post, $this->editor );
+		$this->assertSame( State::Sent, $this->target( $id )->state );
+		$this->assertNull( UpdateRequests::find( $this->target( $id ) ), 'The manager saved after the editor, so there is nothing to ask the manager for.' );
+
+		do_action( 'socdis_job_events', $post, $this->manager );
+		$this->assertSame( State::SyncingEdit, $this->target( $id )->state );
+		do_action( 'socdis_job_edit', $id, $this->manager );
+		$this->assertSame( array( 'ev-1@' . ( self::START + 3600 ) ), FakeEventsAdapter::seen( 'edit' ) );
+		$this->assertSame( array(), self::notices( $this->manager ) );
+	}
+
+	/**
+	 * Rule (since 2.0.1): the screens say an update is on its way only to whoever saved last. Once someone else has saved, the earlier check will leave the event alone, so its user is no longer told that anything is coming.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_only_the_last_saver_is_told_the_update_is_on_its_way(): void {
+		$post = $this->event( array( array( self::START, self::START + 7200 ) ) );
+		$id   = $this->sent( $post );
+
+		FakeEventSource::$dates[ $post ] = array( array( self::START + 3600, self::START + 9000 ) );
+		$this->save_as( $this->manager, $post );
+		$told = self::body( $this->rest( $this->manager, 'GET', '/targets/' . $id ) )['event'] ?? null;
+		$this->assertIsArray( $told );
+		$this->assertTrue( $told['out_of_date'] ?? null );
+		$this->assertTrue( $told['sending'] ?? null, 'The manager saved last and holds Manage: the update goes out by itself.' );
+
+		$this->save_as( $this->editor, $post );
+		$told = self::body( $this->rest( $this->manager, 'GET', '/targets/' . $id ) )['event'] ?? null;
+		$this->assertIsArray( $told );
+		$this->assertTrue( $told['out_of_date'] ?? null );
+		$this->assertFalse( $told['sending'] ?? null, 'The editor saved after the manager, so nothing goes out in the manager\'s name.' );
+	}
+
+	/**
+	 * Rule (threat 6, since 2.0.1): an edit of a live event is for the event as it was when the edit was agreed. What someone else changes before the edit job runs, or runs again after a failure, is not sent with it: the edit ends as not applied, and the later save is then checked in its own name.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_an_edit_does_not_carry_what_changed_after_it_was_agreed(): void {
+		$post = $this->event( array( array( self::START, self::START + 7200 ) ) );
+		$id   = $this->sent( $post );
+		( new NoticeStore() )->dismiss( $this->user );
+
+		// The manager moves the event by an hour, and the check of that save starts the edit.
+		FakeEventSource::$dates[ $post ] = array( array( self::START + 3600, self::START + 9000 ) );
+		$this->save_as( $this->manager, $post );
+		do_action( 'socdis_job_events', $post, $this->manager );
+		$this->assertSame( State::SyncingEdit, $this->target( $id )->state );
+
+		// The platform is slow, so the edit will be tried again later.
+		FakeEventsAdapter::$failures['edit'] = array( Failure::retryable( 'Try again in a while.' ) );
+		do_action( 'socdis_job_edit', $id, $this->manager );
+		$this->assertSame( State::SyncingEdit, $this->target( $id )->state );
+		$this->assertSame( array(), FakeEventsAdapter::seen( 'edit' ) );
+
+		// Meanwhile the editor moves the event to the next day. Their check finds the target busy and leaves it.
+		FakeEventSource::$dates[ $post ] = array( array( self::START + DAY_IN_SECONDS, self::START + DAY_IN_SECONDS + 7200 ) );
+		$this->save_as( $this->editor, $post );
+		do_action( 'socdis_job_events', $post, $this->editor );
+		as_unschedule_all_actions( 'socdis_job_events', array( $post, $this->editor ), 'social-dispatch' );
+
+		// The second try of the manager's edit.
+		do_action( 'socdis_job_edit', $id, $this->manager );
+
+		$this->assertSame( array(), FakeEventsAdapter::seen( 'edit' ), 'The editor\'s date never reached the platform in the manager\'s name.' );
+		$target = $this->target( $id );
+		$this->assertSame( State::Sent, $target->state );
+		$this->assertStringContainsString( 'The change was not applied', (string) $target->last_error );
+		$this->assertContains(
+			array(
+				'event'  => 'target.edit',
+				'result' => 'denied',
+			),
+			$this->audit_events()
+		);
+
+		// Now that the target is free, the editor's save is checked again, and waits for approval like any other.
+		$this->assertTrue( as_has_scheduled_action( 'socdis_job_events', array( $post, $this->editor ), 'social-dispatch' ) );
+		do_action( 'socdis_job_events', $post, $this->editor );
+		$request = UpdateRequests::find( $this->target( $id ) );
+		$this->assertNotNull( $request );
+		$this->assertSame( $this->editor, $request['by'] );
+		$this->assertSame( array(), FakeEventsAdapter::seen( 'edit' ) );
 	}
 }

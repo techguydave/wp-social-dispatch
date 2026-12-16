@@ -58,6 +58,18 @@ final class ContentValidator implements ContentInspector {
 	}
 
 	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param Target $target The target, with the content the edit gives it.
+	 * @return array{hash: string, dates: array<int|string, array{0: int, 1: int}>} The content's hash and, for an event, its dates.
+	 */
+	public function snapshot( Target $target ): array {
+		return $this->effective->snapshot( $target );
+	}
+
+	/**
 	 * Says what is wrong with the target's content for its platform.
 	 *
 	 * @since 0.2.0

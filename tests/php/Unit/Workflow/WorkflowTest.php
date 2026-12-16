@@ -607,7 +607,19 @@ final class WorkflowTest extends TestCase {
 		$target = $this->stored();
 		$this->assertSame( State::SyncingEdit, $target->state );
 		$this->assertSame( array( 'text' => 'new' ), $target->override );
-		$this->assertSame( array( 'previous_override' => array( 'text' => 'hi' ) ), $target->remote_state );
+		$this->assertSame(
+			array(
+				'previous_override' => array( 'text' => 'hi' ),
+				// Since 2.0.1 (threat 6): the content this edit is for, which is the content with the change, its dates, and when it was agreed.
+				'edit'              => array(
+					'hash'  => $this->rec->hash( $target ),
+					'dates' => array( 'single' => array( 10, 20 ) ),
+					'at'    => $this->rec->now,
+				),
+			),
+			$target->remote_state
+		);
+		$this->assertNotSame( $this->rec->hash( $target->with_override( array( 'text' => 'hi' ) ) ), $target->remote_state['edit']['hash'], 'Not the content before the change.' );
 		$this->assertSame( array( 'edit:1:7' ), $this->rec->jobs );
 	}
 
@@ -1189,6 +1201,29 @@ final class WorkflowTest extends TestCase {
 		$this->target( State::Deleted );
 		$this->assertSame( Outcome::DENIED, $this->workflow->record( 1, Transition::Repost, 0 )->status );
 		$this->assertSame( State::Deleted, $this->stored()->state );
+	}
+
+	/**
+	 * Threats 5 and 7, rule T19: through Approve alone the repost is an approval, so none is recorded for a user the different-approver rule keeps from approving the target, also when the Send that let them ask has gone while the delete ran. With Send the content is theirs to post.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_record_repost_follows_the_different_approver_rule(): void {
+		$this->auth->grant( self::AUTHOR, self::ACCOUNT, Action::Approve );
+		$this->auth->blocked[ self::AUTHOR ] = true;
+
+		$this->target( State::Deleted );
+		$this->assertSame( Outcome::DENIED, $this->workflow->record( 1, Transition::Repost, self::AUTHOR )->status );
+		$this->assertSame( State::Deleted, $this->stored()->state );
+		$this->assertSame( array( 'target.repost', 'denied' ), array_slice( $this->last_audit(), 0, 2 ) );
+		$this->assertSame( array(), $this->rec->jobs );
+
+		$this->auth->grant( self::AUTHOR, self::ACCOUNT, Action::Send );
+		$this->assertTrue( $this->workflow->record( 1, Transition::Repost, self::AUTHOR )->is_ok() );
+		$this->assertSame( 'send', $this->stored()->authorized_via );
+		$this->assertSame( State::Scheduled, $this->stored()->state );
 	}
 
 	/**

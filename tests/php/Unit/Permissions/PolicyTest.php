@@ -83,6 +83,24 @@ final class PolicyTest extends TestCase {
 	}
 
 	/**
+	 * Example 8 and threat 5, for T19: through Approve alone, delete and repost is an approval of what is posted again, so the different-approver rule blocks it as well. With Send the user could post the content themselves, and a plain delete approves nothing.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_different_approver_rule_covers_repost_through_approve(): void {
+		$blocked   = self::context( array( 'blocked_as_approver' => true ) );
+		$approving = new GrantSet( Action::Create, Action::Approve, Action::Delete );
+		$sending   = new GrantSet( Action::Send, Action::Approve, Action::Delete );
+		$this->assertFalse( Policy::allows( $approving, TargetAbility::DeleteAndRepost, State::Sent, $blocked ) );
+		$this->assertTrue( Policy::allows( $approving, TargetAbility::DeleteAndRepost, State::Sent, self::context() ), 'Somebody else wrote it.' );
+		$this->assertTrue( Policy::allows( $sending, TargetAbility::DeleteAndRepost, State::Sent, $blocked ), 'Send posts one\'s own content.' );
+		$this->assertTrue( Policy::allows( new GrantSet( Action::Send, Action::Delete ), TargetAbility::DeleteAndRepost, State::Sent, $blocked ) );
+		$this->assertTrue( Policy::allows( $approving, TargetAbility::Delete, State::Sent, $blocked ), 'Deleting approves nothing.' );
+	}
+
+	/**
 	 * Rule: editing a sent post needs a platform that can edit; drafts do not.
 	 *
 	 * @since 0.2.0

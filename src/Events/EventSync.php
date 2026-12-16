@@ -229,6 +229,38 @@ final class EventSync {
 	}
 
 	/**
+	 * Tells whether a date has come back that the giver of an edit saw gone.
+	 *
+	 * An edit of a live event is for the event as it was when the edit was
+	 * agreed (`EffectiveContent::stands()` holds its dates to that). One case
+	 * only the platform's side can tell: a date that was taken away while its
+	 * event is still on the platform. The giver of the edit saw the event
+	 * without that date. When the date is listed again by the time the job
+	 * runs, whatever its hours, somebody put it back since, and the job would
+	 * write those hours to the event that is live (threat 6).
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param Target $target The target, with the edit it is syncing.
+	 * @param int    $now    The current Unix time.
+	 * @return bool True when the event lists a date again that the edit was agreed without, and that date still has an event on the platform.
+	 */
+	public function date_returned( Target $target, int $now ): bool {
+		$agreed  = ( $target->remote_state ?? array() )['edit'] ?? null;
+		$seen    = is_array( $agreed ) && is_array( $agreed['dates'] ?? null ) ? $agreed['dates'] : null;
+		$details = null === $seen ? null : $this->events->details( $target, $now );
+		if ( null === $seen || null === $details ) {
+			return false;
+		}
+		foreach ( $this->rows->for_target( $target->id ) as $row ) {
+			if ( self::exists( $row ) && $row->start > $now && ! isset( $seen[ $row->key ] ) && null !== $details->occurrence( $row->key ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * The daily job: gives every live repeating event its next dates.
 	 *
 	 * @since 2.0.0
@@ -366,8 +398,9 @@ final class EventSync {
 		$wording = $this->events->own_wording( $target );
 		$request = $behind ? UpdateRequests::find( $target ) : null;
 		$asker   = null === $request || $request['by'] <= 0 ? false : get_userdata( $request['by'] );
-		// The job a save queues sends the update for someone who holds Manage; until it has run, the screen says so instead of asking for anything.
-		$sending = $behind && $viewer_id > 0 && $this->auth->holds( $viewer_id, $target->account_id, Action::Manage ) && ActionSchedulerQueue::event_check_queued( Records::content_post( $target->item_id ), $viewer_id );
+		// The job a save queues sends the update for someone who holds Manage; until it has run, the screen says so instead of asking for anything. Since 2.0.1 that job acts only for whoever saved last, so only they are told it is on its way.
+		$saved   = $behind && $viewer_id > 0 ? LastSave::of( $target->item_id ) : null;
+		$sending = null !== $saved && $saved['by'] === $viewer_id && $this->auth->holds( $viewer_id, $target->account_id, Action::Manage ) && ActionSchedulerQueue::event_check_queued( Records::content_post( $target->item_id ), $viewer_id );
 		// Wording of the account's own stays as written when the event changes, so its author is asked to look at it.
 		$review = State::Sent === $target->state && array() !== $wording ? max( RecentChange::at( Records::content_post( $target->item_id ) ), $behind ? 1 : 0 ) : 0;
 		return array(

@@ -118,6 +118,7 @@ final class SyncJob {
 	 * Runs an edit job: pushes the target's new content to the live post (T15).
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.1 Sends nothing when the content is no longer what the edit was agreed for.
 	 *
 	 * @param mixed $target_id The target ID, as Action Scheduler stored it.
 	 * @param mixed $actor_id  The user who saved the edit.
@@ -140,6 +141,14 @@ final class SyncJob {
 		if ( ! $this->auth->holds( $actor_id, $target->account_id, Action::Manage ) ) {
 			$this->audit->record( 'target.edit', 'denied', $actor_id, $target, array( 'reason' => 'right_revoked' ) );
 			$this->end_edit( $target, $actor_id, __( 'The change was not applied: the person who made it may no longer manage posts on this account.', 'social-dispatch' ) );
+			return;
+		}
+
+		// Since 2.0.1 (threat 6): the edit is for the content its giver agreed to (T14). This job may run long after, on another try hours on, and what somebody else changed meanwhile is not theirs to send.
+		$now = $this->clock->now();
+		if ( ! $this->builder->edit_stands( $target, $now ) || ( null !== $this->events && $this->events->date_returned( $target, $now ) ) ) {
+			$this->audit->record( 'target.edit', 'denied', $actor_id, $target, array( 'reason' => 'content_changed' ) );
+			$this->end_edit( $target, $actor_id, __( 'The change was not applied: the content changed after the change was made. Look at it again, then make your change once more.', 'social-dispatch' ) );
 			return;
 		}
 

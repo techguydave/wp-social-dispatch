@@ -117,6 +117,7 @@ final class TargetRepository implements TargetStore {
 	 *
 	 * @since 0.2.0
 	 * @since 1.2.0 Finds attached records by their source's title, and takes a kind.
+	 * @since 2.0.1 Reads the kind and the source from the exact meta keys, and the source of attached records only.
 	 *
 	 * @param int[]    $account_ids Accounts to include; an empty list returns nothing.
 	 * @param int      $item_id     Only this item, or 0 for all.
@@ -140,9 +141,9 @@ final class TargetRepository implements TargetStore {
 		$bounded = array( null === $from ? 0 : 1, null === $to ? 0 : 1 );
 		$rows    = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the queue must show the latest state.
 			$wpdb->prepare(
-				// The source join finds an attached record by the title of the post it announces, and tells the two kinds apart.
-				'SELECT t.* FROM %i t LEFT JOIN %i p ON p.ID = t.item_id LEFT JOIN %i m ON m.post_id = t.item_id AND m.meta_key = %s LEFT JOIN %i s ON s.ID = m.meta_value WHERE t.account_id IN (' . implode( ', ', array_fill( 0, count( $account_ids ), '%d' ) ) . ") AND ( %d = 0 OR t.item_id = %d ) AND ( %s = '' OR p.post_title LIKE %s OR p.post_content LIKE %s OR s.post_title LIKE %s ) AND ( %s = '' OR ( %s = %s AND m.meta_id IS NOT NULL ) OR ( %s = %s AND m.meta_id IS NULL ) ) AND ( %d = 0 OR t.scheduled_at >= %s ) AND ( %d = 0 OR t.scheduled_at < %s ) AND ( %d = 0 OR t.id < %d ) ORDER BY t.id DESC LIMIT %d",
-				array_merge( array( Schema::targets(), $wpdb->posts, $wpdb->postmeta, Records::SOURCE_META, $wpdb->posts ), $account_ids, array( $item_id, $item_id, $like, $like, $like, $like, $kind, $kind, Records::ATTACHED, $kind, Records::STANDALONE, $bounded[0], $start, $bounded[1], $end, $before, $before, max( 1, $limit ) ) )
+				// The kind join tells the two kinds apart; the source join, made for attached records only, finds one by the title of the post it announces. Both compare the key and the kind byte for byte as well, because the table's own comparison ignores case and accents and would take a key that merely looks like the plugin's (threat 2).
+				'SELECT t.* FROM %i t LEFT JOIN %i p ON p.ID = t.item_id LEFT JOIN %i k ON k.post_id = t.item_id AND k.meta_key = %s AND CAST( k.meta_key AS BINARY ) = %s AND CAST( k.meta_value AS BINARY ) = %s LEFT JOIN %i m ON m.post_id = k.post_id AND m.meta_key = %s AND CAST( m.meta_key AS BINARY ) = %s LEFT JOIN %i s ON s.ID = m.meta_value WHERE t.account_id IN (' . implode( ', ', array_fill( 0, count( $account_ids ), '%d' ) ) . ") AND ( %d = 0 OR t.item_id = %d ) AND ( %s = '' OR p.post_title LIKE %s OR p.post_content LIKE %s OR s.post_title LIKE %s ) AND ( %s = '' OR ( %s = %s AND k.meta_id IS NOT NULL ) OR ( %s = %s AND k.meta_id IS NULL ) ) AND ( %d = 0 OR t.scheduled_at >= %s ) AND ( %d = 0 OR t.scheduled_at < %s ) AND ( %d = 0 OR t.id < %d ) ORDER BY t.id DESC LIMIT %d",
+				array_merge( array( Schema::targets(), $wpdb->posts, $wpdb->postmeta, Records::KIND_META, Records::KIND_META, Records::ATTACHED, $wpdb->postmeta, Records::SOURCE_META, Records::SOURCE_META, $wpdb->posts ), $account_ids, array( $item_id, $item_id, $like, $like, $like, $like, $kind, $kind, Records::ATTACHED, $kind, Records::STANDALONE, $bounded[0], $start, $bounded[1], $end, $before, $before, max( 1, $limit ) ) )
 			),
 			ARRAY_A
 		);

@@ -13,6 +13,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Access;
 
+use SocialDispatch\Accounts\Account;
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Permissions\Action;
 use SocialDispatch\Permissions\Policy;
@@ -63,11 +64,39 @@ final class TargetAuthorizer implements Authorizer {
 		$context = new TargetContext(
 			$account->is_active(),
 			user_can( $user_id, 'edit_post', $target->item_id ),
-			$account->requires_different_approver() && ( $target->author_id === $user_id || $target->last_draft_editor_id === $user_id ),
+			self::own_content( $account, $user_id, $target ),
 			$this->features->can_edit( $account->platform ),
 			$this->features->can_delete( $account->platform )
 		);
 		return Policy::allows( $this->resolver->effective( $user_id, $account->id ), $ability, $target->state, $context );
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param int    $user_id The user.
+	 * @param Target $target  The target.
+	 * @return bool Whether the rule keeps the user from approving it.
+	 */
+	public function blocked_as_approver( int $user_id, Target $target ): bool {
+		$account = $this->accounts->find( $target->account_id );
+		return null !== $account && self::own_content( $account, $user_id, $target );
+	}
+
+	/**
+	 * The different-approver rule (docs/ARCHITECTURE.md, section 4.2): nobody approves a target they wrote, or were the last to edit as an author, on an account that has the rule on.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param Account $account The target's account.
+	 * @param int     $user_id The user.
+	 * @param Target  $target  The target.
+	 * @return bool True when the rule keeps the user from approving the target.
+	 */
+	private static function own_content( Account $account, int $user_id, Target $target ): bool {
+		return $account->requires_different_approver() && ( $target->author_id === $user_id || $target->last_draft_editor_id === $user_id );
 	}
 
 	/**

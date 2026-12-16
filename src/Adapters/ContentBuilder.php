@@ -13,6 +13,7 @@ namespace SocialDispatch\Adapters;
 use SocialDispatch\Events\EventContent;
 use SocialDispatch\Media\ImageEdit;
 use SocialDispatch\Media\Preparer;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\Targets\EffectiveContent;
 use SocialDispatch\Targets\Target;
 
@@ -56,6 +57,19 @@ final class ContentBuilder {
 	}
 
 	/**
+	 * Tells whether a target that is being edited still has the content its edit was agreed for.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param Target $target The target, in `syncing_edit`.
+	 * @param int    $now    The current Unix time.
+	 * @return bool False when the content changed after the edit was agreed (`EffectiveContent::stands()`).
+	 */
+	public function edit_stands( Target $target, int $now ): bool {
+		return $this->effective->stands( $target, ( $target->remote_state ?? array() )['edit'] ?? null, $now );
+	}
+
+	/**
 	 * The message that goes out beside a target's event, where its author chose both an event and a message.
 	 *
 	 * It is the post the target would be as a message alone: the same link,
@@ -84,9 +98,9 @@ final class ContentBuilder {
 	 *
 	 * @since 2.0.0
 	 *
-	 * @param array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>, embed?: array{title?: string, description?: string, color?: int}, event?: array<string, mixed>} $resolved The resolved content.
-	 * @param Target                                                                                                                                                                                                                 $target   The target.
-	 * @param Capabilities|null                                                                                                                                                                                                      $caps     The platform's rules.
+	 * @param array{text: string, media: list<int>, alt: array<int, string>, link: string, edits?: array<int, array<string, mixed>>, embed?: array{title?: string, description?: string, color?: int}, event?: array<string, mixed>, embed_from?: array{title?: string, description?: string}} $resolved The resolved content.
+	 * @param Target                                                                                                                                                                                                                                                                           $target   The target.
+	 * @param Capabilities|null                                                                                                                                                                                                                                                                $caps     The platform's rules.
 	 * @return Content The content.
 	 */
 	private function make( array $resolved, Target $target, ?Capabilities $caps ): Content {
@@ -115,7 +129,7 @@ final class ContentBuilder {
 			$media[] = $item;
 		}
 
-		$card  = self::link_card( $resolved['link'] );
+		$card  = self::link_card( $resolved['link'], Records::content_post( $target->item_id ) );
 		$embed = null;
 		// An event is not a message, so it carries no embed; a message that goes out beside it does.
 		if ( isset( $resolved['embed'] ) && ! isset( $resolved['event'] ) ) {
@@ -148,16 +162,22 @@ final class ContentBuilder {
 	/**
 	 * Describes a link for a link card or an embed.
 	 *
-	 * @since 1.5.0
+	 * Only a post that may describe the link does so (threat 20,
+	 * `EffectiveContent::described_by()`), and only once it has a page to
+	 * describe: the post a target shares is let through there before it is
+	 * published, and says nothing here until it is.
 	 *
-	 * @param string $link The link.
-	 * @return array{title: string, description: string} The title and a short description; empty strings when the link is not a published post of this site.
+	 * @since 1.5.0
+	 * @since 2.0.1 Takes the shared post, and describes no other post that visitors cannot open.
+	 *
+	 * @param string $link   The link.
+	 * @param int    $shared The post the target shares (`Records::content_post()`); 0 when no target is at hand.
+	 * @return array{title: string, description: string} The title and a short description; empty strings when the link is not a published post of this site that visitors can open.
 	 */
-	public static function link_card( string $link ): array {
-		$post_id = '' === $link ? 0 : url_to_postid( $link );
-		$post    = $post_id > 0 ? get_post( $post_id ) : null;
+	public static function link_card( string $link, int $shared = 0 ): array {
+		$post = EffectiveContent::described_by( $link, $shared );
 		// Only a published post of this site describes itself here; any other link is described by its own page.
-		if ( ! $post instanceof \WP_Post || 'publish' !== $post->post_status || '' !== $post->post_password ) {
+		if ( null === $post || 'publish' !== $post->post_status || '' !== $post->post_password ) {
 			return array(
 				'title'       => '',
 				'description' => '',
@@ -165,7 +185,7 @@ final class ContentBuilder {
 		}
 		return array(
 			'title'       => EffectiveContent::plain_title( $post ),
-			'description' => wp_trim_words( EffectiveContent::plain( strip_shortcodes( '' !== $post->post_excerpt ? $post->post_excerpt : $post->post_content ) ), 40, '…' ),
+			'description' => wp_trim_words( EffectiveContent::plain( strip_shortcodes( EffectiveContent::description_source( $post ) ) ), 40, '…' ),
 		);
 	}
 

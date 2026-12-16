@@ -35,6 +35,13 @@ use SocialDispatch\Workflow\Workflow;
  * request ends and the person whose change waited is told. Where nothing
  * changed it makes the new dates of a series.
  *
+ * A job speaks for the event as its user saved it. Between a save and its
+ * job somebody else may save too, so every save is written down
+ * (`LastSave`), and a job whose user is no longer the one who saved last
+ * leaves what is behind to that later save's job. Otherwise the change of
+ * someone without Manage would go out in the name of someone who holds it
+ * (since 2.0.1, threat 7).
+ *
  * Wording written for one account (an event name, description or message
  * of its own) is part of the target and does not follow the event: the edit
  * carries the new date, time and place and sends that wording again as it
@@ -115,9 +122,10 @@ final class EventWatcher {
 	}
 
 	/**
-	 * Queues the job when a shared event is saved, and marks the event as changed when it was.
+	 * Queues the job when a shared event is saved, writes down who saved it, and marks the event as changed when it was.
 	 *
 	 * @since 2.0.0
+	 * @since 2.0.1 Writes down who saved.
 	 *
 	 * @param mixed $post_id The saved post, as WordPress passes it.
 	 * @return void
@@ -132,6 +140,8 @@ final class EventWatcher {
 		if ( $record <= 0 ) {
 			return;
 		}
+		// Written down before the job is queued: the job acts only for the person who saved last (since 2.0.1).
+		LastSave::note( $record, get_current_user_id(), time() );
 		$this->queue->queue_event_check( $post_id, get_current_user_id() );
 		// A save that changed nothing, such as one of another tab's settings, is no reason to warn anyone.
 		if ( isset( $this->reworded[ $post_id ] ) || $this->behind( $record ) ) {
@@ -160,6 +170,7 @@ final class EventWatcher {
 	 * Runs the job.
 	 *
 	 * @since 2.0.0
+	 * @since 2.0.1 Sends, or asks for, a change only in the name of whoever saved the event last.
 	 *
 	 * @param mixed $post_id  The event post, as Action Scheduler stored it.
 	 * @param mixed $actor_id The user who saved it.
@@ -168,6 +179,9 @@ final class EventWatcher {
 	public function run( $post_id, $actor_id = 0 ): void {
 		$record   = Records::record_for( is_numeric( $post_id ) ? absint( $post_id ) : 0 );
 		$actor_id = is_numeric( $actor_id ) ? absint( $actor_id ) : 0;
+		$last     = LastSave::of( $record );
+		// When somebody saved after this job's user, the event is no longer what that user saved, and the later save has a job of its own.
+		$speaks = null !== $last && $last['by'] === $actor_id;
 		foreach ( $record > 0 ? $this->targets->for_item( $record ) : array() as $target ) {
 			if ( State::Sent !== $target->state ) {
 				continue;
@@ -176,6 +190,9 @@ final class EventWatcher {
 				// Nothing is left to approve, for instance when the event was put back as it was.
 				UpdateRequests::close( $target );
 				$this->sync->top_up( $target );
+				continue;
+			}
+			if ( ! $speaks ) {
 				continue;
 			}
 			// The Workflow checks the right again; asking first keeps a refusal that is expected out of the audit log.
@@ -198,24 +215,61 @@ final class EventWatcher {
 	 * Workflow allowed to. When it has gone through, the request is over and
 	 * the person whose change was waiting hears that it is live.
 	 *
+	 * A save made while the edit was on its way found the target busy, and
+	 * its check left it alone; that check is queued again here.
+	 *
 	 * @since 2.0.0
+	 * @since 2.0.1 Queues the check of a save made while the edit was on its way.
 	 *
 	 * @param mixed $after      The target after the change.
-	 * @param mixed $before     The target before the change; unused.
+	 * @param mixed $before     The target before the change, which holds when its edit was agreed.
 	 * @param mixed $transition The transition's name.
 	 * @param mixed $actor_id   The acting user; 0 for the system.
 	 * @return void
 	 */
 	public function transitioned( mixed $after, mixed $before = null, mixed $transition = '', mixed $actor_id = 0 ): void {
-		unset( $before );
+		if ( ! $after instanceof Target || Transition::EditSynced->value !== $transition ) {
+			return;
+		}
+		$this->check_again( $after, $before );
 		// A failed edit leaves the platform behind, so the request goes on waiting.
-		if ( ! $after instanceof Target || Transition::EditSynced->value !== $transition || null !== $after->last_error ) {
+		if ( null !== $after->last_error ) {
 			return;
 		}
 		$request  = UpdateRequests::close( $after );
 		$actor_id = is_numeric( $actor_id ) ? absint( $actor_id ) : 0;
 		if ( null !== $request && $request['by'] > 0 && $request['by'] !== $actor_id ) {
 			$this->notifier->update_approved( $after, $request['by'], $actor_id );
+		}
+	}
+
+	/**
+	 * Queues the check of a save that was made while an edit of the live event was on its way.
+	 *
+	 * An edit is for the event as it was when the edit was agreed
+	 * (`EffectiveContent::stands()`), so a save that came later is neither
+	 * sent with it nor looked at while it runs. Once the edit has ended, well
+	 * or not, that save is checked in the name of whoever made it: sent when
+	 * they hold Manage, sent for approval otherwise. A change that came
+	 * without a save of the event, such as a venue that was renamed, is left
+	 * for someone who holds Manage to look at: nobody stands behind it.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param Target $after  The target after its edit ended.
+	 * @param mixed  $before The target while the edit ran.
+	 * @return void
+	 */
+	private function check_again( Target $after, mixed $before ): void {
+		$agreed = $before instanceof Target ? ( $before->remote_state ?? array() )['edit'] ?? null : null;
+		$began  = is_array( $agreed ) ? ( $agreed['at'] ?? null ) : null;
+		$last   = LastSave::of( $after->item_id );
+		if ( ! is_int( $began ) || null === $last || $last['at'] < $began ) {
+			return;
+		}
+		$post = Records::content_post( $after->item_id );
+		if ( $this->events->sources()->is_event( $post ) ) {
+			$this->queue->queue_event_check( $post, $last['by'] );
 		}
 	}
 }

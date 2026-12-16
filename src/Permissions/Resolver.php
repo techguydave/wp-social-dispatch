@@ -53,7 +53,13 @@ final class Resolver {
 	 * one account contributes nothing on another, because only that account's
 	 * rows are read.
 	 *
+	 * Rule (since 2.0.1): on a network, someone who is not a member of the
+	 * site holds nothing on it, whatever is stored for them. Taking a user
+	 * off a site leaves their account and their user ID, and so the rows
+	 * that name it.
+	 *
 	 * @since 0.2.0
+	 * @since 2.0.1 Nobody outside the site holds anything.
 	 *
 	 * @param int $user_id    The user; 0 (logged out) never holds anything.
 	 * @param int $account_id The account.
@@ -67,6 +73,11 @@ final class Resolver {
 		$key = $user_id . ':' . $account_id;
 		if ( isset( $this->cache[ $key ] ) ) {
 			return $this->cache[ $key ];
+		}
+
+		// Asked before the administrators setting: whatever a filter makes of a capability, a right on this site is for its members.
+		if ( ! $this->users->belongs( $user_id ) ) {
+			return new GrantSet();
 		}
 
 		if ( $this->admins_get_all && $this->users->manages_settings( $user_id ) ) {
@@ -113,7 +124,7 @@ final class Resolver {
 	 * @return list<int> Account IDs.
 	 */
 	public function granted_account_ids( int $user_id ): array {
-		if ( $user_id <= 0 ) {
+		if ( $user_id <= 0 || ! $this->users->belongs( $user_id ) ) {
 			return array();
 		}
 		$ids = array();
@@ -129,12 +140,13 @@ final class Resolver {
 	 * Whether the user is treated as holding every action on every account.
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.1 Never for someone outside the site.
 	 *
 	 * @param int $user_id The user.
-	 * @return bool True when the setting is on and the user manages settings.
+	 * @return bool True when the setting is on and the user, a member of the site, manages settings.
 	 */
 	public function manages_all( int $user_id ): bool {
-		return $user_id > 0 && $this->admins_get_all && $this->users->manages_settings( $user_id );
+		return $user_id > 0 && $this->admins_get_all && $this->users->belongs( $user_id ) && $this->users->manages_settings( $user_id );
 	}
 
 	/**

@@ -230,14 +230,14 @@ final class EventsApiTest extends EventsTestCase {
 
 		// Someone who may not manage the account: the events stay as they are, marked out of date.
 		$other = self::factory()->user->create( array( 'role' => 'editor' ) );
-		do_action( 'socdis_job_events', $post, $other );
+		$this->check( $post, $other );
 		$this->assertSame( State::Sent, $this->target( $id )->state );
 		$this->assertTrue( Plugin::instance()->event_sync()->needs_update( $this->target( $id ) ) );
 		$summary = self::body( $this->rest( $this->user, 'GET', '/targets/' . $id ) )['event'] ?? null;
 		$this->assertIsArray( $summary );
 		$this->assertTrue( $summary['out_of_date'] );
 
-		do_action( 'socdis_job_events', $post, $this->user );
+		$this->check( $post, $this->user );
 		$this->assertSame( State::SyncingEdit, $this->target( $id )->state );
 		do_action( 'socdis_job_edit', $id, $this->user );
 		$this->assertSame( array( 'ev-1@' . ( self::START + 3600 ) ), FakeEventsAdapter::seen( 'edit' ) );
@@ -257,7 +257,7 @@ final class EventsApiTest extends EventsTestCase {
 		$this->assertCount( 2, FakeEventsAdapter::seen( 'publish' ) );
 
 		FakeEventSource::$dates[ $post ] = self::weekly( 3 );
-		do_action( 'socdis_job_events', $post, 0 );
+		$this->check( $post, 0 );
 
 		$this->assertSame( State::Sent, $this->target( $id )->state );
 		$this->assertCount( 3, FakeEventsAdapter::seen( 'publish' ) );

@@ -21,7 +21,8 @@ Permissions are given per connected account, to roles or to single users. A pers
 | Delete | Remove a live post from the platform. |
 
 - People with no rights on any account do not see the plugin at all.
-- With **Require a different approver** on for an account, nobody can approve a post they wrote or edited themselves.
+- On a multisite network, rights are given per site, and only to people who are members of that site. Taking someone off a site ends their rights there.
+- With **Require a different approver** on for an account, nobody can approve a post they wrote or edited themselves. That includes **Delete and repost** by someone who holds Approve but not Send, because it would put their own change online on their own word.
 - Content cannot be changed after it was approved: a change sends it back for approval.
 - Connecting accounts, permissions and settings are for users who can manage the plugin's settings (the `socdis_manage_settings` capability, given to administrators on activation). By default they also hold every right on every account; that can be turned off under [Settings](#settings).
 - The **Audit log** records who did what, including refused attempts. Only the Administrator role can read it.
@@ -31,13 +32,13 @@ The full rules, with a table of every state and right, are in [docs/ARCHITECTURE
 ## Writing, approving and sending
 
 - A post has one text, link and set of media, which every account inherits. Each account's card can override them, shows a counter against that platform's limit, and can be reset to the shared content. Media comes from the Media Library; the picker opens on a **Social Dispatch** collection of files chosen before (also a filter in the Media Library's list view). Someone who may not upload files in WordPress (a contributor, unless you changed that) has no Media Library to pick from: their social posts go out with the images the shared post already has.
-- On Discord, **Send as an embed** turns the post into a card with a title, a description, a colour, the link and the first image. Title and description follow the post's title and excerpt until you change them for that account. Where there is no such title or excerpt (a social post written in the plugin, or a link to another site), turning the switch on fills the card from the text you already typed: the first line becomes the title, which opens the link, and the rest the description.
+- On Discord, **Send as an embed** turns the post into a card with a title, a description, a colour, the link and the first image. Title and description follow the post's title and excerpt until you change them for that account. What the card takes from the post is approved with it: if the post's title or excerpt (or, without an excerpt, its text) changes after approval, the card needs approval again. Where there is no such title or excerpt (a social post written in the plugin, or a link to another site), turning the switch on fills the card from the text you already typed: the first line becomes the title, which opens the link, and the rest the description.
 - When a platform does not take an image as it is (its type, size or shape), the account's card says so and offers **Convert**, **Make smaller** or **Crop** (preset shapes or free). The original stays untouched: a prepared copy is sent, and the card says what will be sent. A changed crop after approval needs approval again.
 - **Publish** sends, or schedules, on accounts where you hold Send, and submits for approval on accounts where you hold only Create. The answer says what happened on each account.
 - Approvers find waiting posts in **Social Posts** (the menu shows how many) and get an email. Rejecting needs a comment, which the author receives.
 - **Approve**, **Send**, **Publish**, a change to a live post and **Delete and repost** apply to the content on your screen. If someone changed it after you opened it, nothing is approved or sent: you are told so, the screen shows the content as it is now, and you decide again.
 - A post that failed for a temporary reason is retried after 1, 5, 15, 60 and 180 minutes. If the platform refuses the login, the account is marked "needs reconnecting" and the people who manage settings are told.
-- A live post can be edited on Facebook Pages and Discord (text and link only). On Instagram, Threads and Bluesky, which cannot edit, use **Delete and repost**.
+- A live post can be edited on Facebook Pages and Discord (text and link only). On Instagram, Threads and Bluesky, which cannot edit, use **Delete and repost**. A change to a live post reaches the platform a moment later, as you made it or not at all: if the content changed again in the meantime, nothing is sent and you are asked to look at it once more.
 - Moving a WordPress post to the trash never removes anything from a platform. Its social posts stay in **Social Posts**, with a warning, so that a live post is deleted only on purpose. The same goes for moving a social post itself to the trash.
 
 ## Settings

@@ -28,6 +28,8 @@ final class Policy {
 	 * Preconditions applied on top of the truth table:
 	 * - on an account that is not active only `view_content` remains;
 	 * - `approve` fails when the different-approver rule blocks the user;
+	 * - so does `delete_and_repost` for a user without Send (since 2.0.1):
+	 *   through Approve alone it is an approval of what is posted again;
 	 * - `edit_content` on a sent target needs a platform that can edit;
 	 * - `delete` and `delete_and_repost` need a platform that can delete.
 	 *
@@ -35,6 +37,7 @@ final class Policy {
 	 * the Workflow applies it as a transition guard.
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.1 The different-approver rule also covers delete and repost through Approve.
 	 *
 	 * @param GrantSet      $grants  The user's effective grants on the target's account.
 	 * @param TargetAbility $ability The ability asked for.
@@ -47,6 +50,10 @@ final class Policy {
 			return false;
 		}
 		if ( TargetAbility::Approve === $ability && $context->blocked_as_approver ) {
+			return false;
+		}
+		// T19 records a new authorisation for whoever asked. With Send that is theirs to give for their own content (T3); through Approve alone it is the approval the rule keeps from an author (threat 5).
+		if ( TargetAbility::DeleteAndRepost === $ability && $context->blocked_as_approver && ! $grants->has( Action::Send ) ) {
 			return false;
 		}
 		if ( TargetAbility::EditContent === $ability && State::Sent === $state && ! $context->platform_can_edit ) {
