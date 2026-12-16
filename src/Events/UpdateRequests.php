@@ -63,7 +63,13 @@ final class UpdateRequests {
 	/**
 	 * Stores a record's requests.
 	 *
+	 * What was stored is deleted and the new list added, instead of updated:
+	 * WordPress updates whichever row the database takes for the key, and the
+	 * database takes a key in other letters for the same, so a row somebody
+	 * once planted under a look-alike key would swallow every update.
+	 *
 	 * @since 2.0.0
+	 * @since 2.0.1 Deletes and adds instead of updating.
 	 *
 	 * @param int                                 $record   The event's record.
 	 * @param array<int, array{by: int, at: int}> $requests The requests, by target ID.
@@ -73,13 +79,10 @@ final class UpdateRequests {
 		if ( $record <= 0 ) {
 			return;
 		}
-		if ( array() === $requests ) {
-			delete_post_meta( $record, self::META );
-			return;
-		}
-		$encoded = wp_json_encode( $requests );
+		$encoded = array() === $requests ? false : wp_json_encode( $requests );
+		delete_post_meta( $record, self::META );
 		if ( false !== $encoded ) {
-			update_post_meta( $record, self::META, wp_slash( $encoded ) );
+			add_post_meta( $record, self::META, wp_slash( $encoded ) );
 		}
 	}
 
