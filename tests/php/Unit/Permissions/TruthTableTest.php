@@ -131,6 +131,15 @@ final class TruthTableTest extends TestCase {
 		$this->assertTrue( TruthTable::allows( new GrantSet( Action::Manage ), TargetAbility::EditContent, State::Sent, false ) );
 		$this->assertTrue( TruthTable::allows( new GrantSet( Action::Delete ), TargetAbility::Delete, State::Sent, false ) );
 		$this->assertTrue( TruthTable::allows( new GrantSet( Action::Delete, Action::Approve ), TargetAbility::DeleteAndRepost, State::Sent, false ) );
+
+		// Cells that Create also opens: a closed Create path must not close the other ways in (Example 4: Raj reads and corrects what he approves; a manager sees the live post).
+		$this->assertTrue( TruthTable::allows( $approve, TargetAbility::ViewContent, State::PendingApproval, false ) );
+		$this->assertTrue( TruthTable::allows( $approve, TargetAbility::EditContent, State::PendingApproval, false ) );
+		$this->assertTrue( TruthTable::allows( new GrantSet( Action::Manage ), TargetAbility::ViewContent, State::Sent, false ) );
+		$this->assertTrue( TruthTable::allows( new GrantSet( Action::Manage ), TargetAbility::ViewContent, State::Scheduled, false ) );
+		$this->assertTrue( TruthTable::allows( new GrantSet( Action::Delete ), TargetAbility::ViewContent, State::Deleted, false ) );
+		$this->assertTrue( TruthTable::allows( new GrantSet( Action::Create, Action::Approve ), TargetAbility::ViewContent, State::PendingApproval, false ) );
+		$this->assertFalse( TruthTable::allows( new GrantSet( Action::Create, Action::Approve ), TargetAbility::ViewContent, State::Draft, false ), 'Approve opens nothing before a post is submitted.' );
 	}
 
 	/**

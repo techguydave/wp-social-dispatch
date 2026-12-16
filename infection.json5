@@ -1,5 +1,9 @@
-// Mutation testing for the rule-bearing code. Thresholds were agreed in the Phase 1 review:
-// 85% mutation score overall, 90% for mutants on covered lines.
+// Mutation testing for the rule-bearing code. The Phase 1 review agreed on at least 85% mutation
+// score overall and 90% for mutants on covered lines. The floors were raised to 95% for both in the
+// second hardening pass (2026-12-16), when the score stood at 98.15%: 12 of 650 mutants escape, and
+// each of them changes nothing a caller can observe (the text of an internal array key, a
+// placeholder a cancelled job never reads, a start value that is always overwritten).
+// Raise the floors when the code allows; never lower them to make a build pass.
 // Infection is installed in tools/infection because it needs PHP 8.3 or later; it runs the
 // plugin's own PHPUnit so the tests run against the plugin's dependencies.
 {
@@ -24,6 +28,6 @@
 	"mutators": {
 		"@default": true
 	},
-	"minMsi": 85,
-	"minCoveredMsi": 90
+	"minMsi": 95,
+	"minCoveredMsi": 95
 }

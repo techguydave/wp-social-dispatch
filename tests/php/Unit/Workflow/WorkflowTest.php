@@ -546,6 +546,12 @@ final class WorkflowTest extends TestCase {
 		$this->assertSame( array( 'send:1:8:' . $now ), $this->rec->jobs );
 		$this->assertSame( State::Scheduled, $this->stored()->state );
 
+		// No authoriser on record: the job is queued for nobody, never for the person who moved the time.
+		$this->rec->jobs = array();
+		$this->target( State::Scheduled );
+		$this->assertTrue( $this->workflow->apply( 1, Transition::Reschedule, self::AUTHOR, array( 'scheduled_at' => $now + 90 ) )->is_ok() );
+		$this->assertSame( array( 'cancel:1', 'send:1:0:' . ( $now + 90 ) ), $this->rec->jobs );
+
 		$this->target( State::Approved, array( 'text' => 'hi' ), 'approve' );
 		$this->assertSame( 'time_in_past', $this->workflow->apply( 1, Transition::Reschedule, self::AUTHOR )->reason );
 		$this->assertSame( 'time_in_past', $this->workflow->apply( 1, Transition::Reschedule, self::AUTHOR, array( 'scheduled_at' => $now - Workflow::PAST_GRACE - 1 ) )->reason );
@@ -575,6 +581,13 @@ final class WorkflowTest extends TestCase {
 		$this->target( State::Failed, array( 'text' => 'hi' ), null );
 		$unauthorised = $this->workflow->apply( 1, Transition::Retry, self::AUTHOR );
 		$this->assertSame( 'content_changed', $unauthorised->reason );
+
+		// A hash but no authoriser on record: the retry is queued for nobody, never for the person who pressed Retry, and the claim then sends it back for approval.
+		$this->rec->jobs = array();
+		$override        = array( 'text' => 'hi' );
+		$this->store->put( new Target( 1, 50, self::ACCOUNT, self::AUTHOR, 'Author', null, State::Failed, $override, 2000000, null, 'approve', hash( 'sha256', (string) json_encode( $override ) ) ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- matches the Recorder's test fingerprint.
+		$this->assertTrue( $this->workflow->apply( 1, Transition::Retry, self::AUTHOR )->is_ok() );
+		$this->assertSame( array( 'send:1:0:' . $this->rec->now ), $this->rec->jobs );
 	}
 
 	/**
@@ -810,6 +823,7 @@ final class WorkflowTest extends TestCase {
 		$this->target( State::Scheduled, array( 'text' => 'hi' ), 'approve' );
 		$unseen = $this->workflow->edit_content( 1, self::AUTHOR, array() );
 		$this->assertSame( Outcome::DENIED, $unseen->status );
+		$this->assertSame( array(), $this->rec->audit, 'As in apply(): a wrong state is answered, not audited, whoever asks.' );
 		$this->auth->allow( self::AUTHOR, TargetAbility::ViewContent );
 		$this->assertSame( Outcome::INVALID_STATE, $this->workflow->edit_content( 1, self::AUTHOR, array() )->status );
 
@@ -921,6 +935,35 @@ final class WorkflowTest extends TestCase {
 		$this->auth->grant( 0, self::ACCOUNT, Action::Approve );
 		$this->workflow->begin_send( 1 );
 		$this->assertSame( State::PendingApproval, $this->stored()->state );
+		$this->assertSame( 'authorization_revoked', $this->last_audit()[4]['reason'], 'Refused for having no authoriser, before the content is even compared.' );
+	}
+
+	/**
+	 * Rule: a target whose authoriser was never recorded is nobody's to send. It is not claimed for whoever happens to hold the right, and on an inactive account it fails in nobody's name.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_begin_send_never_borrows_an_authoriser(): void {
+		$override = array( 'text' => 'hi' );
+		$hash     = hash( 'sha256', (string) json_encode( $override ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- matches the Recorder's test fingerprint.
+		$orphan   = new Target( 1, 50, self::ACCOUNT, self::AUTHOR, 'Author', null, State::Scheduled, $override, 2000000, null, 'approve', $hash );
+		// Users 0 and 1 hold the right, and the content matches: only the missing authoriser stands in the way.
+		$this->auth->grant( 0, self::ACCOUNT, Action::Approve );
+		$this->auth->grant( 1, self::ACCOUNT, Action::Approve );
+
+		$this->store->put( $orphan );
+		$this->assertTrue( $this->workflow->begin_send( 1 )->is_ok() );
+		$this->assertSame( State::PendingApproval, $this->stored()->state );
+		$this->assertSame( 'authorization_revoked', $this->last_audit()[4]['reason'] );
+
+		$this->rec->transitions = array();
+		$this->auth->active     = false;
+		$this->store->put( $orphan );
+		$this->assertTrue( $this->workflow->begin_send( 1 )->is_ok() );
+		$this->assertSame( State::Failed, $this->stored()->state );
+		$this->assertSame( array( 'claim:scheduled>sending:0', 'fail:sending>failed:0' ), $this->rec->transitions );
 	}
 
 	/**
@@ -939,6 +982,8 @@ final class WorkflowTest extends TestCase {
 		$this->assertSame( 'account_not_active', $this->stored()->last_error );
 		$this->assertSame( 1, $this->stored()->attempts );
 		$this->assertSame( array( 'claim:scheduled>sending:8', 'fail:sending>failed:0' ), $this->rec->transitions );
+		$this->assertSame( array( 'target.fail', 'ok', 0, 1 ), array_slice( $this->last_audit(), 0, 4 ), 'Recorded as the system\'s doing.' );
+		$this->assertSame( 'account_not_active', $this->last_audit()[4]['reason'] ?? null, 'The audit entry says why it failed.' );
 
 		$this->target( State::Scheduled, array( 'text' => 'hi' ), 'approve' );
 		$this->store->lose_race = true;
@@ -1013,6 +1058,13 @@ final class WorkflowTest extends TestCase {
 		$this->assertSame( State::Scheduled, $this->stored()->state );
 		$this->assertSame( 'Timeout', $this->stored()->last_error );
 		$this->assertSame( array( 'send:1:8:' . ( $now + 300 ) ), $this->rec->jobs );
+		$this->assertSame( $now + 300, $this->last_audit()[4]['retry_at'] ?? null, 'The audit entry says when the next try is.' );
+
+		// No authoriser on record: the next try is queued for nobody, never for some other user, and the claim then sends the target back for approval.
+		$this->rec->jobs = array();
+		$this->target( State::Sending );
+		$this->assertTrue( $this->workflow->record( 1, Transition::Requeue, 0, array( 'retry_at' => $now + 5 ) )->is_ok() );
+		$this->assertSame( array( 'send:1:0:' . ( $now + 5 ) ), $this->rec->jobs );
 
 		$this->rec->jobs = array();
 		$this->target( State::Sending, array( 'text' => 'hi' ), 'approve', 1 );
@@ -1072,6 +1124,11 @@ final class WorkflowTest extends TestCase {
 		$this->assertNull( $this->stored()->override, 'Anything but true counts as a failure.' );
 
 		$this->target( State::SyncingEdit, array( 'text' => 'new' ), null, 0, array( 'previous_override' => array( 'text' => 'old' ) ) );
+		$this->workflow->record( 1, Transition::EditSynced, 0 );
+		$this->assertSame( array( 'text' => 'old' ), $this->stored()->override, 'A job that does not say the platform took the edit has not synced it.' );
+		$this->assertSame( array( 'synced' => false ), array_intersect_key( $this->last_audit()[4], array( 'synced' => 1 ) ) );
+
+		$this->target( State::SyncingEdit, array( 'text' => 'new' ), null, 0, array( 'previous_override' => array( 'text' => 'old' ) ) );
 		$this->workflow->record( 1, Transition::EditSynced, 0, array( 'ok' => true ) );
 		$this->assertSame( array( 'text' => 'new' ), $this->stored()->override );
 		$this->assertNull( $this->stored()->last_error );
@@ -1112,6 +1169,8 @@ final class WorkflowTest extends TestCase {
 		$this->assertSame( self::AUTHOR, $target->authorized_by );
 		$this->assertNull( $target->remote_id );
 		$this->assertSame( array( 'send:1:7:' . $this->rec->now ), $this->rec->jobs );
+		$this->assertSame( $this->rec->now, $target->scheduled_at, 'It goes out now, not at the time the first post was scheduled for.' );
+		$this->assertSame( 0, $target->attempts, 'The new send starts with all its tries.' );
 
 		$this->target( State::Deleted );
 		$this->auth->grant( self::AUTHOR, self::ACCOUNT, Action::Send );
@@ -1123,6 +1182,13 @@ final class WorkflowTest extends TestCase {
 		$this->assertSame( 'content_invalid', $this->workflow->record( 1, Transition::Repost, self::AUTHOR )->reason );
 
 		$this->assertSame( Outcome::DENIED, $this->workflow->record( 1, Transition::Repost, 0 )->status );
+
+		// Even if something held the right for "nobody": a repost needs the user who asked.
+		$this->rec->problem = null;
+		$this->auth->grant( 0, self::ACCOUNT, Action::Send );
+		$this->target( State::Deleted );
+		$this->assertSame( Outcome::DENIED, $this->workflow->record( 1, Transition::Repost, 0 )->status );
+		$this->assertSame( State::Deleted, $this->stored()->state );
 	}
 
 	/**

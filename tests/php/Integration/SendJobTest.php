@@ -12,10 +12,12 @@ namespace SocialDispatch\Tests\Integration;
 
 use SocialDispatch\Accounts\Account;
 use SocialDispatch\Adapters\Mock\MockAdapter;
+use SocialDispatch\Database\Schema;
 use SocialDispatch\Plugin;
 use SocialDispatch\Queue\ActionSchedulerQueue;
 use SocialDispatch\Queue\SendJob;
 use SocialDispatch\Targets\Target;
+use SocialDispatch\Tests\Integration\Adapters\SlowAdapter;
 use SocialDispatch\Workflow\State;
 use SocialDispatch\Workflow\Transition;
 
@@ -24,6 +26,10 @@ use SocialDispatch\Workflow\Transition;
  *
  * @since 0.2.0
  * @covers \SocialDispatch\Queue\SendJob
+ * @covers \SocialDispatch\Queue\ActionSchedulerQueue
+ * @covers \SocialDispatch\Adapters\ContentBuilder
+ * @covers \SocialDispatch\Adapters\Validator
+ * @covers \SocialDispatch\Health\AccountMonitor
  * @covers \SocialDispatch\Adapters\Mock\MockAdapter
  * @covers \SocialDispatch\Adapters\Registry
  * @covers \SocialDispatch\Adapters\ContentValidator
@@ -328,7 +334,7 @@ final class SendJobTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * A container still pending after five polls fails the target.
+	 * Section 5: a poll that finds the platform has no pending post for the target fails it with the platform's reason. (The five-poll limit itself is protected by the slow-platform test below.)
 	 *
 	 * @since 0.2.0
 	 *
@@ -362,6 +368,176 @@ final class SendJobTest extends IntegrationTestCase {
 		$target = $this->target( $id );
 		$this->assertSame( State::Failed, $target->state );
 		$this->assertStringContainsString( 'not available', (string) $target->last_error );
+	}
+
+	/**
+	 * Replaces the mock platform by one that takes a post in and keeps "processing" it.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param array<string, mixed> $adapters The adapters.
+	 * @return array<string, mixed> With the slow platform under the mock platform's slug.
+	 */
+	public static function with_slow( array $adapters ): array {
+		$adapters[ MockAdapter::SLUG ] = SlowAdapter::class;
+		return $adapters;
+	}
+
+	/**
+	 * Whether a poll with this number is queued for a target.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param int $id      The target.
+	 * @param int $attempt The poll's number; 0 is the watchdog.
+	 * @return bool True when it is queued.
+	 */
+	private static function poll_queued( int $id, int $attempt ): bool {
+		return as_has_scheduled_action( ActionSchedulerQueue::POLL, array( $id, $attempt ), ActionSchedulerQueue::GROUP );
+	}
+
+	/**
+	 * Section 5, "Asynchronous publishing": a post the platform is still processing is asked about again, a poll that cannot reach the platform counts as "ask again", and after five polls the target fails with a warning that the post may yet appear. It is never sent a second time.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_a_post_still_processing_is_asked_about_five_times_then_failed(): void {
+		$id = $this->scheduled( 'Slow video' );
+		add_filter( 'socdis_register_adapters', array( self::class, 'with_slow' ), 20 );
+		Plugin::instance()->registry()->flush();
+		SlowAdapter::$polls = array( 'pending', 'unreachable', 'pending', 'pending', 'pending' );
+		$job                = Plugin::instance()->send_job();
+
+		$job->send( $id );
+		$target = $this->target( $id );
+		$this->assertSame( State::Sending, $target->state );
+		$this->assertSame(
+			array(
+				'pending'   => true,
+				'container' => 'c-1',
+			),
+			$target->remote_state
+		);
+		$this->assertTrue( self::poll_queued( $id, 1 ) );
+		$this->assertFalse( self::poll_queued( $id, 0 ), 'The watchdog is for a send that died, not for one the platform took in.' );
+
+		for ( $attempt = 1; $attempt < SendJob::POLL_LIMIT; $attempt++ ) {
+			$job->poll( $id, $attempt );
+			$target = $this->target( $id );
+			$this->assertSame( State::Sending, $target->state, "After poll $attempt." );
+			$this->assertSame( 'c-1', $target->remote_state['container'] ?? null, 'What the next poll needs is kept, also after a poll that did not get through.' );
+			$this->assertTrue( self::poll_queued( $id, $attempt + 1 ), "Poll $attempt queues the next." );
+		}
+
+		$job->poll( $id, SendJob::POLL_LIMIT );
+		$target = $this->target( $id );
+		$this->assertSame( State::Failed, $target->state );
+		$this->assertStringContainsString( 'after five checks', (string) $target->last_error );
+		$this->assertNull( $target->remote_id );
+		$this->assertFalse( self::poll_queued( $id, SendJob::POLL_LIMIT + 1 ) );
+		$this->assertSame( array(), SlowAdapter::$polls, 'Every scripted answer was asked for, and no more.' );
+
+		remove_filter( 'socdis_register_adapters', array( self::class, 'with_slow' ), 20 );
+	}
+
+	/**
+	 * Section 5, "Asynchronous publishing": when a poll finds the post live the target becomes `sent` with the platform's ID; and a poll whose platform has gone from the site fails the target instead of leaving it in `sending`.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_a_poll_finishes_the_post_or_fails_it_when_the_platform_is_gone(): void {
+		add_filter( 'socdis_register_adapters', array( self::class, 'with_slow' ), 20 );
+		Plugin::instance()->registry()->flush();
+		$job = Plugin::instance()->send_job();
+
+		$done = $this->scheduled( 'Ready on the second look' );
+		$job->send( $done );
+		SlowAdapter::$polls = array( 'pending', 'done' );
+		$job->poll( $done, 1 );
+		$job->poll( $done, 2 );
+		$target = $this->target( $done );
+		$this->assertSame( State::Sent, $target->state );
+		$this->assertSame( 'slow-c-1', $target->remote_id );
+		$this->assertNull( $target->remote_state );
+
+		$orphan = $this->scheduled( 'Platform removed meanwhile' );
+		$job->send( $orphan );
+		remove_filter( 'socdis_register_adapters', array( self::class, 'with_slow' ), 20 );
+		remove_filter( 'socdis_register_adapters', array( self::class, 'with_mock' ) );
+		Plugin::instance()->registry()->flush();
+		$job->poll( $orphan, 1 );
+		$target = $this->target( $orphan );
+		$this->assertSame( State::Failed, $target->state );
+		$this->assertStringContainsString( 'not available', (string) $target->last_error );
+	}
+
+	/**
+	 * Section 5, step 2 (threat 6): the job checks the content again just before it posts. A file removed from the Media Library after the post was authorised fails the send with the reason; the post never goes out without it.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_a_file_removed_after_authorisation_stops_the_send(): void {
+		$file   = get_temp_dir() . 'socdis-send-' . wp_generate_password( 8, false ) . '.png';
+		$pixels = imagecreatetruecolor( 40, 40 );
+		$this->assertInstanceOf( \GdImage::class, $pixels );
+		$this->assertTrue( imagepng( $pixels, $file ) );
+		$image = self::factory()->attachment->create_upload_object( $file );
+		wp_delete_file( $file );
+		$this->assertIsInt( $image );
+
+		$post     = self::factory()->post->create( array( 'post_author' => $this->sender ) );
+		$workflow = Plugin::instance()->workflow();
+		$created  = $workflow->create( $post, $this->account, $this->sender, 'Sender' );
+		$this->assertNotNull( $created->target );
+		$id = $created->target->id;
+		$this->assertTrue(
+			$workflow->edit_content(
+				$id,
+				$this->sender,
+				array(
+					'text'  => 'With a picture',
+					'media' => array( $image ),
+				)
+			)->is_ok()
+		);
+		$this->assertTrue( $workflow->apply( $id, Transition::Send, $this->sender )->is_ok() );
+
+		$this->assertNotFalse( wp_delete_attachment( $image, true ) );
+		Plugin::instance()->send_job()->send( $id );
+
+		$target = $this->target( $id );
+		$this->assertSame( State::Failed, $target->state );
+		$this->assertStringContainsString( 'no longer in the Media Library', (string) $target->last_error );
+		$this->assertSame( array(), self::mock_log(), 'Nothing was published.' );
+	}
+
+	/**
+	 * Section 7 (threat 14): when an account's stored credentials cannot be read, as after a lost key, nothing is sent: the target fails with a reason that names no secret and the account is marked as needing a reconnect.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_unreadable_credentials_send_nothing_and_flag_the_account(): void {
+		$id   = $this->scheduled( 'Locked away' );
+		$wpdb = Schema::db();
+		$wpdb->update( Schema::accounts(), array( 'credentials' => 'sd1:not-a-ciphertext' ), array( 'id' => $this->account ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test setup: a credential no key can read.
+
+		Plugin::instance()->send_job()->send( $id );
+
+		$target = $this->target( $id );
+		$this->assertSame( State::Failed, $target->state );
+		$this->assertStringContainsString( 'cannot be read', (string) $target->last_error );
+		$this->assertSame( array(), self::mock_log() );
+		$account = Plugin::instance()->accounts()->find( $this->account );
+		$this->assertNotNull( $account );
+		$this->assertSame( Account::NEEDS_RECONNECT, $account->status );
 	}
 
 	/**

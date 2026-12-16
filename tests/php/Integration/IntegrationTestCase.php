@@ -125,6 +125,35 @@ abstract class IntegrationTestCase extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Runs code that answers with a redirect and `exit`, and returns where it sent the browser.
+	 *
+	 * WordPress filters the address before it sends the header. Throwing
+	 * there stops the code under test before its `exit`, which would end the
+	 * whole test run.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param callable(): mixed $run The code under test.
+	 * @return string The address; empty when the code returned without redirecting.
+	 */
+	protected function redirect_of( callable $run ): string {
+		$stop = static function ( mixed $location ): never {
+			$redirected = new Redirected( is_string( $location ) ? $location : '' );
+			throw $redirected;
+		};
+		// PHPStan's WordPress rule expects every filter callback to return a value. This one must not: it stops the code under test before its `exit`.
+		add_filter( 'wp_redirect', $stop, 1 ); // @phpstan-ignore return.missing
+		try {
+			$run();
+		} catch ( Redirected $redirected ) {
+			return $redirected->location;
+		} finally {
+			remove_filter( 'wp_redirect', $stop, 1 );
+		}
+		return '';
+	}
+
+	/**
 	 * Reads a response body as an array.
 	 *
 	 * @since 0.2.0

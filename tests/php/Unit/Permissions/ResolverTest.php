@@ -57,6 +57,14 @@ final class ResolverTest extends TestCase {
 	public int $reads = 0;
 
 	/**
+	 * How many times the accounts of a user were looked up.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	public int $lookups = 0;
+
+	/**
 	 * Adds a grant row.
 	 *
 	 * @since 0.2.0
@@ -119,6 +127,7 @@ final class ResolverTest extends TestCase {
 			 * @return list<int> Accounts.
 			 */
 			public function accounts_granted_to( int $user_id, array $roles ): array {
+				++$this->test->lookups;
 				return $this->test->accounts_for( $user_id, $roles );
 			}
 		};
@@ -244,6 +253,8 @@ final class ResolverTest extends TestCase {
 		$this->assertTrue( $resolver->effective( 5, 0 )->is_empty() );
 		$this->assertSame( 1, $this->reads, 'Only the valid lookup reads storage.' );
 		$this->assertSame( array(), $resolver->granted_account_ids( 0 ) );
+		$this->assertSame( array(), $resolver->granted_account_ids( -1 ) );
+		$this->assertSame( 0, $this->lookups, 'A logged-out user is answered without asking storage.' );
 	}
 
 	/**
@@ -259,6 +270,11 @@ final class ResolverTest extends TestCase {
 		$this->assertTrue( $this->resolver( true )->manages_all( 1 ) );
 		$this->assertFalse( $this->resolver( true )->manages_all( 2 ) );
 		$this->assertFalse( $this->resolver( true )->manages_all( 0 ) );
+		// Even if something answered "yes" for nobody: user 0 is logged out and manages nothing.
+		$this->managers = array( 0, 1 );
+		$this->assertFalse( $this->resolver( true )->manages_all( 0 ) );
+		$this->assertTrue( $this->resolver( true )->effective( 0, 9 )->is_empty() );
+		$this->managers = array( 1 );
 
 		$off = $this->resolver( false );
 		$this->assertTrue( $off->effective( 1, 9 )->is_empty() );
@@ -305,5 +321,30 @@ final class ResolverTest extends TestCase {
 		$this->grant( 2, 'user', '5', 'retired_action' );
 		$this->grant( 3, 'user', '6', 'send' );
 		$this->assertSame( array( 1 ), $this->resolver()->granted_account_ids( 5 ) );
+
+		$this->grant( 4, 'user', '5', 'approve' );
+		$this->grant( 7, 'role', 'author', 'delete' );
+		$this->assertSame( array( 1, 4, 7 ), $this->resolver()->granted_account_ids( 5 ), 'Every account, not only the first.' );
+	}
+
+	/**
+	 * Rule: grants never carry over between users or accounts, also in the per-request cache. User 1 on account 23 and user 12 on account 3 are different questions, though their numbers read the same side by side.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_the_cache_keeps_users_and_accounts_apart(): void {
+		$this->grant( 23, 'user', '1', 'send' );
+		$this->grant( 3, 'user', '12', 'delete' );
+		$this->grant( 1, 'user', '23', 'approve' );
+
+		$resolver = $this->resolver();
+		$this->assertSame( array( 'create', 'send' ), $resolver->effective( 1, 23 )->names(), 'Send brings Create with it.' );
+		$this->assertSame( array( 'delete' ), $resolver->effective( 12, 3 )->names() );
+		$this->assertTrue( $resolver->effective( 123, 1 )->is_empty() );
+		$this->assertTrue( $resolver->effective( 1, 123 )->is_empty() );
+		$this->assertSame( array( 'approve' ), $resolver->effective( 23, 1 )->names() );
+		$this->assertTrue( $resolver->effective( 2, 31 )->is_empty() );
 	}
 }
