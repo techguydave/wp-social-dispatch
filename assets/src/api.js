@@ -107,7 +107,7 @@ export function eventFacts( slug ) {
 }
 
 /**
- * Builds the address of an item on the Social Queue screen.
+ * Builds the address of an item on the Social Posts screen.
  *
  * @param {number} itemId The WordPress post ID of the item.
  * @return {string} The URL.

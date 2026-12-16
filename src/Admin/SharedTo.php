@@ -104,7 +104,7 @@ final class SharedTo {
 	 * Prints the cell for one post of a shareable type.
 	 *
 	 * Section 4.4: an item is shown to those who may edit it. Others may still
-	 * see it in the Social Queue when they can view one of its targets, but
+	 * see it in the Social Posts list when they can view one of its targets, but
 	 * this list says nothing to them.
 	 *
 	 * @since 0.2.0

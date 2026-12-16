@@ -130,10 +130,10 @@ final class Scrubber {
 	 * @since 0.2.0
 	 *
 	 * @param string $key The key.
-	 * @return bool True for keys such as "access_token" or "appPassword".
+	 * @return bool True for keys such as "access_token", "appPassword" or the header name "x-rwgps-api-key".
 	 */
 	public static function is_secret_key( string $key ): bool {
-		return 1 === preg_match( '/(?:token|secret|password|jwt|authorization|cookie|credential|api_?key|signature)/i', $key );
+		return 1 === preg_match( '/(?:token|secret|password|jwt|authorization|cookie|credential|api[_-]?key|signature)/i', $key );
 	}
 
 	/**
@@ -149,7 +149,7 @@ final class Scrubber {
 			// Discord webhook URLs: keep the ID, drop the token.
 			'#(discord(?:app)?\.com/api(?:/v\d+)?/webhooks/\d+/)[A-Za-z0-9_\-]+#i' => '$1' . $r,
 			// Query parameters and JSON or form fields that carry secrets.
-			'/((?:access_token|refresh_token|client_secret|app_secret|appsecret_proof|fb_exchange_token|code_verifier|password|accessJwt|refreshJwt)["\']?\s*[=:]\s*["\']?)[^"\'&\s,}]+/i' => '$1' . $r,
+			'/((?:access_token|refresh_token|auth_token|bot_token|api[_-]key|client_secret|app_secret|appsecret_proof|fb_exchange_token|code_verifier|password|accessJwt|refreshJwt)["\']?\s*[=:]\s*["\']?)[^"\'&\s,}]+/i' => '$1' . $r,
 			'/(Bearer\s+)[A-Za-z0-9._~+\/=\-]+/i'   => '$1' . $r,
 			// Discord bot tokens: three runs of URL-safe characters joined by dots (since 2.0.0).
 			'/\b[A-Za-z0-9_\-]{20,40}\.[A-Za-z0-9_\-]{4,12}\.[A-Za-z0-9_\-]{20,80}/' => $r,

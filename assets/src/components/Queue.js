@@ -98,6 +98,28 @@ export function bulkBatches( posts, selected ) {
 }
 
 /**
+ * The hash of each chosen target's content as the list shows it.
+ *
+ * The server compares it with the content as it is when an approval or a
+ * send arrives, and refuses what the user was not shown.
+ *
+ * @param {Object[]} posts The rows on the page.
+ * @param {number[]} ids   IDs of the targets a request names.
+ * @return {Object<string, string>} Hash by target ID.
+ */
+export function seenHashes( posts, ids ) {
+	const hashes = {};
+	posts.forEach( ( post ) =>
+		post.targets.forEach( ( target ) => {
+			if ( ids.includes( target.id ) && target.content_hash ) {
+				hashes[ target.id ] = target.content_hash;
+			}
+		} )
+	);
+	return hashes;
+}
+
+/**
  * The transitions offered as bulk actions.
  *
  * @return {string[]} Transition names.
@@ -431,7 +453,11 @@ export function Queue( { onOpen } ) {
 	 */
 	const applyOne = ( row, action, body = {} ) =>
 		run(
-			() => send( `/targets/${ row.id }/${ action }`, body ),
+			() =>
+				send( `/targets/${ row.id }/${ action }`, {
+					...body,
+					content_hash: row.content_hash,
+				} ),
 			() => ( { status: 'success', text: doneLabel( action ) } )
 		);
 
@@ -451,6 +477,7 @@ export function Queue( { onOpen } ) {
 					const result = await send( '/targets/bulk', {
 						ids,
 						transition: bulk,
+						content_hashes: seenHashes( rows, ids ),
 						...body,
 					} );
 					merged.done.push( ...result.done );

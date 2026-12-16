@@ -134,7 +134,19 @@ final class EffectiveContent implements ContentInspector {
 	 * @return string SHA-256 of the resolved content in a fixed key order.
 	 */
 	public function hash( Target $target ): string {
-		$encoded = wp_json_encode( $this->resolve( $target ) );
+		return self::hash_of( $this->resolve( $target ) );
+	}
+
+	/**
+	 * The hash of content that is resolved already.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param array<string, mixed> $resolved What `resolve()` returned.
+	 * @return string SHA-256 of the content in a fixed key order, as 64 hexadecimal characters.
+	 */
+	public static function hash_of( array $resolved ): string {
+		$encoded = wp_json_encode( $resolved );
 		return hash( 'sha256', false === $encoded ? '' : $encoded );
 	}
 

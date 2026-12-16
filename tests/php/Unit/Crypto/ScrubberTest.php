@@ -44,6 +44,11 @@ final class ScrubberTest extends TestCase {
 			'password: hunter2'                            => 'password: [redacted]',
 			// Since 2.0.0: a Discord bot token, wherever it turns up.
 			'Authorization: Bot ' . str_repeat( 'a', 24 ) . '.' . str_repeat( 'b', 6 ) . '.' . str_repeat( 'c', 30 ) . ' sent' => 'Authorization: Bot [redacted] sent',
+			// Since 2.0.0: the names Ride with GPS and the bot account give their credentials.
+			'{"auth_token":"hunter2","ok":1}'              => '{"auth_token":"[redacted]","ok":1}',
+			'x-rwgps-api-key: hunter2'                     => 'x-rwgps-api-key: [redacted]',
+			'GET /events?api_key=hunter2&page=2'           => 'GET /events?api_key=[redacted]&page=2',
+			'bot_token = hunter2, channel 5'               => 'bot_token = [redacted], channel 5',
 			'The bot may not post in this channel.'        => 'The bot may not post in this channel.',
 			'https://example.org/uploads/a-photo-of-the-spring-ride.final.jpg' => 'https://example.org/uploads/a-photo-of-the-spring-ride.final.jpg',
 			'Nothing secret about a 2026-12-14 post'       => 'Nothing secret about a 2026-12-14 post',
@@ -107,6 +112,9 @@ final class ScrubberTest extends TestCase {
 		);
 		$this->assertTrue( Scrubber::is_secret_key( 'client_secret' ) );
 		$this->assertTrue( Scrubber::is_secret_key( 'apiKey' ) );
+		$this->assertTrue( Scrubber::is_secret_key( 'x-rwgps-api-key' ), 'A header name spells it with a hyphen.' );
+		$this->assertTrue( Scrubber::is_secret_key( 'api_key' ) );
 		$this->assertFalse( Scrubber::is_secret_key( 'message' ) );
+		$this->assertFalse( Scrubber::is_secret_key( 'happiness' ) );
 	}
 }

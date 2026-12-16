@@ -15,7 +15,7 @@ use SocialDispatch\Support\RateLimiter;
 use SocialDispatch\Tests\Integration\IntegrationTestCase;
 
 /**
- * Protects the threat model's REST rules (docs/ARCHITECTURE.md, section 10, threats 1 to 4, 15, 18 and 20).
+ * Protects the threat model's REST rules (docs/ARCHITECTURE.md, section 10, threats 1 to 4, 15, 18, 19 and 20).
  *
  * @since 0.2.0
  * @group security
@@ -295,6 +295,50 @@ final class RestSecurityTest extends IntegrationTestCase {
 		$denied = array_filter( $this->audit_events(), static fn ( array $entry ): bool => 'grant.change' === $entry['event'] && 'denied' === $entry['result'] );
 		$this->assertCount( 2, $denied );
 		$this->assertSame( array( 'create', 'send', 'approve', 'manage', 'delete' ), self::rows( self::body( $this->rest( $editor, 'GET', '/accounts' ) ) )[0]['grants'] ?? null, 'Nothing was revoked.' );
+	}
+
+	/**
+	 * Threat 19: a user who may not change grants cannot fill the audit log by trying. What they sent is recorded in short, and only so many refusals a minute are written down.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_refused_grant_changes_are_recorded_in_short_and_in_bounded_number(): void {
+		$wpdb    = Schema::db();
+		$account = $this->account();
+		$editor  = $this->user( 'editor' );
+		$other   = $this->user( 'editor' );
+		$this->grant( $account, 'user', (string) $editor, 'create' );
+		$limit = RateLimiter::limit( RateLimiter::REFUSALS );
+		$this->assertGreaterThan( 0, $limit );
+		$attempt = array(
+			'account_id'     => $account,
+			'principal_type' => 'user',
+			'principal'      => str_repeat( 'x', 70 ) . '<b>' . str_repeat( 'y', 5000 ) . "</b>\nsecond line",
+			'action'         => 'approve',
+		);
+
+		for ( $i = 0; $i < $limit + 5; $i++ ) {
+			$this->assertSame( 403, $this->rest( $editor, 'POST', '/grants', $attempt )->get_status(), 'Every attempt is refused, recorded or not.' );
+		}
+		$this->assertSame( 403, $this->rest( $other, 'DELETE', '/grants', $attempt )->get_status() );
+
+		$rows = Schema::rows( $wpdb->get_results( $wpdb->prepare( 'SELECT user_id, context FROM %i WHERE event = %s AND result = %s ORDER BY id', Schema::audit_log(), 'grant.change', 'denied' ), ARRAY_A ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test read of the plugin's own table.
+		$this->assertCount( $limit + 1, $rows, 'The limit is per user: the second user\'s refusal is recorded too.' );
+		$mine = array_values( array_filter( $rows, static fn ( array $row ): bool => Schema::int( $row['user_id'] ?? 0 ) === $editor ) );
+		$this->assertCount( $limit, $mine );
+		foreach ( $mine as $row ) {
+			$context = json_decode( is_string( $row['context'] ?? null ) ? $row['context'] : '', true );
+			$this->assertSame(
+				array(
+					'principal_type' => 'user',
+					'principal'      => str_repeat( 'x', 64 ),
+					'action'         => 'approve',
+				),
+				$context
+			);
+		}
 	}
 
 	/**

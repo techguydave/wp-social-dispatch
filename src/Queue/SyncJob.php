@@ -2,6 +2,13 @@
 /**
  * The edit and delete job handlers.
  *
+ * See docs/ARCHITECTURE.md, section 5: T14 to T19. They call the platform
+ * outside any database transaction and hand the result to the Workflow. A
+ * delete whose actor has lost the Delete right ends in `delete_failed`; a
+ * repost (T19) authorises the content its actor agreed to when asking
+ * (`remote_state.repost_hash`, since 2.0.0), so content changed in between is
+ * sent back for approval by the send job instead of going out.
+ *
  * @package SocialDispatch
  * @since   0.2.0
  */
@@ -215,8 +222,9 @@ final class SyncJob {
 			return;
 		}
 
-		// T19, second half: the Workflow checks that the actor may still send or approve, and that the content is still valid.
-		$reposted = $this->workflow->record( $target->id, Transition::Repost, $actor_id );
+		// T19, second half: the Workflow checks that the actor may still send or approve and that the content is still valid, and authorises the content the actor agreed to when asking.
+		$agreed   = $target->remote_state['repost_hash'] ?? null;
+		$reposted = $this->workflow->record( $target->id, Transition::Repost, $actor_id, is_string( $agreed ) ? array( 'agreed_hash' => $agreed ) : array() );
 		if ( ! $reposted->is_ok() ) {
 			$this->audit->record( 'target.repost', 'error', $actor_id, $target, array( 'reason' => $reposted->reason ?? $reposted->status ) );
 			$this->targets->update_if_state( $target->id, State::Deleted, array( 'last_error' => __( 'The post was deleted but could not be sent again: you may no longer send or approve on this account, or its content is no longer valid.', 'social-dispatch' ) ) );

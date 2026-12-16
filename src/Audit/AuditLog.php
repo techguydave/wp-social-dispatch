@@ -4,7 +4,7 @@
  *
  * See docs/ARCHITECTURE.md, section 2 and threat 19: entries are only ever
  * inserted; the retention pruner is the single delete path, and it records
- * its own run.
+ * its own run. Since 2.0.0 an entry's details are kept to a bounded size.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -35,6 +35,33 @@ final class AuditLog implements AuditSink {
 	public const RESULTS = array( 'ok', 'denied', 'error' );
 
 	/**
+	 * Most characters kept of one text in an entry's details.
+	 *
+	 * Details hold reasons and names, never content. The limit keeps an entry
+	 * small whoever wrote it: some details repeat what a refused request sent.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	public const TEXT_MAX = 1000;
+
+	/**
+	 * Most details kept at one level of an entry.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	public const DETAILS_MAX = 40;
+
+	/**
+	 * How deep an entry's details may nest; anything deeper is left out.
+	 *
+	 * @since 2.0.0
+	 * @var int
+	 */
+	public const DEPTH_MAX = 3;
+
+	/**
 	 * {@inheritDoc}
 	 *
 	 * @since 0.2.0
@@ -61,7 +88,7 @@ final class AuditLog implements AuditSink {
 	 * @param int|null             $account_id Account concerned.
 	 * @param int|null             $target_id  Target concerned.
 	 * @param int|null             $item_id    WordPress item concerned.
-	 * @param array<string, mixed> $context    Extra details; scrubbed before storage.
+	 * @param array<string, mixed> $context    Extra details; scrubbed and kept to a bounded size before storage.
 	 * @return void
 	 */
 	public function log( string $event, string $result, int $user_id, ?int $account_id, ?int $target_id, ?int $item_id, array $context = array() ): void {
@@ -79,10 +106,37 @@ final class AuditLog implements AuditSink {
 				'target_id'  => $target_id,
 				'item_id'    => $item_id,
 				'result'     => in_array( $result, self::RESULTS, true ) ? $result : 'error',
-				'context'    => wp_json_encode( Scrubber::shared()->scrub_array( $context ) ),
+				'context'    => wp_json_encode( self::bounded( Scrubber::shared()->scrub_array( $context ), self::DEPTH_MAX ) ),
 				'ip_hash'    => self::ip_hash(),
 			)
 		);
+	}
+
+	/**
+	 * Keeps an entry's details to a bounded size (threat 19: nobody can bloat the log through one entry).
+	 *
+	 * Long texts are cut and marked with "…", a level holds at most
+	 * DETAILS_MAX details, and what nests deeper than DEPTH_MAX is left out.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param array<mixed> $details The details, already scrubbed.
+	 * @param int          $depth   How many more levels may nest below this one.
+	 * @return array<mixed> The details, bounded.
+	 */
+	private static function bounded( array $details, int $depth ): array {
+		$out = array();
+		foreach ( array_slice( $details, 0, self::DETAILS_MAX, true ) as $key => $value ) {
+			$key = is_string( $key ) ? mb_substr( $key, 0, 64 ) : $key;
+			if ( is_array( $value ) ) {
+				if ( $depth > 1 ) {
+					$out[ $key ] = self::bounded( $value, $depth - 1 );
+				}
+				continue;
+			}
+			$out[ $key ] = is_string( $value ) && mb_strlen( $value ) > self::TEXT_MAX ? mb_substr( $value, 0, self::TEXT_MAX ) . '…' : $value;
+		}
+		return $out;
 	}
 
 	/**

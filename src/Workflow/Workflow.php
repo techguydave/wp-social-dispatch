@@ -5,7 +5,10 @@
  * Implements the per-target state machine in docs/ARCHITECTURE.md, section 3:
  * it checks the transition table, the permission for user transitions, and
  * each transition's guards, then writes the state, the audit entry and any
- * job change in one database transaction.
+ * job change in one database transaction. Since 2.0.0 a caller may say which
+ * content the user was shown (`seen_hash`): a send, an approval, an edit of a
+ * live post and a delete-and-repost are then refused when the content is no
+ * longer that (guard `content_not_as_seen`, threat 6).
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -119,7 +122,11 @@ final class Workflow {
 	 * - send, reschedule: `scheduled_at` (Unix time; send defaults to now);
 	 * - reject: `comment` (required);
 	 * - edit: `override` (the new override array);
-	 * - delete_and_repost: `confirm` (must be true).
+	 * - delete_and_repost: `confirm` (must be true);
+	 * - send, approve, edit, delete_and_repost: `seen_hash`, the hash of the
+	 *   content the user was shown (for an edit: before the change). When
+	 *   given, the transition is refused unless that is still the content
+	 *   (since 2.0.0).
 	 *
 	 * @since 0.2.0
 	 *
@@ -259,7 +266,10 @@ final class Workflow {
 	 * - requeue: `retry_at` (Unix time), `error`;
 	 * - fail, delete_failed: `error`;
 	 * - edit_synced: `ok` (bool), `error` when not ok;
-	 * - deleted, repost: none. Repost needs `$actor_id` to be the user who asked.
+	 * - deleted: none;
+	 * - repost: `agreed_hash`, the hash of the content when the user asked
+	 *   (since 2.0.0), which the new authorisation is for. Repost needs
+	 *   `$actor_id` to be the user who asked.
 	 *
 	 * @since 0.2.0
 	 *
@@ -332,7 +342,7 @@ final class Workflow {
 				break;
 
 			case Transition::Repost:
-				$plan = $this->plan_repost( $target, $actor_id, $now );
+				$plan = $this->plan_repost( $target, $actor_id, $now, self::string_arg( $args, 'agreed_hash' ) );
 				if ( $plan instanceof Outcome ) {
 					return $plan;
 				}
@@ -384,12 +394,17 @@ final class Workflow {
 				} else {
 					$when = $target->scheduled_at ?? $now;
 				}
+				$hash = $this->content->hash( $target );
+				// Threat 6: an authorisation is for the content its giver was shown, not for whatever the content has become since.
+				if ( ! self::as_seen( $args, $hash ) ) {
+					return $this->not_as_seen( $transition, $target, $actor_id );
+				}
 				$when    = max( $when, $now );
 				$changes = array(
 					'scheduled_at'    => $when,
 					'authorized_by'   => $actor_id,
 					'authorized_via'  => Transition::Send === $transition ? 'send' : 'approve',
-					'authorized_hash' => $this->content->hash( $target ),
+					'authorized_hash' => $hash,
 					'attempts'        => 0,
 					'last_error'      => null,
 				);
@@ -445,6 +460,10 @@ final class Workflow {
 				if ( null === $override ) {
 					return Outcome::refused( Outcome::GUARD_FAILED, 'content_invalid' );
 				}
+				// The live post gets the stored content with this change. A user who was shown other content than is stored has not seen what they are about to publish (threat 6).
+				if ( ! self::as_seen( $args, $this->content->hash( $target ) ) ) {
+					return $this->not_as_seen( $transition, $target, $actor_id );
+				}
 				$problem = $this->content->problem( $target->with_override( $override ) );
 				if ( null !== $problem ) {
 					return Outcome::refused( Outcome::GUARD_FAILED, 'content_invalid', $problem );
@@ -461,6 +480,14 @@ final class Workflow {
 				$repost = Transition::DeleteAndRepost === $transition;
 				if ( $repost && true !== ( $args['confirm'] ?? false ) ) {
 					return Outcome::refused( Outcome::GUARD_FAILED, 'confirmation_required' );
+				}
+				if ( $repost ) {
+					$hash = $this->content->hash( $target );
+					if ( ! self::as_seen( $args, $hash ) ) {
+						return $this->not_as_seen( $transition, $target, $actor_id );
+					}
+					// T19 authorises the content again once the live post is gone. What the user agreed to is the content as it is now, so its hash waits with the delete and becomes the hash of that authorisation.
+					$changes = array( 'remote_state' => array( 'repost_hash' => $hash ) );
 				}
 				$jobs[]  = array( 'delete', $actor_id, $repost );
 				$context = array( 'repost' => $repost );
@@ -479,12 +506,13 @@ final class Workflow {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @param Target $target   The deleted target.
-	 * @param int    $actor_id The user who asked to delete and repost.
-	 * @param int    $now      Current time.
+	 * @param Target      $target   The deleted target.
+	 * @param int         $actor_id The user who asked to delete and repost.
+	 * @param int         $now      Current time.
+	 * @param string|null $agreed   The hash of the content when the user asked (since 2.0.0); null for a delete queued by an older version.
 	 * @return array{changes: array<string, mixed>, jobs: list<array{0: string, 1: int, 2?: int|bool}>}|Outcome The plan, or a refusal.
 	 */
-	private function plan_repost( Target $target, int $actor_id, int $now ): array|Outcome {
+	private function plan_repost( Target $target, int $actor_id, int $now, ?string $agreed = null ): array|Outcome {
 		$send    = $this->auth->holds( $actor_id, $target->account_id, Action::Send );
 		$approve = $send || $this->auth->holds( $actor_id, $target->account_id, Action::Approve );
 		if ( $actor_id <= 0 || ! $approve ) {
@@ -500,7 +528,8 @@ final class Workflow {
 				'scheduled_at'    => $now,
 				'authorized_by'   => $actor_id,
 				'authorized_via'  => $send ? 'send' : 'approve',
-				'authorized_hash' => $this->content->hash( $target ),
+				// The delete ran in the background. The authorisation is for the content the user agreed to post again: when it changed meanwhile, the send job finds the difference and sends the target back for approval (T9a, threat 6).
+				'authorized_hash' => $agreed ?? $this->content->hash( $target ),
 				'attempts'        => 0,
 				'remote_id'       => null,
 				'remote_url'      => null,
@@ -606,6 +635,52 @@ final class Workflow {
 			'authorized_hash' => null,
 			'attempts'        => 0,
 		);
+	}
+
+	/**
+	 * Tells whether the content is still what the acting user was shown.
+	 *
+	 * A caller that names no hash is taken at its word, as before 2.0.0: the
+	 * screens always name one, and a script that does not has seen nothing
+	 * it could be held to.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param array<string, mixed> $args The transition's arguments; `seen_hash` is the hash of the content the user was shown.
+	 * @param string               $hash The hash of the content as it is now.
+	 * @return bool False only when a hash was named and it is not the content's.
+	 */
+	private static function as_seen( array $args, string $hash ): bool {
+		$seen = self::string_arg( $args, 'seen_hash' );
+		return null === $seen || hash_equals( $hash, $seen );
+	}
+
+	/**
+	 * Refuses a transition because the content is not what the acting user was shown.
+	 *
+	 * The refusal is audited: it is what an attempt to slip a change past an
+	 * approver looks like (threat 6), though it also happens when two people
+	 * simply work on the same post at once.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Transition $transition The transition that was asked for.
+	 * @param Target     $target     The target as read.
+	 * @param int        $actor_id   The acting user.
+	 * @return Outcome The refusal, with the reason `content_not_as_seen`.
+	 */
+	private function not_as_seen( Transition $transition, Target $target, int $actor_id ): Outcome {
+		$this->audit->record(
+			'target.' . $transition->value,
+			'denied',
+			$actor_id,
+			$target,
+			array(
+				'state'  => $target->state->value,
+				'reason' => 'content_not_as_seen',
+			)
+		);
+		return Outcome::refused( Outcome::GUARD_FAILED, 'content_not_as_seen' );
 	}
 
 	/**

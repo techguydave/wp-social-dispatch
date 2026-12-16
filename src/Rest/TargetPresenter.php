@@ -5,6 +5,8 @@
  * See docs/ARCHITECTURE.md, section 4.4: a user who may not view a target's
  * content gets only the account label, the platform and the state. Fields are
  * listed one by one so nothing added to a row later leaks by default (threat 15).
+ * Since 2.0.0 the full view names its content with `content_hash`, which the
+ * screens send back when the user approves or sends it (threat 6).
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -108,6 +110,8 @@ final class TargetPresenter {
 			'author_name'       => $target->author_name,
 			'override'          => $target->override ?? array(),
 			'content'           => $content,
+			// Since 2.0.0: names this content when the user approves or sends it, so that what is authorised is what they were shown (threat 6). Only for those who see the content: to anyone else it would confirm a guess at it.
+			'content_hash'      => EffectiveContent::hash_of( $content ),
 			// What the item itself gives, so the screen can tell inherited content from content changed for this account.
 			'inherited'         => $this->content->inherited( $target->item_id ),
 			'media_preview'     => self::media_preview( $content['media'] ),
@@ -128,6 +132,33 @@ final class TargetPresenter {
 			// Since 2.0.0: for a target that makes an event, its dates and whether the platform is behind; otherwise null.
 			'event'             => null === $this->events ? null : $this->events->summary( $target, $user_id ),
 		) + $partial;
+	}
+
+	/**
+	 * The hash of a target's content as it is stored now: what `content_hash` holds in the target's own response.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Target $target The target.
+	 * @return string 64 hexadecimal characters.
+	 */
+	public function content_hash( Target $target ): string {
+		return $this->content->hash( $target );
+	}
+
+	/**
+	 * The attachments a target already has to do with: those it posts now, and those its item gives.
+	 *
+	 * Whoever may view the target sees these already, so an edit may keep
+	 * them without a further check (`OverrideInput::usable_media()`).
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Target $target The target.
+	 * @return list<int> Attachment IDs.
+	 */
+	public function known_media( Target $target ): array {
+		return array_values( array_unique( array_merge( $this->content->resolve( $target )['media'], $this->content->inherited( $target->item_id )['media'] ) ) );
 	}
 
 	/**

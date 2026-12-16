@@ -11,6 +11,7 @@ declare( strict_types = 1 );
 namespace SocialDispatch\Tests\Integration;
 
 use SocialDispatch\Accounts\Account;
+use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Database\Schema;
 use SocialDispatch\Plugin;
 use SocialDispatch\Queue\ActionSchedulerQueue;
@@ -191,6 +192,58 @@ final class CoreFlowTest extends IntegrationTestCase {
 
 		$context = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT context FROM %i WHERE event = %s', Schema::audit_log(), 'test.new' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test read.
 		$this->assertStringNotContainsString( 'EAAsecret', $context );
+	}
+
+	/**
+	 * Threat 19: the details of one entry stay small whoever wrote them. A long text is cut and marked, a level holds a fixed number of details, and what nests too deep is left out.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_audit_details_are_bounded(): void {
+		$wpdb = Schema::db();
+		$long = str_repeat( 'né ', 400 );
+		$many = array();
+		for ( $i = 0; $i < AuditLog::DETAILS_MAX + 10; $i++ ) {
+			$many[ 'detail_' . $i ] = $i;
+		}
+
+		Plugin::instance()->audit()->log(
+			'test.bounds',
+			'ok',
+			0,
+			null,
+			null,
+			null,
+			array(
+				'long'                 => $long,
+				'exact'                => str_repeat( 'a ', AuditLog::TEXT_MAX / 2 ),
+				'deep'                 => array(
+					'two' => array(
+						'three' => array( 'four' => 'too deep' ),
+						'kept'  => 'yes',
+					),
+				),
+				str_repeat( 'k', 100 ) => 'under a long name',
+				'many'                 => $many,
+				'number'               => 7,
+				'flag'                 => true,
+				'none'                 => null,
+			)
+		);
+
+		$context = json_decode( (string) $wpdb->get_var( $wpdb->prepare( 'SELECT context FROM %i WHERE event = %s', Schema::audit_log(), 'test.bounds' ) ), true ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test read.
+		$this->assertIsArray( $context );
+		$this->assertSame( mb_substr( $long, 0, AuditLog::TEXT_MAX ) . '…', $context['long'] ?? null );
+		$this->assertSame( str_repeat( 'a ', AuditLog::TEXT_MAX / 2 ), $context['exact'] ?? null, 'A text of exactly the limit is kept whole.' );
+		$this->assertSame( array( 'two' => array( 'kept' => 'yes' ) ), $context['deep'] ?? null );
+		$this->assertSame( 'under a long name', $context[ str_repeat( 'k', 64 ) ] ?? null );
+		$this->assertSame( array_slice( $many, 0, AuditLog::DETAILS_MAX, true ), $context['many'] ?? null );
+		$this->assertSame( 7, $context['number'] ?? null );
+		$this->assertTrue( $context['flag'] ?? null );
+		$this->assertArrayHasKey( 'none', $context );
+		$this->assertNull( $context['none'] );
 	}
 
 	/**

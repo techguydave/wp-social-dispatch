@@ -57,6 +57,39 @@ function usePost() {
 }
 
 /**
+ * Counts the saves of the post that have ended.
+ *
+ * The editor saves without reloading, so whatever was loaded about the post
+ * before a save (the post's own, and the one of the boxes an events plugin
+ * adds below it) has to be loaded again after it.
+ *
+ * @return {number} How many saves have ended since the editor opened.
+ */
+function useSavesEnded() {
+	const saving = useSelect( ( select ) => {
+		const editor = select( 'core/editor' );
+		const screen = select( 'core/edit-post' );
+		return (
+			( editor.isSavingPost() && ! editor.isAutosavingPost() ) ||
+			Boolean(
+				screen && screen.isSavingMetaBoxes && screen.isSavingMetaBoxes()
+			)
+		);
+	}, [] );
+	const [ ended, setEnded ] = useState( 0 );
+	const wasSaving = useRef( false );
+
+	useEffect( () => {
+		if ( wasSaving.current && ! saving ) {
+			setEnded( ( count ) => count + 1 );
+		}
+		wasSaving.current = saving;
+	}, [ saving ] );
+
+	return ended;
+}
+
+/**
  * A button that opens the Social Dispatch sidebar.
  *
  * @param {Object} props         Component props.
@@ -202,36 +235,16 @@ const WORDING_NOTICE = 'socdis-event-wording';
  * Warns, after an event is saved, about accounts whose own wording did not follow the change.
  *
  * The editor saves without reloading, so this looks at the post's targets
- * again each time a save ends (the post's own, and the one of the boxes an
- * events plugin adds below it) and raises a toast when the server says such
+ * again each time a save ends and raises a toast when the server says such
  * wording needs a look.
  *
  * @return {null} Nothing is drawn here; the editor shows the notice.
  */
 export function WordingWatch() {
 	const { postId, isNew } = usePost();
-	const saving = useSelect( ( select ) => {
-		const editor = select( 'core/editor' );
-		const screen = select( 'core/edit-post' );
-		return (
-			( editor.isSavingPost() && ! editor.isAutosavingPost() ) ||
-			Boolean(
-				screen && screen.isSavingMetaBoxes && screen.isSavingMetaBoxes()
-			)
-		);
-	}, [] );
-	const [ refresh, setRefresh ] = useState( 0 );
-	const wasSaving = useRef( false );
-	const targets = useItemTargets( postId, isNew, refresh );
+	const targets = useItemTargets( postId, isNew, useSavesEnded() );
 	const { createWarningNotice } = useDispatch( 'core/notices' );
 	const { openGeneralSidebar } = useDispatch( 'core/edit-post' );
-
-	useEffect( () => {
-		if ( wasSaving.current && ! saving ) {
-			setRefresh( ( count ) => count + 1 );
-		}
-		wasSaving.current = saving;
-	}, [ saving ] );
 
 	useEffect( () => {
 		const review = wordingToReview( targets );
@@ -258,12 +271,14 @@ export function WordingWatch() {
  * The sidebar's content for the post being edited.
  *
  * A post that was never saved has no stable content to share yet, so the
- * panel waits for the first save.
+ * panel waits for the first save. After each later save the panel loads the
+ * post again: it approves and sends only what it has shown.
  *
  * @return {Element} The sidebar, with the summary, the pre-publish reminder and the watch for wording that a change left behind.
  */
 export function Sidebar() {
 	const { postId, isNew } = usePost();
+	const saves = useSavesEnded();
 
 	return (
 		<>
@@ -284,7 +299,11 @@ export function Sidebar() {
 							) }
 						</Notice>
 					) : (
-						<ItemPanel key={ postId } itemId={ postId } />
+						<ItemPanel
+							key={ postId }
+							itemId={ postId }
+							refresh={ saves }
+						/>
 					) }
 				</div>
 			</PluginSidebar>

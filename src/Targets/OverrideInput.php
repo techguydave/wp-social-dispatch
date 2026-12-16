@@ -4,7 +4,8 @@
  *
  * See docs/ARCHITECTURE.md, section 2 ("Base content versus override") and
  * threats 11 and 16: text is stored as plain text, links must be http(s), and
- * media comes only from the Media Library by attachment ID.
+ * media comes only from the Media Library by attachment ID, and since 2.0.0
+ * only from files the user could see anyway (threat 2).
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -39,7 +40,7 @@ final class OverrideInput {
 	 * @since 0.2.0
 	 *
 	 * @param array<mixed> $input The submitted override.
-	 * @return array<string, mixed> The override to store: any of `text`, `link`, `media`, `alt`, `edits` and `embed`.
+	 * @return array<string, mixed> The override to store: any of `text`, `link`, `media`, `alt`, `edits`, `embed` and `event`.
 	 */
 	public static function sanitize( array $input ): array {
 		$clean = array();
@@ -118,5 +119,45 @@ final class OverrideInput {
 		}
 
 		return $clean;
+	}
+
+	/**
+	 * Drops from a cleaned override the media its user may not use.
+	 *
+	 * A target's media is shown to everyone who may view the target and is
+	 * sent to the platform, so naming an attachment must not be a way to see
+	 * or publish a file the user could not see otherwise. An attachment is
+	 * kept when the target or its item already has it, when WordPress lets
+	 * the user read it, or when it belongs to the post being shared. A user
+	 * who may browse the Media Library (`upload_files`, which is all
+	 * WordPress's own media picker asks for) may choose any attachment, as
+	 * there. Anything else is left out without a word, like an ID that is
+	 * not an attachment at all.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param array<string, mixed> $override     The override, as `sanitize()` returned it.
+	 * @param int[]                $known        Attachments the target posts now or its item gives; these need no check.
+	 * @param int                  $user_id      The user who sent the override.
+	 * @param int                  $content_post The post whose content the target shares; 0 for none.
+	 * @return array<string, mixed> The override, with only usable attachments in `media`.
+	 */
+	public static function usable_media( array $override, array $known, int $user_id, int $content_post ): array {
+		if ( ! is_array( $override['media'] ?? null ) || user_can( $user_id, 'upload_files' ) ) {
+			return $override;
+		}
+		$kept = array();
+		foreach ( $override['media'] as $id ) {
+			$id = is_numeric( $id ) ? absint( $id ) : 0;
+			if ( $id <= 0 ) {
+				continue;
+			}
+			$attached_here = $content_post > 0 && wp_get_post_parent_id( $id ) === $content_post;
+			if ( in_array( $id, $known, true ) || $attached_here || user_can( $user_id, 'read_post', $id ) ) {
+				$kept[] = $id;
+			}
+		}
+		$override['media'] = $kept;
+		return $override;
 	}
 }

@@ -7,7 +7,8 @@
  * arguments before it asks that callback, and lists every route with its
  * arguments in the public index. This gate answers first, so a visitor who is
  * not logged in gets the same 401 from every address under the namespace,
- * whatever they send, and does not see the routes in the index.
+ * whatever they send and however they spell it, and does not see the routes
+ * in the index.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -89,13 +90,18 @@ final class Gate {
 	/**
 	 * Whether a route is the plugin's namespace or lies under it.
 	 *
+	 * Read the way WordPress matches a request to a route: without regard to
+	 * case, and with a line break allowed at the very end (its pattern is
+	 * `@^<route>$@i`). A stricter comparison here would let
+	 * `/SOCIAL-DISPATCH/v1/queue` past the gate and on to the route.
+	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 Matches as WordPress does, whatever the case of the address.
 	 *
 	 * @param string $route The route, such as "/social-dispatch/v1/queue".
 	 * @return bool True for the plugin's own routes.
 	 */
 	private static function in_namespace( string $route ): bool {
-		$base = '/' . Controller::REST_NAMESPACE;
-		return $base === $route || str_starts_with( $route, $base . '/' );
+		return 1 === preg_match( '@^/' . preg_quote( Controller::REST_NAMESPACE, '@' ) . '(?:/|$)@i', $route );
 	}
 }

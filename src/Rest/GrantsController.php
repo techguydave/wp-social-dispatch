@@ -4,7 +4,8 @@
  *
  * See docs/ARCHITECTURE.md, sections 4.2 and 9 and threats 4 and 18: only
  * `socdis_manage_settings` holders may read or change grants, refused attempts
- * are audited, and changes are rate limited per user.
+ * are audited (in short, and only so many a minute for one user: threat 19),
+ * and changes are rate limited per user.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -185,20 +186,35 @@ final class GrantsController extends Controller {
 		if ( current_user_can( Plugin::CAP_MANAGE_SETTINGS ) ) {
 			return true;
 		}
-		$this->audit->log(
-			'grant.change',
-			'denied',
-			get_current_user_id(),
-			self::int_param( $request, 'account_id' ),
-			null,
-			null,
-			array(
-				'principal_type' => self::string_param( $request, 'principal_type' ),
-				'principal'      => self::string_param( $request, 'principal' ),
-				'action'         => self::string_param( $request, 'action' ),
-			)
-		);
+		// Threat 19: the caller has no rights, so what they sent is recorded in short, and only so many refusals a minute are written down. One user cannot fill the log by asking again and again.
+		if ( $this->limiter->allow( RateLimiter::REFUSALS, get_current_user_id() ) ) {
+			$this->audit->log(
+				'grant.change',
+				'denied',
+				get_current_user_id(),
+				self::int_param( $request, 'account_id' ),
+				null,
+				null,
+				array(
+					'principal_type' => self::short( self::string_param( $request, 'principal_type' ) ),
+					'principal'      => self::short( self::string_param( $request, 'principal' ) ),
+					'action'         => self::short( self::string_param( $request, 'action' ) ),
+				)
+			);
+		}
 		return self::denied();
+	}
+
+	/**
+	 * Cuts a text a refused request sent down to what an audit entry needs.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param string $text The text, as sent.
+	 * @return string Its first 64 characters, on one line and without tags.
+	 */
+	private static function short( string $text ): string {
+		return mb_substr( sanitize_text_field( $text ), 0, 64 );
 	}
 
 	/**

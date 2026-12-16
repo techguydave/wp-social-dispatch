@@ -109,7 +109,7 @@ final class TargetRepository implements TargetStore {
 	}
 
 	/**
-	 * Lists targets for the Social Queue and the calendar, newest first, with optional search and a time range.
+	 * Lists targets for the Social Posts list and the calendar, newest first, with optional search and a time range.
 	 *
 	 * Paged by ID ("before"), not by offset, because the caller drops the rows
 	 * the user may not see and then asks for more. The search looks at the

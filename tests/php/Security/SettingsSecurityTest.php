@@ -114,6 +114,47 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Threat 1: WordPress matches a route without regard to case and lets a line break end it, so the gate does too. An address spelled another way used to pass the gate and have its arguments checked for a logged-out caller.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_logged_out_requests_get_401_however_the_address_is_spelled(): void {
+		$requests = array(
+			array( 'GET', '/Social-Dispatch/v1/queue', array( 'state' => 'x' ) ),
+			array( 'POST', '/SOCIAL-DISPATCH/V1/grants', array() ),
+			array( 'POST', '/social-dispatch/V1/targets/bulk', array( 'ids' => 'x' ) ),
+			array( 'GET', '/SOCIAL-dispatch/v1', array() ),
+			array( 'GET', "/social-dispatch/v1\n", array() ),
+			array( 'GET', "/Social-dispatch/v1/settings\n", array() ),
+		);
+		wp_set_current_user( 0 );
+		foreach ( $requests as list( $method, $route, $params ) ) {
+			$request = new WP_REST_Request( $method, $route );
+			if ( 'GET' === $method ) {
+				$request->set_query_params( $params );
+			} else {
+				$request->set_body_params( $params );
+			}
+			$response = rest_get_server()->dispatch( $request );
+			$this->assertSame( 401, $response->get_status(), $method . ' ' . wp_json_encode( $route ) );
+			$this->assertSame( 'socdis_forbidden', self::body( $response )['code'] ?? null, $method . ' ' . wp_json_encode( $route ) );
+		}
+
+		// An address that only begins alike is someone else's, and is left to WordPress.
+		foreach ( array( '/social-dispatch/v10/queue', '/social-dispatch/v1x', '/social-dispatch' ) as $route ) {
+			$response = rest_get_server()->dispatch( new WP_REST_Request( 'GET', $route ) );
+			$this->assertSame( 404, $response->get_status(), $route );
+			$this->assertSame( 'rest_no_route', self::body( $response )['code'] ?? null, $route );
+		}
+
+		// Spelled the same way by someone who is logged in, the route answers as it always did.
+		wp_set_current_user( $this->user( 'administrator' ) );
+		$this->assertSame( 200, rest_get_server()->dispatch( new WP_REST_Request( 'GET', '/Social-Dispatch/V1/settings' ) )->get_status() );
+	}
+
+	/**
 	 * Threat 1: the REST index does not list the plugin's namespace or routes to logged-out visitors, and does to logged-in users.
 	 *
 	 * @since 0.2.0
