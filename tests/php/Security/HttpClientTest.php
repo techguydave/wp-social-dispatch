@@ -181,6 +181,129 @@ final class HttpClientTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Threat 13: a request goes to the address checked for it, however WordPress spells the URL.
+	 *
+	 * WordPress hands its cURL handle over with the URL in its own spelling (the
+	 * scheme in lower case, for one). Until 2.0.1 the client matched the handle
+	 * by the URL it had been given itself, so a URL written `HTTPS://…` left with
+	 * no address and cURL asked DNS a second time, which is what the address
+	 * check is there to rule out (found in the third review).
+	 *
+	 * This is the one test of the class that lets WordPress make a real cURL
+	 * handle, because the address is given to that handle. Nothing leaves the
+	 * test all the same: the host is the test site's own, which WordPress does
+	 * not look up, and the handle is pointed at this file before it is used, a
+	 * protocol WordPress's transport has turned off, so cURL stops before it
+	 * connects to anything. A handle cannot be asked which address it holds, so
+	 * it runs in verbose mode and its notes are read.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_a_request_keeps_its_checked_address(): void {
+		if ( ! extension_loaded( 'curl' ) ) {
+			$this->markTestSkipped( 'A connection is tied to an address through cURL.' );
+		}
+		remove_filter( 'pre_http_request', array( $this, 'fake' ), 10 );
+
+		$host = wp_parse_url( home_url(), PHP_URL_HOST );
+		$this->assertIsString( $host );
+		$url     = 'HTTPS://' . strtoupper( $host ) . '/page';
+		$answers = array(
+			'93.184.215.14'                          => $host . ':443:93.184.215.14',
+			'2606:2800:21f:cb07:6820:80da:af6b:8b2c' => $host . ':443:[2606:2800:21f:cb07:6820:80da:af6b:8b2c]',
+		);
+		// One file of notes for each request.
+		$notes = array();
+		foreach ( array_keys( $answers ) as $address ) {
+			$file = tmpfile();
+			$this->assertIsResource( $file );
+			$notes[ $address ] = $file;
+		}
+
+		$named = array();
+		$watch = static function ( $handle, $args, $url ) use ( $notes, &$named ): void {
+			unset( $args );
+			$file = array_values( $notes )[ count( $named ) ] ?? null;
+			// Runs after the client's own listener, on the handle WordPress is about to use.
+			$kept = $handle instanceof \CurlHandle && null !== $file && curl_setopt_array( // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt_array -- WordPress's own handle, offered on its hook; only cURL's functions can set it.
+				$handle,
+				array(
+					CURLOPT_URL     => 'file://' . __FILE__,
+					CURLOPT_VERBOSE => true,
+					CURLOPT_STDERR  => $file,
+				)
+			);
+			if ( ! $kept ) {
+				throw new \RuntimeException( 'The handle could not be kept off the network.' );
+			}
+			$named[] = $url;
+		};
+		add_action( 'http_api_curl', $watch, 99, 3 );
+		try {
+			foreach ( array_keys( $answers ) as $address ) {
+				try {
+					Client::public_fetch( self::dns( array( $host => array( $address ) ) ) )->request( 'GET', $url );
+					$this->fail( 'The transfer was meant to stop before it began.' );
+				} catch ( HttpException $e ) {
+					$this->assertSame( HttpException::TRANSPORT, $e->kind );
+				}
+			}
+		} finally {
+			remove_action( 'http_api_curl', $watch, 99 );
+		}
+
+		$this->assertCount( 2, $named, 'WordPress offered a handle for each request.' );
+		$this->assertNotSame( $url, $named[0], 'WordPress names the URL in its own spelling.' );
+		foreach ( $answers as $address => $entry ) {
+			rewind( $notes[ $address ] );
+			$told = (string) stream_get_contents( $notes[ $address ] );
+			$this->assertStringContainsString( $entry, $told );
+			$this->assertStringNotContainsString( 'Trying', $told, 'Nothing was connected to.' );
+		}
+		// Once a request is over, the client listens for no handle.
+		$this->assertFalse( has_action( 'http_api_curl' ) );
+	}
+
+	/**
+	 * Threat 13: a host spelt with a closing dot is never contacted, on the first hop or after a redirect.
+	 *
+	 * The spelling names the same host, but cURL looks it up by itself, past the
+	 * address checked for the name (found in the third review).
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_closing_dot_host_is_never_contacted(): void {
+		$dns    = self::dns(
+			array(
+				'bsky.social'  => array( '8.8.8.8' ),
+				'bsky.social.' => array( '8.8.8.8' ),
+			)
+		);
+		$client = Client::for_hosts( array( 'bsky.social' ), $dns );
+		try {
+			$client->request( 'GET', 'https://bsky.social./xrpc/x' );
+			$this->fail( 'Request was sent.' );
+		} catch ( HttpException $e ) {
+			$this->assertSame( HttpException::POLICY, $e->kind );
+		}
+		$this->assertSame( array(), $this->requested );
+
+		$start                     = 'https://bsky.social/xrpc/y';
+		$this->responses[ $start ] = self::response( 307, '', array( 'Location' => 'https://bsky.social./xrpc/y' ) );
+		try {
+			$client->request( 'GET', $start );
+			$this->fail( 'The redirect was followed.' );
+		} catch ( HttpException $e ) {
+			$this->assertSame( HttpException::POLICY, $e->kind );
+		}
+		$this->assertSame( array( $start ), $this->requested );
+	}
+
+	/**
 	 * Section 8: each redirect hop is checked; a hop to another host is refused.
 	 *
 	 * @since 0.2.0

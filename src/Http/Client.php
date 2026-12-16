@@ -54,14 +54,6 @@ final class Client implements Requester {
 	public const PUBLIC_MAX_BYTES = 2097152;
 
 	/**
-	 * The address the current hop is pinned to, keyed by URL, for the cURL hook.
-	 *
-	 * @since 0.2.0
-	 * @var array<string, string>
-	 */
-	private array $pins = array();
-
-	/**
 	 * Builds a client.
 	 *
 	 * @since 0.2.0
@@ -191,6 +183,9 @@ final class Client implements Requester {
 	/**
 	 * Sends one hop, pinned to the checked address.
 	 *
+	 * The address is handed to cURL through WordPress's `http_api_curl` hook,
+	 * which is listened to only while the hop runs.
+	 *
 	 * @since 0.2.0
 	 *
 	 * @param string                                                                                                                                                                                                                                                         $url  The URL.
@@ -206,14 +201,26 @@ final class Client implements Requester {
 			throw HttpException::policy( 'Fetching external URLs needs the PHP cURL extension.' );
 		}
 
-		$this->pins[ $url ] = $host . ':443:' . ( str_contains( $pin, ':' ) ? '[' . $pin . ']' : $pin );
-		$hook               = array( $this, 'pin_connection' );
-		add_action( 'http_api_curl', $hook, 10, 3 );
+		$entry = $host . ':443:' . ( str_contains( $pin, ':' ) ? '[' . $pin . ']' : $pin );
+
+		/*
+		 * Whatever handle WordPress uses while this hop runs is given the checked
+		 * address. Until 2.0.1 the handle was matched by the URL WordPress names,
+		 * but WordPress spells that its own way (the scheme in lower case, for
+		 * one), and a hop spelt differently went out with no address at all. The
+		 * entry names the host and the port, so it can only ever decide a
+		 * connection to this host.
+		 */
+		$hook = static function ( mixed $handle ) use ( $entry ): void {
+			if ( $handle instanceof \CurlHandle ) {
+				curl_setopt( $handle, CURLOPT_RESOLVE, array( $entry ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- pinning has no WordPress API.
+			}
+		};
+		add_action( 'http_api_curl', $hook, 10, 1 );
 		try {
 			$response = wp_safe_remote_request( $url, $args );
 		} finally {
 			remove_action( 'http_api_curl', $hook, 10 );
-			unset( $this->pins[ $url ] );
 		}
 
 		if ( is_wp_error( $response ) ) {
@@ -222,25 +229,6 @@ final class Client implements Requester {
 			throw $failure;
 		}
 		return $response;
-	}
-
-	/**
-	 * Pins a cURL handle to the address that was checked for its URL.
-	 *
-	 * Hooked to `http_api_curl` only while this client's request runs.
-	 *
-	 * @since 0.2.0
-	 *
-	 * @param mixed  $handle The cURL handle.
-	 * @param mixed  $args   Request arguments (unused).
-	 * @param string $url    The request URL.
-	 * @return void
-	 */
-	public function pin_connection( $handle, $args, $url ): void {
-		unset( $args );
-		if ( $handle instanceof \CurlHandle && isset( $this->pins[ $url ] ) ) {
-			curl_setopt( $handle, CURLOPT_RESOLVE, array( $this->pins[ $url ] ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- pinning has no WordPress API.
-		}
 	}
 
 	/**
