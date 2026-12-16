@@ -254,7 +254,8 @@ final class MalformedInputTest extends IntegrationTestCase {
 		try {
 			$status = rest_get_server()->dispatch( $request )->get_status();
 		} catch ( Throwable $error ) {
-			return array( sprintf( '%s in %s:%d', $error->getMessage(), basename( $error->getFile() ), $error->getLine() ), $request->read() );
+			// WordPress checks and casts the arguments a route declares before any of the plugin's code runs, and on PHP 8.5 its cast of a number PHP cannot hold warns, as it does on WordPress's own routes. Only what goes wrong in the plugin's code, or in what that code calls, counts here.
+			return array( self::in_plugin( $error ) ? sprintf( '%s in %s:%d', $error->getMessage(), basename( $error->getFile() ), $error->getLine() ) : '', $request->read() );
 		}
 		$problem = $status >= 500 ? 'status ' . $status : '';
 		$errors  = array_slice( self::database_errors(), $errors );
@@ -262,6 +263,28 @@ final class MalformedInputTest extends IntegrationTestCase {
 			$problem = 'the database answered: ' . $errors[0];
 		}
 		return array( $problem, $request->read() );
+	}
+
+	/**
+	 * Whether an error was raised in the plugin's code or passed through it.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @param Throwable $error The error.
+	 * @return bool Whether a file under `src/` raised it or is on its way.
+	 */
+	private static function in_plugin( Throwable $error ): bool {
+		$src   = dirname( __DIR__, 3 ) . '/src/';
+		$files = array( $error->getFile() );
+		foreach ( $error->getTrace() as $frame ) {
+			$files[] = $frame['file'] ?? '';
+		}
+		foreach ( $files as $file ) {
+			if ( str_starts_with( $file, $src ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

@@ -1008,7 +1008,7 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 		$reset   = $response->header( 'ratelimit-reset' );
 		// Bluesky says when the limit resets as a Unix time, not as a number of seconds.
 		if ( 429 === $response->status && null === $failure->retry_after && is_numeric( $reset ) ) {
-			return Failure::retryable( $failure->message, max( 1, (int) $reset - time() ) );
+			return Failure::retryable( $failure->message, Api::wait( (float) $reset - time() ) );
 		}
 		return $failure;
 	}

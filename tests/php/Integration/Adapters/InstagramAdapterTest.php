@@ -471,4 +471,42 @@ final class InstagramAdapterTest extends AdapterTestCase {
 		$this->assertTrue( $adapter->capabilities()->async );
 		$this->assertFalse( $adapter->capabilities()->can_edit );
 	}
+
+	/**
+	 * Threat 22 and finding 9 of the second review: a token lifetime too large for PHP to add to the time is capped at ten years. As a float it ended the login in a PHP error.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_a_token_lifetime_too_large_to_count_with_is_capped(): void {
+		Plugin::instance()->app_credentials()->save( UnifiedLogin::APP, '1234567890', new Secret( self::SECRET ), '998877665544' );
+		$account = array(
+			'id'       => '17841400000000001',
+			'username' => 'example',
+		);
+		try {
+			foreach ( array( PHP_INT_MAX, 1.0e30, '99999999999999999999', Graph::LIFE_MAX + 1 ) as $life ) {
+				$token     = array(
+					'access_token' => self::TOKEN,
+					'expires_in'   => $life,
+				);
+				$http      = ( new FakeRequester() )->answer( 200, $token )->answer( 400, array( 'error' => array( 'message' => 'no' ) ) )->answer( 200, array( 'data' => array( $account ) ) );
+				$connected = self::adapter( $http )->complete( new ConnectRequest( array( 'code' => 'CODE' ), 'https://example.org/cb', 'state', 'verifier' ) );
+				$this->assertCount( 1, $connected, (string) wp_json_encode( $life ) );
+				$this->assertEqualsWithDelta( time() + Graph::LIFE_MAX, $connected[0]->expires_at, 5, (string) wp_json_encode( $life ) );
+			}
+
+			// A lifetime that makes no sense the other way is no lifetime.
+			$token     = array(
+				'access_token' => self::TOKEN,
+				'expires_in'   => PHP_INT_MIN,
+			);
+			$http      = ( new FakeRequester() )->answer( 200, $token )->answer( 400, array( 'error' => array( 'message' => 'no' ) ) )->answer( 200, array( 'data' => array( $account ) ) );
+			$connected = self::adapter( $http )->complete( new ConnectRequest( array( 'code' => 'CODE' ), 'https://example.org/cb', 'state', 'verifier' ) );
+			$this->assertNull( $connected[0]->expires_at );
+		} finally {
+			Plugin::instance()->app_credentials()->forget( UnifiedLogin::APP );
+		}
+	}
 }

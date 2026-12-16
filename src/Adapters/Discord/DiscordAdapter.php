@@ -756,7 +756,7 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 		$wait    = Data::arr( $body )['retry_after'] ?? null;
 		// A 429 body carries the wait in seconds, sometimes with a fraction; it applies when no header did.
 		if ( 429 === $response->status && null === $failure->retry_after && is_numeric( $wait ) ) {
-			return Failure::retryable( $failure->message, max( 1, (int) ceil( (float) $wait ) ) );
+			return Failure::retryable( $failure->message, Api::wait( $wait ) );
 		}
 		return $failure;
 	}

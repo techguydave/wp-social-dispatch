@@ -159,7 +159,7 @@ final class MetaLogin {
 			)
 		);
 		$token = self::token_of( $long );
-		$life  = is_array( $long ) ? Data::int( $long, 'expires_in' ) : 0;
+		$life  = Graph::token_life( is_array( $long ) ? $long : null );
 
 		return array(
 			'token'      => $token,
