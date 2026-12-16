@@ -14,6 +14,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Grants;
 
+use SocialDispatch\Access\WpUserDirectory;
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Permissions\Action;
@@ -105,6 +106,12 @@ final class GrantService {
 
 		if ( null === Action::tryFrom( $action ) || null === $this->accounts->find( $account_id ) || ! self::valid_principal( $principal_type, $principal ) ) {
 			$this->audit->log( $event, 'error', $actor_id, $account_id, null, null, $context + array( 'reason' => 'invalid' ) );
+			return false;
+		}
+
+		// Since 2.0.1, on a network: a grant is given only to a member of this site, because one given to anybody else would lie in wait until they join. Taking a grant away stays possible for anyone.
+		if ( 'grant.add' === $event && 'user' === $principal_type && ! WpUserDirectory::is_member( absint( $principal ) ) ) {
+			$this->audit->log( $event, 'error', $actor_id, $account_id, null, null, $context + array( 'reason' => 'not_a_member' ) );
 			return false;
 		}
 

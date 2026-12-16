@@ -52,6 +52,7 @@ use SocialDispatch\Crypto\KeyHealth;
 use SocialDispatch\Crypto\KeyRing;
 use SocialDispatch\Crypto\Rotator;
 use SocialDispatch\Database\Migrator;
+use SocialDispatch\Database\Schema;
 use SocialDispatch\Events\EventContent;
 use SocialDispatch\Events\EventSync;
 use SocialDispatch\Events\EventWatcher;
@@ -249,9 +250,13 @@ final class Plugin {
 		( new Collection() )->register();
 		$this->meta_capabilities()->register();
 		add_action( 'deleted_user', array( $this, 'forget_deleted_user' ) );
+		// Since 2.0.1, on a network: a user taken off a site keeps their account, so their grants on the site are removed with them.
+		add_action( 'remove_user_from_blog', array( $this, 'forget_removed_user' ) );
 		add_filter( 'site_status_tests', array( $this, 'add_site_health_tests' ) );
 		add_action( 'action_scheduler_init', array( ActionSchedulerQueue::class, 'ensure_recurring' ) );
 		add_action( ActionSchedulerQueue::PRUNE_AUDIT, array( $this, 'prune_audit_log' ) );
+		// The same daily run tidies the grants of users who left the site while the plugin was not there to see it.
+		add_action( ActionSchedulerQueue::PRUNE_AUDIT, array( $this, 'forget_departed_users' ) );
 		add_action( ActionSchedulerQueue::SEND, array( $this, 'run_send_job' ), 10, 1 );
 		add_action( ActionSchedulerQueue::POLL, array( $this, 'run_poll_job' ), 10, 2 );
 		add_action( ActionSchedulerQueue::EDIT, array( $this, 'run_edit_job' ), 10, 2 );
@@ -1126,6 +1131,60 @@ final class Plugin {
 		$this->grants()->remove_user( $user_id );
 		$this->resolver()->flush();
 		$this->audit()->log( 'user.deleted', 'ok', get_current_user_id(), null, null, null, array( 'deleted_user_id' => $user_id ) );
+	}
+
+	/**
+	 * Removes the grants of a user who is taken off a site of a network.
+	 *
+	 * WordPress fires `remove_user_from_blog` inside the site the user leaves,
+	 * before it takes their roles away. Their account and user ID stay, and
+	 * with them every row that names the ID, so the rows go here; were they
+	 * left, they would come back to life the day the user is added again.
+	 * Their targets keep their author: the person still exists, and holds
+	 * nothing on the site (`Resolver::effective()`).
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param mixed $user_id The user who leaves the current site.
+	 * @return void
+	 */
+	public function forget_removed_user( mixed $user_id ): void {
+		$user_id = Schema::int( $user_id );
+		// The site the user leaves may be another one than the request began on, and need not have the plugin's tables.
+		if ( $user_id <= 0 || Migrator::installed() <= 0 ) {
+			return;
+		}
+		$this->grants()->remove_user( $user_id );
+		$this->resolver()->flush();
+		$this->audit()->log( 'user.removed', 'ok', get_current_user_id(), null, null, null, array( 'removed_user_id' => $user_id ) );
+	}
+
+	/**
+	 * Removes, on a network, the grants of users who are no longer members of this site.
+	 *
+	 * `forget_removed_user()` only sees a removal made while the plugin is
+	 * loaded. A network administrator can also take a user off this site from
+	 * a screen of another site, where it may not be. Until this daily run the
+	 * rows left behind count for nothing (`Resolver::effective()`); after it
+	 * they cannot come back when the user is added again. Rows are deleted
+	 * only for a user who is known to have left (`WpUserDirectory::has_left()`),
+	 * never because a lookup failed.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function forget_departed_users(): void {
+		if ( ! is_multisite() ) {
+			return;
+		}
+		foreach ( $this->grants()->granted_users() as $user_id ) {
+			if ( WpUserDirectory::has_left( $user_id ) ) {
+				$this->grants()->remove_user( $user_id );
+				$this->audit()->log( 'user.removed', 'ok', 0, null, null, null, array( 'removed_user_id' => $user_id ) );
+			}
+		}
+		$this->resolver()->flush();
 	}
 
 	/**

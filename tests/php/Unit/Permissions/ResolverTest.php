@@ -49,6 +49,14 @@ final class ResolverTest extends TestCase {
 	private array $managers = array();
 
 	/**
+	 * Users who are not members of the site, as on a network.
+	 *
+	 * @since 2.0.1
+	 * @var list<int>
+	 */
+	private array $outsiders = array();
+
+	/**
 	 * How many times grants were read, to prove caching.
 	 *
 	 * @since 0.2.0
@@ -131,16 +139,18 @@ final class ResolverTest extends TestCase {
 				return $this->test->accounts_for( $user_id, $roles );
 			}
 		};
-		$users  = new class( $this->roles, $this->managers ) implements UserDirectory {
+		$users  = new class( $this->roles, $this->managers, $test ) implements UserDirectory {
 			/**
 			 * Builds the directory.
 			 *
 			 * @since 0.2.0
+			 * @since 2.0.1 Takes the test, which says who is a member of the site.
 			 *
 			 * @param array<int, list<string>> $roles    Roles by user.
 			 * @param int[]                    $managers Settings managers.
+			 * @param ResolverTest             $test     The test.
 			 */
-			public function __construct( private readonly array $roles, private readonly array $managers ) {
+			public function __construct( private readonly array $roles, private readonly array $managers, private readonly ResolverTest $test ) {
 			}
 
 			/**
@@ -166,6 +176,18 @@ final class ResolverTest extends TestCase {
 			public function manages_settings( int $user_id ): bool {
 				return in_array( $user_id, $this->managers, true );
 			}
+
+			/**
+			 * Whether the user is a member of the site.
+			 *
+			 * @since 2.0.1
+			 *
+			 * @param int $user_id User.
+			 * @return bool Whether.
+			 */
+			public function belongs( int $user_id ): bool {
+				return $this->test->is_member( $user_id );
+			}
 		};
 		return new Resolver( $source, $users, $admins_get_all );
 	}
@@ -180,6 +202,18 @@ final class ResolverTest extends TestCase {
 	 */
 	public function rows_for( int $account_id ): array {
 		return $this->rows[ $account_id ] ?? array();
+	}
+
+	/**
+	 * Test helper for the fake directory: whether the user is a member of the site, as the test has it now.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param int $user_id User.
+	 * @return bool Whether.
+	 */
+	public function is_member( int $user_id ): bool {
+		return ! in_array( $user_id, $this->outsiders, true );
 	}
 
 	/**
@@ -279,6 +313,63 @@ final class ResolverTest extends TestCase {
 		$off = $this->resolver( false );
 		$this->assertTrue( $off->effective( 1, 9 )->is_empty() );
 		$this->assertFalse( $off->manages_all( 1 ) );
+	}
+
+	/**
+	 * Rule (section 4.1, since 2.0.1): on a network, someone who is not a member of the site holds nothing on it: not what is stored for them, not what a role of theirs is given, and not what administrators get.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_someone_outside_the_site_holds_nothing(): void {
+		$this->grant( 1, 'user', '5', 'manage' );
+		$this->grant( 1, 'role', 'editor', 'approve' );
+		$this->grant( 2, 'user', '5', 'delete' );
+		$this->roles[5]  = array( 'editor' );
+		$this->managers  = array( 5 );
+		$this->outsiders = array( 5 );
+
+		foreach ( array( true, false ) as $admins_get_all ) {
+			$resolver = $this->resolver( $admins_get_all );
+			$this->assertTrue( $resolver->effective( 5, 1 )->is_empty() );
+			$this->assertFalse( $resolver->holds( 5, 1, Action::Manage ) );
+			$this->assertFalse( $resolver->holds( 5, 2, Action::Delete ) );
+			$this->assertSame( array(), $resolver->granted_account_ids( 5 ) );
+			$this->assertFalse( $resolver->manages_all( 5 ) );
+		}
+		$this->assertSame( 0, $this->reads, 'Their rows are not read.' );
+		$this->assertSame( 0, $this->lookups, 'Nor are their accounts looked up.' );
+
+		// The same rows count again for a member: the rule is about the person's place on the site, not about the rows.
+		$this->outsiders = array( 6 );
+		$this->managers  = array();
+		$member          = $this->resolver( false );
+		$this->assertSame( array( 'approve', 'manage' ), $member->effective( 5, 1 )->names() );
+		$this->assertSame( array( 1, 2 ), $member->granted_account_ids( 5 ) );
+		$this->managers = array( 5 );
+		$this->assertTrue( $this->resolver( true )->manages_all( 5 ) );
+	}
+
+	/**
+	 * Rule: like a changed grant, a user leaving the site is seen after a flush, and joining it is seen at once: "holds nothing" is never the answer that is kept.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_leaving_the_site_is_seen_after_a_flush(): void {
+		$this->grant( 1, 'user', '5', 'send' );
+		$resolver = $this->resolver();
+		$this->assertTrue( $resolver->holds( 5, 1, Action::Send ) );
+
+		$this->outsiders = array( 5 );
+		$resolver->flush();
+		$this->assertFalse( $resolver->holds( 5, 1, Action::Send ) );
+		$this->assertSame( array(), $resolver->granted_account_ids( 5 ) );
+
+		$this->outsiders = array();
+		$this->assertTrue( $resolver->holds( 5, 1, Action::Send ), 'Nothing was kept for the time they were outside.' );
 	}
 
 	/**

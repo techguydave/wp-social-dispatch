@@ -127,7 +127,22 @@ final class GrantRepository implements GrantSource {
 	}
 
 	/**
-	 * Removes every user grant of a deleted user.
+	 * The users who have a grant of their own on any account.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return list<int> User IDs, lowest first.
+	 */
+	public function granted_users(): array {
+		$wpdb = Schema::db();
+		$ids  = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT principal FROM %i WHERE principal_type = 'user'", Schema::grants() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+		$ids  = array_values( array_filter( array_map( 'absint', is_array( $ids ) ? $ids : array() ) ) );
+		sort( $ids );
+		return $ids;
+	}
+
+	/**
+	 * Removes every user grant of a user who was deleted, or taken off the site.
 	 *
 	 * @since 0.2.0
 	 *
