@@ -290,6 +290,15 @@ jobs:
         env:
           WP_TESTS_DIR: ${{ steps.wordpress.outputs.tests-dir }}
         run: vendor/bin/phpunit -c phpunit-integration.xml.dist
+      # The same suites once more with WordPress installed as a network of
+      # sites. Tables, options and grants are per site there, and the rules
+      # about a user who is taken off a site (the tests in the ms-required
+      # group) exist nowhere else.
+      - name: Integration and security suites, as a network of sites
+        env:
+          WP_TESTS_DIR: ${{ steps.wordpress.outputs.tests-dir }}
+          WP_MULTISITE: '1'
+        run: vendor/bin/phpunit -c phpunit-integration.xml.dist
 
   e2e:
     name: End-to-end (Playwright)

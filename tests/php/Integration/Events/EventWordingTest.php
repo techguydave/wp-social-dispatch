@@ -91,7 +91,7 @@ final class EventWordingTest extends EventsTestCase {
 		$this->assertGreaterThan( 1, RecentChange::at( $post ), 'The save moved the event, so it is marked as changed.' );
 		$this->assertSame( RecentChange::at( $post ), $this->summary( $id )['review'] );
 
-		do_action( 'socdis_job_events', $post, $this->user );
+		$this->check( $post, $this->user );
 		$this->assertSame( State::SyncingEdit, $this->target( $id )->state, 'Wording of its own does not hold the update back.' );
 		do_action( 'socdis_job_edit', $id, $this->user );
 
@@ -149,7 +149,7 @@ final class EventWordingTest extends EventsTestCase {
 
 		// The queue runs the job the save left, without anyone pressing a button.
 		$this->assertTrue( as_has_scheduled_action( 'socdis_job_events', array( $post, $this->user ), 'social-dispatch' ) );
-		do_action( 'socdis_job_events', $post, $this->user );
+		$this->check( $post, $this->user );
 		as_unschedule_all_actions( 'socdis_job_events', array( $post, $this->user ), 'social-dispatch' );
 		$this->assertSame( State::SyncingEdit, $this->target( $id )->state );
 		do_action( 'socdis_job_edit', $id, $this->user );
@@ -193,7 +193,7 @@ final class EventWordingTest extends EventsTestCase {
 		$this->assertTrue( $summary['out_of_date'] );
 		$this->assertSame( 0, $summary['review'] );
 
-		do_action( 'socdis_job_events', $post, $this->user );
+		$this->check( $post, $this->user );
 		do_action( 'socdis_job_edit', $id, $this->user );
 		$this->assertSame( 'Spring ride, new start', self::last_call()['name'] ?? '', 'The event took the new title by itself.' );
 	}
@@ -232,7 +232,7 @@ final class EventWordingTest extends EventsTestCase {
 		$this->assertSame( RecentChange::at( $post ), $summary['review'] );
 		$this->assertGreaterThan( 1, $summary['review'] );
 
-		do_action( 'socdis_job_events', $post, $this->user );
+		$this->check( $post, $this->user );
 		$this->assertSame( State::Sent, $this->target( $id )->state, 'Nothing is sent where nothing changed.' );
 
 		delete_transient( 'socdis_event_changed_' . $post );
@@ -257,7 +257,7 @@ final class EventWordingTest extends EventsTestCase {
 
 		FakeEventSource::$dates[ $post ] = array( array( self::START + 3600, self::START + 9000 ) );
 		$other                           = self::factory()->user->create( array( 'role' => 'editor' ) );
-		do_action( 'socdis_job_events', $post, $other );
+		$this->check( $post, $other );
 
 		$summary = $this->summary( $id );
 		$this->assertTrue( $summary['out_of_date'] );

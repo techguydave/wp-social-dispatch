@@ -160,7 +160,7 @@ All rows are **[P]**, read from the `bluesky-social/bsky-docs` and `bluesky-soci
 
 **Gotchas**
 
-- For the site's own posts the link card is built from WordPress data (title, excerpt, featured image) with no HTTP fetch. Only external URLs are fetched, through the SSRF-safe wrapper.
+- For the site's own posts the link card is built from WordPress data (title, excerpt, featured image) with no HTTP fetch. Since 2.0.1 that is the post being shared, or a published post every visitor can open; any other address is read like a page of another site, as a visitor sees it. Only such pages are fetched, through the SSRF-safe wrapper.
 - Images over 2 MB must be resized or rejected; the plugin offers the largest registered WordPress size that fits.
 - OAuth cannot work on a site without a public HTTPS URL, which is one reason app passwords come first.
 

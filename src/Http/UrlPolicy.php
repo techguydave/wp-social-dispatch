@@ -48,8 +48,12 @@ final class UrlPolicy {
 			throw HttpException::policy( 'Only the standard HTTPS port is allowed.' );
 		}
 
-		$host = rtrim( strtolower( trim( $parts['host'], '[]' ) ), '.' );
-		$ip   = false !== filter_var( $host, FILTER_VALIDATE_IP );
+		$host = strtolower( trim( $parts['host'], '[]' ) );
+		// A closing dot names the same host, and until 2.0.1 it was dropped here. But cURL looks that spelling up by itself, past the address the client checked for the name (Client::send()), so it is refused.
+		if ( str_ends_with( $host, '.' ) ) {
+			throw HttpException::policy( 'The host name is not valid.' );
+		}
+		$ip = false !== filter_var( $host, FILTER_VALIDATE_IP );
 
 		if ( null !== $allowed_hosts ) {
 			if ( $ip || ! in_array( $host, $allowed_hosts, true ) ) {

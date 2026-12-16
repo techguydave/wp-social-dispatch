@@ -298,6 +298,58 @@ final class EventOrMessageTest extends EventsTestCase {
 	}
 
 	/**
+	 * Rule (since 2.0.1, threat 6): an embed goes out with a message, so what it takes from the event's post is approved where a message goes out, alone or beside the event. An event that goes out alone carries no embed, and keeps the hash it had.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_what_an_embed_takes_from_the_event_counts_where_a_message_goes_out(): void {
+		$post    = $this->event( array( array( self::START, self::START + 7200 ) ) );
+		$id      = $this->share( $post, $this->dual() );
+		$content = Plugin::instance()->effective();
+		// The address WordPress gives a post of this type by its name leads nowhere without pretty permalinks, as on the test site; the one by its number always does.
+		$link  = home_url( '/?p=' . $post );
+		$taken = array(
+			'title'       => 'Spring ride',
+			'description' => hash( 'sha256', 'Sixty easy kilometres.' ),
+		);
+
+		$this->save(
+			$id,
+			array(
+				'link'  => $link,
+				'embed' => array(),
+			)
+		);
+		$alone = $content->resolve( $this->target( $id ) );
+		$this->assertArrayHasKey( 'event', $alone );
+		$this->assertArrayNotHasKey( 'embed_from', $alone, 'An event alone carries no embed.' );
+
+		$this->save(
+			$id,
+			array(
+				'link'  => $link,
+				'embed' => array(),
+				'event' => array( 'as' => 'both' ),
+			)
+		);
+		$this->assertSame( $taken, $content->resolve( $this->target( $id ) )['embed_from'] ?? null, 'The message beside the event carries the embed.' );
+
+		$this->save(
+			$id,
+			array(
+				'link'  => $link,
+				'embed' => array(),
+				'event' => array( 'as' => 'message' ),
+			)
+		);
+		$message = $content->resolve( $this->target( $id ) );
+		$this->assertArrayNotHasKey( 'event', $message );
+		$this->assertSame( $taken, $message['embed_from'] ?? null );
+	}
+
+	/**
 	 * Rule: a repeating event with a message gets one message for the whole series: a date made later posts no other. And a message that goes out beside an event must pass as a message as well as the event passes as an event.
 	 *
 	 * @since 2.0.0

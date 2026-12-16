@@ -18,6 +18,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\PostTypes;
 
+use Normalizer;
 use SocialDispatch\Database\Schema;
 use WP_Post;
 
@@ -69,6 +70,17 @@ final class Records {
 	public const META_PREFIX = 'socdis_';
 
 	/**
+	 * Candidate records read at a time when looking for a post's record.
+	 *
+	 * One is the rule. More turn up only when records carry meta under keys
+	 * that look like the plugin's, and those are passed over.
+	 *
+	 * @since 2.0.1
+	 * @var int
+	 */
+	private const LOOKUP_BATCH = 20;
+
+	/**
 	 * Hooks the capability mapping that lets editors of a source edit its record, and keeps the plugin's meta out of WordPress's own meta editors.
 	 *
 	 * @since 1.2.0
@@ -91,17 +103,45 @@ final class Records {
 	 * whether or not the post type shows that box), `admin-ajax.php` and
 	 * XML-RPC. A protected key is refused by all of them, and the
 	 * `add_post_meta`, `edit_post_meta` and `delete_post_meta` capabilities
-	 * are denied for it. The plugin writes its meta with `update_post_meta()`
-	 * and `meta_input`, which ask nobody.
+	 * are denied for it. The plugin's own writes ask nobody: `meta_input` on
+	 * a record that is new, and, where a value changes later, a delete
+	 * followed by an add (`LastSave`, `UpdateRequests`). They never update:
+	 * WordPress updates whichever rows the database finds for a key, look-alike
+	 * rows included, and would leave the row under the real key as it was.
+	 *
+	 * The key is compared the way the database compares it, as far as PHP
+	 * can tell: WordPress's tables take `SOCDIS_SOURCE` and `sócdis_source`
+	 * for `socdis_source`, so a row typed in under such a name would be found
+	 * by any query for the real key. What the database folds beyond that is
+	 * harmless, because the plugin's own lookups are exact (`record_for()`,
+	 * `TargetRepository::search()`).
 	 *
 	 * @since 2.0.0
+	 * @since 2.0.1 Also protects keys that differ from the plugin's by letter case, accents or characters that print nothing.
 	 *
 	 * @param mixed $is_protected Whether WordPress or another filter already protects the key.
 	 * @param mixed $meta_key     The meta key.
 	 * @return mixed True for a key with the plugin's prefix, on any kind of object; otherwise `$is_protected` unchanged.
 	 */
 	public static function protect_meta( mixed $is_protected, mixed $meta_key ): mixed {
-		return is_string( $meta_key ) && str_starts_with( $meta_key, self::META_PREFIX ) ? true : $is_protected;
+		return is_string( $meta_key ) && str_starts_with( self::folded( $meta_key ), self::META_PREFIX ) ? true : $is_protected;
+	}
+
+	/**
+	 * Spells a meta key in lower-case letters, digits and underscores only.
+	 *
+	 * Where PHP's `intl` extension is loaded, letters in another form (full
+	 * width, circled, mathematical) are first taken for the plain letter, as
+	 * the database takes them.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param string $meta_key The key as it was typed.
+	 * @return string The key without accents, in lower case, without any other character.
+	 */
+	private static function folded( string $meta_key ): string {
+		$plain = class_exists( Normalizer::class ) ? Normalizer::normalize( $meta_key, Normalizer::FORM_KD ) : $meta_key;
+		return (string) preg_replace( '/[^a-z0-9_]/', '', strtolower( remove_accents( is_string( $plain ) ? $plain : $meta_key ) ) );
 	}
 
 	/**
@@ -168,8 +208,15 @@ final class Records {
 	 * Only a record of the attached kind counts: a source ID left on any
 	 * other record names nothing, as in `source()`.
 	 *
+	 * The query only gathers candidates. WordPress's tables compare text
+	 * without regard to case or accents, so it also finds a record whose meta
+	 * was typed in under a key that merely looks like the plugin's. Each
+	 * candidate is therefore read again through `source()`, which is exact,
+	 * and the oldest record that really names the post wins.
+	 *
 	 * @since 1.2.0
 	 * @since 2.0.0 The record must be of the attached kind.
+	 * @since 2.0.1 The kind and the source are read from the exact keys.
 	 *
 	 * @param int $source_id The announced post.
 	 * @return int The record's ID, in any status but auto-draft; 0 when the post has none.
@@ -178,30 +225,43 @@ final class Records {
 		if ( $source_id <= 0 ) {
 			return 0;
 		}
-		$found = get_posts(
-			array(
-				'post_type'      => SocialPost::TYPE,
-				'post_status'    => array( 'publish', 'future', 'draft', 'pending', 'private', 'trash' ),
-				'posts_per_page' => 1,
-				'orderby'        => 'ID',
-				'order'          => 'ASC',
-				'fields'         => 'ids',
-				'no_found_rows'  => true,
-				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- two indexed meta keys per call, only when a share is opened or created.
-				'meta_query'     => array(
-					'relation' => 'AND',
-					array(
-						'key'   => self::SOURCE_META,
-						'value' => (string) $source_id,
+		$page = 0;
+		do {
+			++$page;
+			$found = get_posts(
+				array(
+					'post_type'      => SocialPost::TYPE,
+					'post_status'    => array( 'publish', 'future', 'draft', 'pending', 'private', 'trash' ),
+					'posts_per_page' => self::LOOKUP_BATCH,
+					'paged'          => $page,
+					'orderby'        => 'ID',
+					'order'          => 'ASC',
+					'fields'         => 'ids',
+					'no_found_rows'  => true,
+					// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- two indexed meta keys per call, only when a share is opened or created.
+					'meta_query'     => array(
+						'relation' => 'AND',
+						array(
+							'key'   => self::SOURCE_META,
+							'value' => (string) $source_id,
+						),
+						array(
+							'key'   => self::KIND_META,
+							'value' => self::ATTACHED,
+						),
 					),
-					array(
-						'key'   => self::KIND_META,
-						'value' => self::ATTACHED,
-					),
-				),
-			)
-		);
-		return array() === $found ? 0 : absint( $found[0] );
+				)
+			);
+			foreach ( $found as $candidate ) {
+				$record_id = $candidate instanceof WP_Post ? $candidate->ID : absint( $candidate );
+				if ( self::source( $record_id ) === $source_id ) {
+					return $record_id;
+				}
+			}
+			// A full page of rows that only look like the post's record: the genuine one may be on the next.
+			$more = self::LOOKUP_BATCH === count( $found );
+		} while ( $more );
+		return 0;
 	}
 
 	/**

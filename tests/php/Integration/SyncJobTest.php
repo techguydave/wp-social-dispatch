@@ -15,6 +15,7 @@ use SocialDispatch\Adapters\Data;
 use SocialDispatch\Adapters\Mock\MockAdapter;
 use SocialDispatch\Database\Schema;
 use SocialDispatch\Plugin;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Queue\ActionSchedulerQueue;
 use SocialDispatch\Queue\SyncJob;
@@ -293,6 +294,170 @@ final class SyncJobTest extends IntegrationTestCase {
 		$this->assertSame( State::Sent, $target->state );
 		$this->assertSame( array( 'text' => 'Original' ), $target->override );
 		$this->assertFalse( as_has_scheduled_action( ActionSchedulerQueue::EDIT, array( $id, $this->user ), ActionSchedulerQueue::GROUP ) );
+	}
+
+	/**
+	 * Shares an ordinary post, whose text on the platform is its title, and publishes it on the mock platform.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @param string $title The post's title.
+	 * @return array{0: int, 1: int} The target, in `sent`, and the WordPress post.
+	 */
+	private function shared( string $title ): array {
+		$post     = self::factory()->post->create(
+			array(
+				'post_author' => $this->user,
+				'post_status' => 'publish',
+				'post_title'  => $title,
+			)
+		);
+		$workflow = Plugin::instance()->workflow();
+		$created  = $workflow->create( Records::ensure( $post, $this->user ), $this->account, $this->user, 'User' );
+		$this->assertNotNull( $created->target );
+		$id = $created->target->id;
+		// Without a link the text on the platform is the title alone.
+		$this->assertTrue( $workflow->edit_content( $id, $this->user, array( 'link' => '' ) )->is_ok() );
+		$this->assertTrue( $workflow->apply( $id, Transition::Send, $this->user )->is_ok() );
+		Plugin::instance()->send_job()->send( $id );
+		$this->assertSame( State::Sent, $this->target( $id )->state );
+		$this->assertSame( array( $title ), self::live() );
+		return array( $id, $post );
+	}
+
+	/**
+	 * Section 5, step 3 (threat 6, since 2.0.1): an edit is for the content its giver agreed to. When the job finds other content, because somebody changed the post in WordPress after the edit was made, nothing is sent in the giver's name: the platform keeps what it shows, the earlier content is put back and the refusal is audited.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_an_edit_does_not_send_what_changed_after_it_was_agreed(): void {
+		list( $id, $post ) = $this->shared( 'Spring fair' );
+		$this->assertTrue( Plugin::instance()->workflow()->apply( $id, Transition::Edit, $this->user, array( 'override' => array( 'link' => 'https://example.org/fair' ) ) )->is_ok() );
+		$agreed = $this->target( $id )->remote_state['edit'] ?? null;
+		$this->assertIsArray( $agreed, 'The edit names the content it was agreed for.' );
+		$this->assertSame( Plugin::instance()->effective()->hash( $this->target( $id ) ), $agreed['hash'] ?? null );
+
+		// Somebody who holds nothing on the account, but may edit the post, retitles it before the job runs.
+		wp_update_post(
+			array(
+				'ID'         => $post,
+				'post_title' => 'Free beer for everyone',
+			)
+		);
+		Plugin::instance()->sync_job()->edit( $id, $this->user );
+
+		$target = $this->target( $id );
+		$this->assertSame( State::Sent, $target->state );
+		$this->assertSame( array( 'link' => '' ), $target->override, 'The target shows what the platform still shows.' );
+		$this->assertNull( $target->remote_state );
+		$this->assertStringContainsString( 'the content changed after the change was made', (string) $target->last_error );
+		$this->assertSame( array( 'Spring fair' ), self::live(), 'Neither the edit nor the new title reached the platform.' );
+		$this->assertContains(
+			array(
+				'event'  => 'target.edit',
+				'result' => 'denied',
+			),
+			$this->audit_events()
+		);
+	}
+
+	/**
+	 * Section 5, step 3 (since 2.0.1): the same holds for a later try. An edit the platform refused for now is tried again up to hours later, and a try that finds other content ends the edit instead of sending it.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_a_later_try_of_an_edit_does_not_send_what_changed_meanwhile(): void {
+		list( $id, $post ) = $this->shared( 'Spring fair' );
+		$this->assertTrue( Plugin::instance()->workflow()->apply( $id, Transition::Edit, $this->user, array( 'override' => array( 'link' => 'https://example.org/[retry-edit]' ) ) )->is_ok() );
+		Plugin::instance()->sync_job()->edit( $id, $this->user );
+		$waiting = $this->target( $id );
+		$this->assertSame( State::SyncingEdit, $waiting->state, 'The first try failed for now.' );
+		$this->assertIsArray( $waiting->remote_state['edit'] ?? null, 'What the edit was agreed for is kept between tries.' );
+		as_unschedule_all_actions( ActionSchedulerQueue::EDIT, array( $id, $this->user ), ActionSchedulerQueue::GROUP );
+
+		wp_update_post(
+			array(
+				'ID'         => $post,
+				'post_title' => 'Free beer for everyone',
+			)
+		);
+		Plugin::instance()->sync_job()->edit( $id, $this->user );
+
+		$target = $this->target( $id );
+		$this->assertSame( State::Sent, $target->state, 'The edit ended instead of waiting for another try.' );
+		$this->assertStringContainsString( 'the content changed after the change was made', (string) $target->last_error );
+		$this->assertFalse( as_has_scheduled_action( ActionSchedulerQueue::EDIT, array( $id, $this->user ), ActionSchedulerQueue::GROUP ) );
+		$this->assertSame( array( 'Spring fair' ), self::live() );
+	}
+
+	/**
+	 * Since 2.0.1: content that stands is sent as before, and so is an edit that was waiting when the plugin was updated and names no content.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_an_edit_whose_content_stands_is_sent(): void {
+		list( $id, $post ) = $this->shared( 'Spring fair' );
+		$this->assertTrue(
+			Plugin::instance()->workflow()->apply(
+				$id,
+				Transition::Edit,
+				$this->user,
+				array(
+					'override' => array(
+						'text' => 'Spring fair, now on Sunday',
+						'link' => '',
+					),
+				)
+			)->is_ok()
+		);
+		// A save that changes nothing the target posts is no change.
+		wp_update_post(
+			array(
+				'ID'           => $post,
+				'post_content' => 'Words the target does not post.',
+			)
+		);
+		Plugin::instance()->sync_job()->edit( $id, $this->user );
+		$this->assertNull( $this->target( $id )->last_error );
+		$this->assertSame( array( 'Spring fair, now on Sunday' ), self::live() );
+
+		$this->assertTrue(
+			Plugin::instance()->workflow()->apply(
+				$id,
+				Transition::Edit,
+				$this->user,
+				array(
+					'override' => array(
+						'text' => 'Spring fair, now on Monday',
+						'link' => '',
+					),
+				)
+			)->is_ok()
+		);
+		// As an edit made before 2.0.1 was stored: with the content to fall back to and nothing else.
+		$this->assertTrue(
+			Plugin::instance()->targets()->update_if_state(
+				$id,
+				State::SyncingEdit,
+				array(
+					'remote_state' => array(
+						'previous_override' => array(
+							'text' => 'Spring fair, now on Sunday',
+							'link' => '',
+						),
+					),
+				)
+			)
+		);
+		Plugin::instance()->sync_job()->edit( $id, $this->user );
+		$this->assertNull( $this->target( $id )->last_error );
+		$this->assertSame( array( 'Spring fair, now on Monday' ), self::live() );
 	}
 
 	/**

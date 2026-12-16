@@ -47,7 +47,7 @@ The platform-by-platform detail is in [PLATFORM-CAPABILITIES.md, "Differences fr
 27. **Privacy tools.** The plugin does not register a personal-data exporter or eraser with WordPress. The audit log holds user IDs, login names and a hashed address, pruned after the retention period (30 days to 10 years, default 90).
 28. **Leftover Action Scheduler rows after uninstall** when no other plugin has Action Scheduler loaded at that moment. Nothing runs them.
 29. **A logged-in user with no rights who sends malformed arguments gets WordPress's `400`** instead of the uniform `403`. It reveals only argument names, which are documented.
-30. **Multisite is supported but lightly tested.** Tables, options and settings are per site and one key serves the network; the test suites run on a single site.
+30. **Multisite is supported but lightly tested.** Tables, options and settings are per site and one key serves the network. Until 2.0.1 the test suites ran on a single site only; since then CI also runs the integration and security suites with WordPress installed as a network of sites (item 46). The plugin has not been run on a real network.
 31. **Translations.** Every string is translation-ready, but no translation ships.
 
 ## Event sync (added after the brief, 2.0.0)
@@ -72,3 +72,13 @@ The review record is in [ARCHITECTURE.md, section 10](ARCHITECTURE.md#10-threat-
 
 43. **A social post's link to the post it announces is not checked after the fact.** From 1.2.0 until 2.0.0, someone who could edit a social post could change which post it announces through WordPress's custom-field handlers. 2.0.0 closes that, but a link changed that way before the update cannot be told from a genuine one, and the audit log shows nothing of it, because the change went through WordPress and not through the plugin. Existing records are left as they are.
 44. **The audit log does not record every refusal.** Refused attempts to change permissions by someone who may not are recorded in short and at most 20 a minute for one user, so that nobody can fill the log by asking. The request is refused every time all the same.
+
+## Third review (2.0.1)
+
+The review record is in [ARCHITECTURE.md, section 10](ARCHITECTURE.md#10-threat-model), "Found and fixed in the third review".
+
+45. **Delete and repost follows the "different approver" rule.** The brief gives delete and repost to whoever holds Delete and either Send or Approve. Through Approve alone it approves the content as it stands at that moment, so since 2.0.1 an author cannot use it on their own content while the account requires a different approver, unless they also hold Send. The brief's Example 9 is unchanged: the people in it did not write the post.
+46. **On a network, rights end when a user leaves the site.** The brief speaks of deleted users only (Example 17). On a multisite network a user can be taken off a site without being deleted. Since 2.0.1 they then hold nothing on that site, their grants there are removed, and a grant can be given only to a member of the site.
+47. **A Discord card that follows its post is approved with the post's words**, kept as a digest of the excerpt or, without an excerpt, of the whole text. So a change anywhere in such a text asks for approval again, not only a change to the lines the card shows, and a share with such a card that was approved before 2.0.1 and not yet sent is asked for once more.
+48. **A change to a live post that was overtaken is dropped, not merged.** When the content changed again before the change reached the platform, nothing is sent and the person is asked to make the change again.
+49. **A web address whose host ends in a dot is refused** (`https://example.com./`), although it names the same host: the connection could not be tied to the address that was checked for it. A Bluesky link card for such an address shows the host's name and no description.

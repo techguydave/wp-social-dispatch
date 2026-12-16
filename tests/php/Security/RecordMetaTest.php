@@ -10,8 +10,10 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Tests\Security;
 
+use SocialDispatch\Events\LastSave;
 use SocialDispatch\Events\UpdateRequests;
 use SocialDispatch\Notifications\NoticeStore;
+use SocialDispatch\Plugin;
 use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Tests\Integration\IntegrationTestCase;
@@ -320,5 +322,249 @@ final class RecordMetaTest extends IntegrationTestCase {
 		$content = $rows[0]['content'] ?? null;
 		$this->assertIsArray( $content );
 		$this->assertSame( 'The editor announces this', $content['text'] ?? null );
+	}
+
+	/**
+	 * Keys the database takes for the plugin's although they are spelt differently.
+	 *
+	 * WordPress's tables compare text without regard to case or accents, so
+	 * a query for `socdis_source` also finds rows stored under these names.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return array<string, array{string, string}> A source key and a kind key per case.
+	 */
+	public static function look_alike_keys(): array {
+		return array(
+			'upper case' => array( 'SOCDIS_SOURCE', 'SOCDIS_KIND' ),
+			'mixed case' => array( 'Socdis_Source', 'socdis_Kind' ),
+			'accented'   => array( 'sócdis_source', 'socdis_kínd' ),
+		);
+	}
+
+	/**
+	 * Threat 2: a key that differs from the plugin's only by letter case is the plugin's too, so the edit screen's form and XML-RPC refuse it.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_keys_in_another_letter_case_are_protected_too(): void {
+		require_once ABSPATH . 'wp-includes/class-IXR.php';
+		require_once ABSPATH . 'wp-includes/class-wp-xmlrpc-server.php';
+		$ids    = $this->own_share();
+		$secret = $this->secret_page();
+
+		// Upper and mixed case, an accent, a soft hyphen, and (where PHP can tell) full-width letters.
+		$keys = array( 'SOCDIS_SOURCE', 'Socdis_Kind', 'SOCDIS_EVENT_REVIEW', 'sOcDiS_anything', "s\u{00F3}cdis_source", "socdis_k\u{00ED}nd", "soc\u{00AD}dis_source" );
+		if ( class_exists( \Normalizer::class ) ) {
+			$keys[] = "\u{FF53}\u{FF4F}\u{FF43}\u{FF44}\u{FF49}\u{FF53}\u{FF3F}source";
+		}
+		foreach ( $keys as $key ) {
+			$this->assertTrue( is_protected_meta( $key, 'post' ), $key );
+			$this->assertFalse( user_can( $this->author, 'add_post_meta', $ids['record'], $key ), $key );
+		}
+		$this->assertFalse( is_protected_meta( "\u{65E5}\u{672C}\u{8A9E}\u{306E}\u{30E1}\u{30E2}\u{66F8}\u{304D}_note", 'post' ), 'A key in another script is nobody\'s business.' );
+		$this->assertFalse( is_protected_meta( 'SOCIAL_DISPATCH_NOTE', 'post' ), 'Only the prefix is the plugin\'s, in any case.' );
+
+		$this->assertTrue(
+			$this->save_edit_form(
+				$this->author,
+				$ids['record'],
+				array(
+					'metakeyinput' => 'SOCDIS_SOURCE',
+					'metavalue'    => (string) $secret,
+				)
+			)
+		);
+		wp_set_current_user( $this->author );
+		( new \wp_xmlrpc_server() )->set_custom_fields(
+			$ids['record'],
+			array(
+				array(
+					'key'   => 'SOCDIS_KIND',
+					'value' => Records::ATTACHED,
+				),
+			)
+		);
+
+		$this->assertSame( 0, self::meta_id( $ids['record'], 'SOCDIS_SOURCE' ), 'The form added nothing.' );
+		$this->assertSame( 0, self::meta_id( $ids['record'], 'SOCDIS_KIND' ), 'XML-RPC added nothing.' );
+	}
+
+	/**
+	 * Threat 2: a row stored under a look-alike key names no post, so a record cannot be made the share of a post its author never shared.
+	 *
+	 * The rows are written directly, as rows typed in before the keys were
+	 * protected in every letter case would be, and as an accented key still
+	 * can be: only the database takes those for the plugin's.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @dataProvider look_alike_keys
+	 *
+	 * @param string $source_key A key the database takes for `socdis_source`.
+	 * @param string $kind_key   A key the database takes for `socdis_kind`.
+	 * @return void
+	 */
+	public function test_a_look_alike_key_claims_no_post( string $source_key, string $kind_key ): void {
+		$ids  = $this->own_share();
+		$post = self::factory()->post->create(
+			array(
+				'post_author' => $this->editor,
+				'post_title'  => 'The editor announces this',
+				'post_status' => 'publish',
+			)
+		);
+		add_post_meta( $ids['record'], $source_key, (string) $post );
+		add_post_meta( $ids['record'], $kind_key, Records::ATTACHED );
+
+		$this->assertSame( 0, Records::record_for( $post ), 'The planted record is not the post\'s share.' );
+		$this->assertSame( 0, Records::source( $ids['record'] ) );
+		$this->assertSame( Records::STANDALONE, Records::kind( $ids['record'] ) );
+
+		$shared = $this->rest( $this->editor, 'POST', '/items/' . $post . '/targets', array( 'account_id' => $this->account ) );
+		$this->assertSame( 201, $shared->get_status() );
+		$record = self::body( $shared )['record_id'] ?? null;
+		$this->assertIsInt( $record );
+		$this->assertNotSame( $ids['record'], $record, 'The editor\'s share got a record of its own.' );
+		$this->assertSame( $record, Records::record_for( $post ), 'The genuine record is found although the planted one is older.' );
+		$this->assertCount( 1, self::rows( self::body( $shared )['targets'] ?? null ), 'The planted record\'s target did not come along.' );
+
+		$panel = $this->rest( $this->editor, 'GET', '/items/' . $post );
+		$this->assertSame( 200, $panel->get_status() );
+		$this->assertSame( $record, self::body( $panel )['record_id'] ?? null );
+	}
+
+	/**
+	 * Threats 2 and 20: a look-alike source key cannot turn the list's search into a way of reading another post's title.
+	 *
+	 * The search also looks at the title of the post an attached record
+	 * announces. Before 2.0.1 it took any row the database found for the
+	 * source key, of any record, so the author of a social post could name a
+	 * private page there and learn its title one guess at a time from
+	 * whether their own post was still listed.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @dataProvider look_alike_keys
+	 *
+	 * @param string $source_key A key the database takes for `socdis_source`.
+	 * @param string $kind_key   A key the database takes for `socdis_kind`.
+	 * @return void
+	 */
+	public function test_a_look_alike_key_cannot_search_another_posts_title( string $source_key, string $kind_key ): void {
+		$ids    = $this->own_share();
+		$secret = $this->secret_page();
+		add_post_meta( $ids['record'], $source_key, (string) $secret );
+		add_post_meta( $ids['record'], $kind_key, Records::ATTACHED );
+
+		$own = self::body(
+			$this->rest(
+				$this->author,
+				'GET',
+				'/queue',
+				array(
+					'item'   => $ids['record'],
+					'search' => 'own words',
+				)
+			)
+		);
+		$this->assertSame( 1, $own['total'] ?? null, 'The record is still found by its own words.' );
+
+		foreach ( array( 'merger', 'Secret', 'Acme' ) as $guess ) {
+			$found = self::body(
+				$this->rest(
+					$this->author,
+					'GET',
+					'/queue',
+					array(
+						'item'   => $ids['record'],
+						'search' => $guess,
+					)
+				)
+			);
+			$this->assertSame( 0, $found['total'] ?? null, $guess );
+			$this->assertSame( array(), $found['targets'] ?? null, $guess );
+		}
+
+		$attached = self::body( $this->rest( $this->author, 'GET', '/queue', array( 'kind' => Records::ATTACHED ) ) );
+		$this->assertSame( 0, $attached['total'] ?? null, 'The record is not listed as a share of other content.' );
+		$standalone = self::body( $this->rest( $this->author, 'GET', '/queue', array( 'kind' => Records::STANDALONE ) ) );
+		$this->assertSame( 1, $standalone['total'] ?? null, 'It is listed as the standalone post it is.' );
+	}
+
+	/**
+	 * Threat 2: a source ID under the exact key names nothing either unless the record is of the attached kind, in the search as in `Records::source()`.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_a_stray_source_on_a_standalone_record_is_not_searched(): void {
+		$ids    = $this->own_share();
+		$secret = $this->secret_page();
+		// The plugin's own writes ask nobody: this stands for meta typed in before the keys were protected.
+		update_post_meta( $ids['record'], Records::SOURCE_META, $secret );
+
+		$found = self::body(
+			$this->rest(
+				$this->author,
+				'GET',
+				'/queue',
+				array(
+					'item'   => $ids['record'],
+					'search' => 'merger',
+				)
+			)
+		);
+		$this->assertSame( 0, $found['total'] ?? null );
+		$attached = self::body( $this->rest( $this->author, 'GET', '/queue', array( 'kind' => Records::ATTACHED ) ) );
+		$this->assertSame( 0, $attached['total'] ?? null, 'A standalone record is not listed as attached.' );
+	}
+
+	/**
+	 * Threats 2 and 7 (since 2.0.1): what the plugin writes about a record is read back as written although a row under a look-alike key is already there. WordPress updates whichever rows the database finds for a key, so an update would have gone into the look-alike row and left the real key without the note, and with it an event's request for approval, or who saved it last, would have been lost.
+	 *
+	 * @since 2.0.1
+	 *
+	 * @return void
+	 */
+	public function test_a_look_alike_row_cannot_swallow_what_the_plugin_writes(): void {
+		$ids    = $this->own_share();
+		$target = Plugin::instance()->targets()->find( $ids['target'] );
+		$this->assertNotNull( $target );
+		// The same keys in capital letters, which the database takes for the plugin's.
+		add_post_meta( $ids['record'], strtoupper( LastSave::META ), '{"by":' . $this->editor . ',"at":1}' );
+		add_post_meta( $ids['record'], strtoupper( UpdateRequests::META ), '{"' . $ids['target'] . '":{"by":' . $this->editor . ',"at":1}}' );
+
+		$this->assertNull( LastSave::of( $ids['record'] ), 'A look-alike row is not the note.' );
+		LastSave::note( $ids['record'], $this->author, 100 );
+		wp_cache_flush();
+		$this->assertSame(
+			array(
+				'by' => $this->author,
+				'at' => 100,
+			),
+			LastSave::of( $ids['record'] )
+		);
+		LastSave::note( $ids['record'], $this->editor, 200 );
+		wp_cache_flush();
+		$this->assertSame( 200, LastSave::of( $ids['record'] )['at'] ?? null, 'Nor does the second write go astray.' );
+
+		$this->assertNull( UpdateRequests::find( $target ), 'A look-alike row is no request.' );
+		$this->assertTrue( UpdateRequests::open( $target, $this->author, 300 ) );
+		wp_cache_flush();
+		$this->assertSame(
+			array(
+				'by' => $this->author,
+				'at' => 300,
+			),
+			UpdateRequests::find( $target )
+		);
+		$this->assertFalse( UpdateRequests::open( $target, $this->editor, 400 ), 'The request is known to be open, so nobody is told twice.' );
+		$this->assertNotNull( UpdateRequests::close( $target ) );
+		wp_cache_flush();
+		$this->assertNull( UpdateRequests::find( $target ) );
 	}
 }
