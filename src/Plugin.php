@@ -547,12 +547,16 @@ final class Plugin {
 	 * @since 0.1.0
 	 * @since 0.2.0 Also on the "Add" and "Edit Social Post" screens.
 	 * @since 1.1.0 Also on WordPress's Dashboard, for the widget.
-	 * @since 2.0.0 Also on the classic edit screen of a shareable post, for the Social Dispatch box.
+	 * @since 2.0.0 Also on the classic edit screen of a shareable post, for the Social Dispatch box. A hook suffix that is no text loads nothing.
 	 *
-	 * @param string $hook_suffix The current admin page's hook suffix.
+	 * @param mixed $hook_suffix The current admin page's hook suffix.
 	 * @return void
 	 */
-	public function enqueue_admin_assets( string $hook_suffix ): void {
+	public function enqueue_admin_assets( mixed $hook_suffix ): void {
+		// Like every callback WordPress calls, this takes what it is handed: other code can fire the hook with anything, and a type error here would stop the admin page.
+		if ( ! is_string( $hook_suffix ) ) {
+			return;
+		}
 		// The widget only reads the queue, so it needs the bundle but not the Media Library.
 		if ( DashboardWidget::wanted( $hook_suffix ) ) {
 			$this->enqueue_bundle( self::SCRIPT_HANDLE, 'index' );

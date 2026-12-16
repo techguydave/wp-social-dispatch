@@ -31,6 +31,7 @@ use SocialDispatch\Uninstaller;
 use SocialDispatch\Media\Collection;
 use SocialDispatch\Media\Preparer;
 use WP_REST_Request;
+use WP_REST_Response;
 
 /**
  * Protects the Phase 8 hardening rules (docs/ARCHITECTURE.md, sections 7 and 9; threats 1, 14, 15, 18 and 24).
@@ -152,6 +153,56 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		// Spelled the same way by someone who is logged in, the route answers as it always did.
 		wp_set_current_user( $this->user( 'administrator' ) );
 		$this->assertSame( 200, rest_get_server()->dispatch( new WP_REST_Request( 'GET', '/Social-Dispatch/V1/settings' ) )->get_status() );
+	}
+
+	/**
+	 * Threat 1: WordPress's batch route is one more way to name an address. A logged-out visitor gets the same 401 for each of the plugin's addresses there, route or not, and the request ends properly: the gate used to answer with an error object, which the batch route hands on as it is to code that takes only responses, and the request died of a PHP error.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return void
+	 */
+	public function test_logged_out_requests_get_401_through_the_batch_route(): void {
+		// WordPress 7 hooks code of its own here that takes nothing but a response; this stands for it on any version.
+		$typed = static fn ( WP_REST_Response $response ): WP_REST_Response => $response;
+		add_filter( 'rest_post_dispatch', $typed );
+		wp_set_current_user( 0 );
+
+		$batch = new WP_REST_Request( 'POST', '/batch/v1' );
+		$batch->set_header( 'Content-Type', 'application/json' );
+		$batch->set_body(
+			(string) wp_json_encode(
+				array(
+					'requests' => array(
+						array(
+							'method' => 'POST',
+							'path'   => '/social-dispatch/v1/targets/bulk',
+							'body'   => array( 'ids' => 'x' ),
+						),
+						array(
+							'method' => 'POST',
+							'path'   => '/SOCIAL-DISPATCH/v1/grants',
+						),
+						array(
+							'method' => 'DELETE',
+							'path'   => '/social-dispatch/v1/no-such-route',
+						),
+					),
+				)
+			)
+		);
+		$response = rest_get_server()->dispatch( $batch );
+		remove_filter( 'rest_post_dispatch', $typed );
+
+		$this->assertSame( 207, $response->get_status() );
+		$answers = self::body( $response )['responses'] ?? null;
+		$this->assertIsArray( $answers );
+		$this->assertCount( 3, $answers );
+		foreach ( $answers as $answer ) {
+			$this->assertIsArray( $answer );
+			$this->assertSame( 401, $answer['status'] ?? null );
+			$this->assertSame( 'socdis_forbidden', is_array( $answer['body'] ?? null ) ? $answer['body']['code'] ?? null : null );
+		}
 	}
 
 	/**

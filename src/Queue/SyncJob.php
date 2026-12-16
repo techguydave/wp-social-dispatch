@@ -131,6 +131,12 @@ final class SyncJob {
 			return;
 		}
 
+		// Asked before the right: on an account that is not connected nobody holds one, and "you may no longer manage posts" would be the wrong thing to tell the user and to write in the audit log.
+		if ( ! $this->auth->account_active( $target->account_id ) ) {
+			$this->end_edit( $target, $actor_id, self::not_connected() );
+			return;
+		}
+
 		if ( ! $this->auth->holds( $actor_id, $target->account_id, Action::Manage ) ) {
 			$this->audit->record( 'target.edit', 'denied', $actor_id, $target, array( 'reason' => 'right_revoked' ) );
 			$this->end_edit( $target, $actor_id, __( 'The change was not applied: the person who made it may no longer manage posts on this account.', 'social-dispatch' ) );
@@ -183,6 +189,12 @@ final class SyncJob {
 		$actor_id = is_numeric( $actor_id ) ? (int) $actor_id : 0;
 		$repost   = true === $repost || 1 === $repost || '1' === $repost;
 		if ( null === $target || State::Deleting !== $target->state ) {
+			return;
+		}
+
+		// As for an edit: an account that is not connected is not a right its user lost.
+		if ( ! $this->auth->account_active( $target->account_id ) ) {
+			$this->fail_delete( $target, $actor_id, self::not_connected() );
 			return;
 		}
 
@@ -278,9 +290,21 @@ final class SyncJob {
 	}
 
 	/**
-	 * Finds the adapter and credentials for a target.
+	 * What a job stores when its account is no longer connected.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @return string The reason, in user-safe words.
+	 */
+	private static function not_connected(): string {
+		return __( 'This account is not connected. Reconnect it and try again.', 'social-dispatch' );
+	}
+
+	/**
+	 * Finds the adapter and credentials for a target whose account is connected.
 	 *
 	 * @since 0.2.0
+	 * @since 2.0.0 The callers check that the account is connected before they ask about rights, so this no longer does.
 	 *
 	 * @param Target $target The target.
 	 * @return array{0: Adapter, 1: Connection}|string Both, or why the job cannot run, in user-safe words.
@@ -288,11 +312,8 @@ final class SyncJob {
 	private function prepare( Target $target ): array|string {
 		$account = $this->accounts->find( $target->account_id );
 		$adapter = null === $account ? null : $this->registry->get( $account->platform );
-		if ( null === $account || null === $adapter ) {
+		if ( null === $adapter ) {
 			return __( 'This account\'s platform is not available on this site.', 'social-dispatch' );
-		}
-		if ( ! $account->is_active() ) {
-			return __( 'This account is not connected. Reconnect it and try again.', 'social-dispatch' );
 		}
 		$connection = $this->accounts->connection( $target->account_id );
 		if ( null === $connection ) {

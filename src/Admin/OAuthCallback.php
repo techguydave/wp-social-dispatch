@@ -19,9 +19,11 @@ use SocialDispatch\Plugin;
  * Receives the user back from a platform (docs/ARCHITECTURE.md, section 9).
  *
  * WordPress routes `admin-post.php?action=socdis_oauth_callback` here only
- * for a logged-in user. The handler then requires `socdis_manage_settings`,
- * a valid nonce inside `state`, and the single-use state record that
- * ConnectService stored for this same user (threat 10).
+ * for a logged-in user (`SocialDispatch\Plugin` hooks the `admin_post_`
+ * actions and builds this handler when one arrives). The handler then
+ * requires `socdis_manage_settings`, a valid nonce inside `state`, and the
+ * single-use state record that ConnectService stored for this same user
+ * (threat 10).
  *
  * @since 0.2.0
  */
@@ -39,19 +41,6 @@ final class OAuthCallback {
 		private readonly ConnectService $connect,
 		private readonly Resolver $resolver,
 	) {
-	}
-
-	/**
-	 * Hooks the handler.
-	 *
-	 * @since 0.2.0
-	 *
-	 * @return void
-	 */
-	public function register(): void {
-		foreach ( ConnectService::callback_actions() as $action ) {
-			add_action( 'admin_post_' . $action, array( $this, 'handle' ) );
-		}
 	}
 
 	/**
