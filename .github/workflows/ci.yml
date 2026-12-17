@@ -402,7 +402,7 @@ jobs:
       # This workflow's own run number climbs with every push to every pull
       # request, so it says nothing about where a build sits among the
       # development builds. The number of the latest build of dev does:
-      # WordPress ranks X-dev.11.pr27 above X-dev.11 and below X-dev.12.
+      # WordPress ranks X-dev.11.pr27.1 above X-dev.11 and below X-dev.12.
       - name: Find the latest development build of dev
         id: dev
         env:
@@ -413,18 +413,52 @@ jobs:
             --jq '.workflow_runs[0].run_number // 0')"
           [[ "${number}" =~ ^[0-9]+$ ]] || { echo "Unexpected run number '${number}'" >&2; exit 1; }
           echo "number=${number}" >> "${GITHUB_OUTPUT}"
+      # Two builds of one pull request share the development build's number, and
+      # version_compare() would order them by their commit hashes, which say
+      # nothing about which came first. So each build also carries its place
+      # among the pull request's runs: 1 for the first, 2 for the next, and so
+      # on. Counted from earlier run numbers, so a re-run keeps its count, and a
+      # cancelled run still uses one, which only leaves a gap.
+      - name: Count this pull request's builds
+        id: count
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.head_ref }}
+          THIS_RUN: ${{ github.run_number }}
+        run: |
+          [[ "${THIS_RUN}" =~ ^[0-9]+$ ]] || { echo "Unexpected run number '${THIS_RUN}'" >&2; exit 1; }
+          earlier=0
+          page=1
+          while :; do
+            numbers="$(gh api -X GET "repos/${REPO}/actions/workflows/ci.yml/runs" \
+              -f event=pull_request -f branch="${HEAD_REF}" -F per_page=100 -F page="${page}" \
+              --jq '.workflow_runs[].run_number')"
+            [[ -n "${numbers}" ]] || break
+            while read -r number; do
+              [[ "${number}" =~ ^[0-9]+$ ]] || { echo "Unexpected run number '${number}'" >&2; exit 1; }
+              if (( number < THIS_RUN )); then
+                earlier=$(( earlier + 1 ))
+              fi
+            done <<< "${numbers}"
+            page=$(( page + 1 ))
+          done
+          echo "build=$(( earlier + 1 ))" >> "${GITHUB_OUTPUT}"
       # A pull request's build is stamped with the latest development build's
-      # number, its own number and its own last commit (github.sha would be the
-      # temporary merge commit). The -dev stamp turns the mock platform on, so
-      # the build can be reviewed on a site before the pull request is merged.
-      - name: Build the ZIP (stamped X.Y.Z-dev.<dev build>.pr<number>.g<sha>)
+      # number, its own number, its build count and its own last commit
+      # (github.sha would be the temporary merge commit). The -dev stamp turns
+      # the mock platform on, so the build can be reviewed on a site before the
+      # pull request is merged.
+      - name: Build the ZIP (stamped X.Y.Z-dev.<dev build>.pr<number>.<build>.g<sha>)
         id: zip
         env:
           RUN_NUMBER: ${{ steps.dev.outputs.number }}
           COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BUILD: ${{ steps.count.outputs.build }}
         run: |
-          zip_path="$(bin/build-zip.sh --dev "${RUN_NUMBER}" "${COMMIT_SHA}" "${PR_NUMBER}")"
+          zip_path="$(bin/build-zip.sh --dev "${RUN_NUMBER}" "${COMMIT_SHA}" "${PR_NUMBER}" "${PR_BUILD}")"
           version="$(basename "${zip_path}" .zip)"
           version="${version#social-dispatch-}"
           # Without the stamp the build would be indistinguishable from a release.
