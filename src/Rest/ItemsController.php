@@ -141,6 +141,22 @@ final class ItemsController extends Controller {
 				),
 			)
 		);
+		// Since 2.1.0: rejects the post on every account where it waits for the user's approval, with one reason.
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/items/(?P<id>\d+)/reject',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'reject' ),
+				'permission_callback' => array( $this, 'can_use' ),
+				'args'                => array(
+					'comment' => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+				),
+			)
+		);
 	}
 
 	/**
@@ -369,6 +385,84 @@ final class ItemsController extends Controller {
 				)
 			);
 		}
+		return $response;
+	}
+
+	/**
+	 * Rejects a post on every account where it waits for approval, all with the same reason.
+	 *
+	 * Each target goes through the Workflow alone (T5), so every check of a
+	 * single rejection holds, the required reason included. Only targets that
+	 * wait for approval and that the user may reject are tried: a target the
+	 * user may only look at is listed as skipped, without a refusal in the
+	 * audit log, and one they may not see is left out, as it is everywhere.
+	 * The reason is required here as well, so a missing one rejects nothing
+	 * rather than some of the accounts.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error The item with `done` and `skipped` lists, or only those lists and `item_hidden` when the user can no longer see the item; or why not.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function reject( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$post    = self::item( self::int_param( $request, 'id' ) );
+		$user_id = get_current_user_id();
+		if ( null === $post || ! $this->visible( $post, $user_id ) ) {
+			return self::denied();
+		}
+		$comment = trim( sanitize_textarea_field( self::string_param( $request, 'comment' ) ) );
+		if ( '' === $comment ) {
+			return new WP_Error(
+				'socdis_guard_failed',
+				self::reason_message( 'comment_required' ),
+				array(
+					'status' => 422,
+					'reason' => 'comment_required',
+				)
+			);
+		}
+		$done    = array();
+		$skipped = array();
+		foreach ( $this->targets_of( $post->ID ) as $target ) {
+			if ( State::PendingApproval !== $target->state || ! $this->presenter->can_view( $target, $user_id ) ) {
+				continue;
+			}
+			if ( ! $this->authorizer->can( $user_id, TargetAbility::Reject, $target ) ) {
+				$skipped[] = array(
+					'id'      => $target->id,
+					'reason'  => 'not_allowed',
+					'message' => __( 'You may not reject posts for this account.', 'social-dispatch' ),
+				);
+				continue;
+			}
+			$outcome = $this->workflow->apply( $target->id, Transition::Reject, $user_id, array( 'comment' => $comment ) );
+			if ( $outcome->is_ok() ) {
+				$done[] = array(
+					'id'         => $target->id,
+					'transition' => Transition::Reject->value,
+				);
+			} else {
+				$skipped[] = array(
+					'id'      => $target->id,
+					'reason'  => $outcome->reason ?? $outcome->status,
+					'message' => self::refusal( $outcome )->get_error_message(),
+				);
+			}
+		}
+
+		$outcome  = array(
+			'done'    => $done,
+			'skipped' => $skipped,
+		);
+		$response = $this->respond( $post->ID );
+		if ( ! $response instanceof WP_REST_Response ) {
+			// A rejected post is a draft again, which an approver may no longer see; what was done is still theirs to know.
+			return new WP_REST_Response( $outcome + array( 'item_hidden' => true ) );
+		}
+		$data = $response->get_data();
+		$response->set_data( ( is_array( $data ) ? $data : array() ) + $outcome );
 		return $response;
 	}
 

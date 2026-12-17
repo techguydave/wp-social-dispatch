@@ -249,7 +249,7 @@ final class ScreensApiTest extends IntegrationTestCase {
 		$this->assertTrue( $stored->requires_different_approver() );
 
 		Plugin::instance()->resolver()->flush();
-		$this->assertSame( array( 'approve' ), Plugin::instance()->resolver()->effective( $editor, $account )->names() );
+		$this->assertSame( array( 'view', 'approve' ), Plugin::instance()->resolver()->effective( $editor, $account )->names() );
 		$this->assertSame( array(), Plugin::instance()->resolver()->effective( $this->user( 'author' ), $account )->names() );
 
 		$events = array_column( $this->audit_events(), 'event' );
@@ -310,7 +310,7 @@ final class ScreensApiTest extends IntegrationTestCase {
 		$this->assertNotNull( $stored );
 		$this->assertSame( 'Test', $stored->label, 'An empty label is not saved.' );
 		Plugin::instance()->resolver()->flush();
-		$this->assertSame( array( 'create' ), Plugin::instance()->resolver()->effective( $this->user( 'editor' ), $account )->names() );
+		$this->assertSame( array( 'view', 'create' ), Plugin::instance()->resolver()->effective( $this->user( 'editor' ), $account )->names() );
 	}
 
 	/**

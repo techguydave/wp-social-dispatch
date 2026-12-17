@@ -116,7 +116,8 @@ final class RestApiTest extends IntegrationTestCase {
 
 		$approved = self::body( $this->rest( $approver, 'POST', '/targets/' . $ids['target'] . '/approve' ) );
 		$this->assertSame( 'scheduled', $approved['state'] ?? null );
-		$this->assertTrue( $approved['partial'] ?? null, 'Approve alone does not show scheduled content (truth table row A), so the approver now gets label and state only.' );
+		$this->assertFalse( $approved['partial'] ?? null, 'Since 2.1.0 Approve includes View, which shows a submitted post in every later state (truth table row A).' );
+		$this->assertSame( array(), $approved['actions'] ?? null, 'Seeing it is all Approve does with a scheduled post.' );
 
 		$seen = self::body( $this->rest( $author, 'GET', '/targets/' . $ids['target'] ) );
 		$this->assertIsArray( $seen['content'] ?? null );
@@ -367,7 +368,7 @@ final class RestApiTest extends IntegrationTestCase {
 				'label'       => 'Test',
 				'remote_name' => 'Test page',
 				'status'      => 'active',
-				'grants'      => array( 'create', 'send' ),
+				'grants'      => array( 'view', 'create', 'send' ),
 			),
 			$listed[0],
 			'Send includes Create, and nothing but the public fields is returned.'
@@ -439,7 +440,7 @@ final class RestApiTest extends IntegrationTestCase {
 		);
 
 		$matrix = self::body( $this->rest( $admin, 'GET', '/grants' ) );
-		$this->assertSame( array( 'create', 'send', 'approve', 'manage', 'delete' ), $matrix['actions'] ?? null );
+		$this->assertSame( array( 'view', 'create', 'send', 'approve', 'manage', 'delete' ), $matrix['actions'] ?? null );
 		$this->assertCount( 2, is_array( $matrix['grants'] ?? null ) ? $matrix['grants'] : array() );
 		$this->assertContains( 'author', array_column( is_array( $matrix['roles'] ?? null ) ? $matrix['roles'] : array(), 'slug' ) );
 
@@ -449,7 +450,7 @@ final class RestApiTest extends IntegrationTestCase {
 				array(
 					'account_id' => $account,
 					'direct'     => array( 'delete' ),
-					'effective'  => array( 'create', 'delete' ),
+					'effective'  => array( 'view', 'create', 'delete' ),
 				),
 			),
 			$for_user['accounts'] ?? null

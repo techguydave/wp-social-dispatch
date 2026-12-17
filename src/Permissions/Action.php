@@ -1,6 +1,6 @@
 <?php
 /**
- * The five per-account permission actions.
+ * The six per-account permission actions.
  *
  * Part of the permissions model (docs/ARCHITECTURE.md, section 4.1). Grants
  * stored in the socdis_grants table name one of these actions for one account.
@@ -19,6 +19,17 @@ namespace SocialDispatch\Permissions;
  * @since 0.1.0
  */
 enum Action: string {
+
+	/**
+	 * See the account and its posts once they are submitted, and change nothing.
+	 *
+	 * Every other action includes it (since 2.1.0, docs/ARCHITECTURE.md,
+	 * section 4.2), so it is the one right to hand out to someone who
+	 * should only look.
+	 *
+	 * @since 2.1.0
+	 */
+	case View = 'view';
 
 	/**
 	 * Create and edit drafts for the account, and submit them for approval.
@@ -73,17 +84,22 @@ enum Action: string {
 	 *
 	 * Send implies Create: a user who may publish directly could always
 	 * publish a draft of their own, so withholding Create would add friction
-	 * without adding safety (docs/ARCHITECTURE.md, section 4.2). No other
-	 * action implies anything; in particular Approve does not imply Create.
+	 * without adding safety (docs/ARCHITECTURE.md, section 4.2). Approve does
+	 * not imply Create.
+	 *
+	 * Since 2.1.0 every action but View implies View: whoever may act on an
+	 * account's posts may also look at them. View implies nothing.
 	 *
 	 * @since 0.1.0
+	 * @since 2.1.0 Every action but View implies View.
 	 *
 	 * @return list<Action> The implied actions, excluding this one.
 	 */
 	public function implies(): array {
 		return match ( $this ) {
-			self::Send => array( self::Create ),
-			default    => array(),
+			self::View => array(),
+			self::Send => array( self::Create, self::View ),
+			default    => array( self::View ),
 		};
 	}
 }

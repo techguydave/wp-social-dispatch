@@ -41,6 +41,7 @@ use SocialDispatch\Adapters\RideWithGps\RideWithGpsAdapter;
 use SocialDispatch\Admin\HelpTabs;
 use SocialDispatch\Admin\ItemLifecycle;
 use SocialDispatch\Admin\Notices;
+use SocialDispatch\Admin\RightsPrompt;
 use SocialDispatch\Admin\OAuthCallback;
 use SocialDispatch\Admin\DashboardWidget;
 use SocialDispatch\Admin\ShareBox;
@@ -265,6 +266,7 @@ final class Plugin {
 		$this->event_watcher()->register();
 		$this->notifier()->register();
 		( new Notices( $this->notice_store() ) )->register();
+		( new RightsPrompt( $this->accounts(), $this->grants() ) )->register();
 		( new ItemLifecycle( $this->targets(), $this->notice_store(), $this->audit() ) )->register();
 		foreach ( ConnectService::callback_actions() as $action ) {
 			add_action( 'admin_post_' . $action, array( $this, 'handle_oauth_callback' ) );
@@ -613,7 +615,7 @@ final class Plugin {
 			new GrantsController( $this->grant_service(), $this->grants(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
 			new SettingsController( $this->rotator(), $this->audit(), $limiter ),
 			new ItemsController( $this->workflow(), $this->targets(), $this->accounts(), $this->authorizer(), $presenter, $this->event_content() ),
-			new TargetsController( $this->workflow(), $this->targets(), $this->accounts(), $this->resolver(), $presenter, $this->audit(), $limiter ),
+			new TargetsController( $this->workflow(), $this->targets(), $this->accounts(), $this->resolver(), $presenter, $this->audit(), $limiter, $this->notifier(), $this->authorizer() ),
 			new MediaController( new Collection() ),
 		);
 		foreach ( $controllers as $controller ) {

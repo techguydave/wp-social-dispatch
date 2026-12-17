@@ -70,6 +70,13 @@ export function grantKey( accountId, row, action ) {
 export function rightsExplained() {
 	return [
 		{
+			action: 'view',
+			text: __(
+				'See the account and its posts once they are submitted, on every screen, and change nothing. Every other right includes it.',
+				'social-dispatch'
+			),
+		},
+		{
 			action: 'create',
 			text: __(
 				'Write a post for the account and submit it for approval. Also needs the right to edit the WordPress post.',

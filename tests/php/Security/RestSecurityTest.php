@@ -120,6 +120,7 @@ final class RestSecurityTest extends IntegrationTestCase {
 			'text'           => 'Text',
 			'label'          => 'Label',
 			'override'       => array( 'text' => 'Text' ),
+			'comment'        => 'Reason',
 		);
 	}
 
@@ -294,7 +295,7 @@ final class RestSecurityTest extends IntegrationTestCase {
 
 		$denied = array_filter( $this->audit_events(), static fn ( array $entry ): bool => 'grant.change' === $entry['event'] && 'denied' === $entry['result'] );
 		$this->assertCount( 2, $denied );
-		$this->assertSame( array( 'create', 'send', 'approve', 'manage', 'delete' ), self::rows( self::body( $this->rest( $editor, 'GET', '/accounts' ) ) )[0]['grants'] ?? null, 'Nothing was revoked.' );
+		$this->assertSame( array( 'view', 'create', 'send', 'approve', 'manage', 'delete' ), self::rows( self::body( $this->rest( $editor, 'GET', '/accounts' ) ) )[0]['grants'] ?? null, 'Nothing was revoked.' );
 	}
 
 	/**

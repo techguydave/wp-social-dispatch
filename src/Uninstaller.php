@@ -113,6 +113,9 @@ final class Uninstaller {
 		// Since 2.0.1: who saved each shared event last.
 		delete_post_meta_by_key( 'socdis_event_saved' );
 
+		// Since 2.1.0: who dismissed the prompt to give rights. A user option, so its key carries this site's table prefix.
+		delete_metadata( 'user', 0, $wpdb->get_blog_prefix() . 'socdis_rights_prompt', '', true );
+
 		// The media collection (since 1.4.0): its term, and which attachments were in it. The attachments themselves stay in the Media Library.
 		$term_taxonomy_ids = $wpdb->get_col( $wpdb->prepare( 'SELECT term_taxonomy_id FROM %i WHERE taxonomy = %s', $wpdb->term_taxonomy, 'socdis_media_collection' ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- the taxonomy is not registered while uninstalling, so the term API cannot remove it.
 		foreach ( $term_taxonomy_ids as $term_taxonomy_id ) {

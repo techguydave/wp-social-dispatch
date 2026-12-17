@@ -127,6 +127,18 @@ final class GrantRepository implements GrantSource {
 	}
 
 	/**
+	 * Whether anyone has been given a right on any account, as a role or by name.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @return bool True when the grants table holds a row.
+	 */
+	public function any(): bool {
+		$wpdb = Schema::db();
+		return null !== $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM %i LIMIT 1', Schema::grants() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+	}
+
+	/**
 	 * The users who have a grant of their own on any account.
 	 *
 	 * @since 2.0.1

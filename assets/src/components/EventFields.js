@@ -25,6 +25,7 @@ import { __, _n, sprintf } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { eventFacts, platformFacts } from '../api';
+import { Confirm } from './Confirm';
 import { Counter } from './Counter';
 
 /**
@@ -536,29 +537,38 @@ export function EventMessageFields( { platform, name, value, onChange } ) {
  *
  * When the change was made by someone who may not update the platform, it
  * waits for approval (since 2.0.0): the notice says so, and for a person who
- * may update the platform the button is that approval.
+ * may update the platform the button is that approval. Since 2.1.0 that
+ * person may also reject the change, with a reason the asker is told; the
+ * notice then says who rejected it and why, and the platform keeps what it
+ * shows until someone sends an update after all.
  *
  * A change saved by someone who may update the platform goes out by itself a
  * little later, from the queue. Until then the notice says that it is on its
  * way and asks for nothing; the button only brings it forward.
  *
- * @param {Object}                    props           Component props.
- * @param {boolean}                   props.series    Whether the event repeats.
- * @param {boolean}                   props.sending   Whether the update is already on its way by itself.
- * @param {?{by: string, at: string}} props.requested The request that waits for approval, as the API gives it; null for none.
- * @param {boolean}                   props.canEdit   Whether the user may update it.
- * @param {boolean}                   props.busy      Whether a request is running.
- * @param {() => void}                props.onUpdate  Called to update the platform.
+ * @param {Object}                                    props           Component props.
+ * @param {boolean}                                   props.series    Whether the event repeats.
+ * @param {boolean}                                   props.sending   Whether the update is already on its way by itself.
+ * @param {?{by: string, at: string}}                 props.requested The request that waits for approval, as the API gives it; null for none.
+ * @param {?{by: string, at: string, reason: string}} props.rejected  The rejection of that request, as the API gives it; null for none.
+ * @param {boolean}                                   props.canEdit   Whether the user may update it.
+ * @param {boolean}                                   props.busy      Whether a request is running.
+ * @param {() => void}                                props.onUpdate  Called to update the platform.
+ * @param {?(reason: string) => void}                 props.onReject  Called with the reason to reject the waiting update; null where it cannot be rejected here.
  * @return {Element} The notice.
  */
 export function EventOutOfDate( {
 	series,
 	sending = false,
 	requested = null,
+	rejected = null,
 	canEdit,
 	busy,
 	onUpdate,
+	onReject = null,
 } ) {
+	const [ asking, setAsking ] = useState( false );
+	const [ reason, setReason ] = useState( '' );
 	if ( sending ) {
 		return (
 			<Notice status="info" isDismissible={ false }>
@@ -580,6 +590,7 @@ export function EventOutOfDate( {
 			</Notice>
 		);
 	}
+	const mayReject = Boolean( requested && canEdit && onReject );
 	return (
 		<Notice status="warning" isDismissible={ false }>
 			<p>
@@ -594,19 +605,94 @@ export function EventOutOfDate( {
 						) }
 			</p>
 			{ requested && <p>{ waitingText( requested.by, canEdit ) }</p> }
+			{ rejected && <p>{ rejectedText( rejected ) }</p> }
 			{ canEdit && (
-				<Button
-					variant="secondary"
-					disabled={ busy }
-					onClick={ onUpdate }
+				<span className="socdis-row socdis-row--tight">
+					<Button
+						variant="secondary"
+						disabled={ busy }
+						onClick={ onUpdate }
+					>
+						{ requested
+							? __( 'Approve the update', 'social-dispatch' )
+							: __(
+									'Update it on the platform',
+									'social-dispatch'
+								) }
+					</Button>
+					{ mayReject && (
+						<Button
+							variant="tertiary"
+							isDestructive
+							disabled={ busy }
+							onClick={ () => {
+								setReason( '' );
+								setAsking( true );
+							} }
+						>
+							{ __( 'Reject the update', 'social-dispatch' ) }
+						</Button>
+					) }
+				</span>
+			) }
+			{ asking && (
+				<Confirm
+					title={ __( 'Reject this update?', 'social-dispatch' ) }
+					confirmLabel={ __( 'Reject', 'social-dispatch' ) }
+					isDestructive
+					disabled={ reason.trim() === '' }
+					onConfirm={ () => {
+						setAsking( false );
+						onReject( reason );
+					} }
+					onCancel={ () => setAsking( false ) }
 				>
-					{ requested
-						? __( 'Approve the update', 'social-dispatch' )
-						: __( 'Update it on the platform', 'social-dispatch' ) }
-				</Button>
+					<p>
+						{ __(
+							'The platform keeps the event as it is now. The change stays in WordPress.',
+							'social-dispatch'
+						) }
+					</p>
+					<TextareaControl
+						__nextHasNoMarginBottom
+						label={ __(
+							'Why is it rejected? Whoever made the change sees this.',
+							'social-dispatch'
+						) }
+						value={ reason }
+						onChange={ setReason }
+					/>
+				</Confirm>
 			) }
 		</Notice>
 	);
+}
+
+/**
+ * Says who rejected a waiting update of the event, and why.
+ *
+ * @param {{by: string, reason: string}} rejected The rejection, as the API gives it.
+ * @return {string} One sentence.
+ */
+export function rejectedText( rejected ) {
+	return rejected.by
+		? sprintf(
+				/* translators: 1: a user's display name, 2: the reason they gave. */
+				__(
+					'%1$s rejected this change, so the platform still shows the event as it was. Reason: %2$s',
+					'social-dispatch'
+				),
+				rejected.by,
+				rejected.reason
+			)
+		: sprintf(
+				/* translators: %s: the reason given. */
+				__(
+					'This change was rejected, so the platform still shows the event as it was. Reason: %s',
+					'social-dispatch'
+				),
+				rejected.reason
+			);
 }
 
 /**

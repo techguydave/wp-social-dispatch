@@ -62,12 +62,18 @@ export function isBehind( target ) {
  * Says why a platform does not show the event's latest changes yet.
  *
  * @param {Object} event The target's event summary, as the API gives it.
- * @return {string} One sentence: the update is on its way by itself, waits for approval, or is simply not there yet.
+ * @return {string} One sentence: the update is on its way by itself, waits for approval, was rejected (since 2.1.0), or is simply not there yet.
  */
 export function behindText( event ) {
 	if ( event.sending ) {
 		return __(
 			'Your latest changes are on their way to the platform.',
+			'social-dispatch'
+		);
+	}
+	if ( event.rejected ) {
+		return __(
+			'The latest changes were rejected and are not on the platform. Open the post to see why.',
 			'social-dispatch'
 		);
 	}
