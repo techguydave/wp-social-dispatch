@@ -204,4 +204,29 @@ final class ViewOnlyTest extends IntegrationTestCase {
 			'Accounts the approver may not reject on are not tried, so no refusal is logged.'
 		);
 	}
+
+	/**
+	 * Rule (B5): rejecting every account an approver can see leaves them nothing to see, and the answer still says what was done instead of a denial.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @return void
+	 */
+	public function test_rejecting_all_an_approver_sees_answers_with_what_was_done(): void {
+		$account  = $this->account();
+		$author   = $this->user( 'author' );
+		$approver = $this->user( 'author' );
+		$this->grant( $account, 'user', (string) $author, 'create' );
+		$this->grant( $account, 'user', (string) $approver, 'approve' );
+		list( $post, $targets ) = $this->shared( $author, $account );
+		$this->rest( $author, 'POST', '/items/' . $post . '/publish' );
+
+		$response = $this->rest( $approver, 'POST', '/items/' . $post . '/reject', array( 'comment' => 'Not this week.' ) );
+		$this->assertSame( 200, $response->get_status() );
+		$body = self::body( $response );
+		$this->assertTrue( $body['item_hidden'] ?? null );
+		$this->assertSame( $targets, array_column( self::rows( $body['done'] ?? null ), 'id' ) );
+		$this->assertArrayNotHasKey( 'targets', $body, 'Nothing of the post itself is shown to someone who may no longer see it.' );
+		$this->assertSame( 403, $this->rest( $approver, 'GET', '/items/' . $post )->get_status() );
+	}
 }

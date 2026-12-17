@@ -402,7 +402,7 @@ final class ItemsController extends Controller {
 	 * @since 2.1.0
 	 *
 	 * @param WP_REST_Request $request The request.
-	 * @return WP_REST_Response|WP_Error The item with `done` and `skipped` lists, or why not.
+	 * @return WP_REST_Response|WP_Error The item with `done` and `skipped` lists, or only those lists and `item_hidden` when the user can no longer see the item; or why not.
 	 *
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 */
@@ -452,16 +452,17 @@ final class ItemsController extends Controller {
 			}
 		}
 
+		$outcome  = array(
+			'done'    => $done,
+			'skipped' => $skipped,
+		);
 		$response = $this->respond( $post->ID );
-		if ( $response instanceof WP_REST_Response ) {
-			$data = $response->get_data();
-			$response->set_data(
-				( is_array( $data ) ? $data : array() ) + array(
-					'done'    => $done,
-					'skipped' => $skipped,
-				)
-			);
+		if ( ! $response instanceof WP_REST_Response ) {
+			// A rejected post is a draft again, which an approver may no longer see; what was done is still theirs to know.
+			return new WP_REST_Response( $outcome + array( 'item_hidden' => true ) );
 		}
+		$data = $response->get_data();
+		$response->set_data( ( is_array( $data ) ? $data : array() ) + $outcome );
 		return $response;
 	}
 

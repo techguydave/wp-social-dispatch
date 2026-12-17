@@ -376,6 +376,13 @@ export function ItemPanel( {
 			const seen = await store();
 			stored = true;
 			const result = work ? await work( seen ) : null;
+			if ( result?.item_hidden ) {
+				// Rejecting can leave nothing here the user may see (since 2.1.0): the drafts are back with their authors.
+				setItem( false );
+				notify( 'success', success( result ) );
+				setBusy( false );
+				return;
+			}
 			await reload();
 			// "Publish all drafts" answers with the accounts it left alone and why, which is not plain success.
 			notify(
@@ -404,12 +411,15 @@ export function ItemPanel( {
 	}
 	if ( item === false ) {
 		return (
-			<Notice status="warning" isDismissible={ false }>
-				{ __(
-					'There is nothing here that you are allowed to see.',
-					'social-dispatch'
-				) }
-			</Notice>
+			<>
+				{ notice }
+				<Notice status="warning" isDismissible={ false }>
+					{ __(
+						'There is nothing here that you are allowed to see.',
+						'social-dispatch'
+					) }
+				</Notice>
+			</>
 		);
 	}
 
