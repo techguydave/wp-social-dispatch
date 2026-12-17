@@ -9,11 +9,13 @@
 #
 # Usage:
 #   bin/build-zip.sh                 # release build: version from the plugin header
-#   bin/build-zip.sh --dev <run> <sha> [<pull request number>]
+#   bin/build-zip.sh --dev <run> <sha> [<pull request number> <build>]
 #                                    # CI build: stamps <next>-dev.<run>.g<sha>, or
-#                                    # <next>-dev.<run>.pr<number>.g<sha> for a
-#                                    # pull request's build (CI passes the latest
-#                                    # development build's number as <run>), where
+#                                    # <next>-dev.<run>.pr<number>.<build>.g<sha>
+#                                    # for a pull request's build (CI passes the
+#                                    # latest development build's number as <run>
+#                                    # and the pull request's own build count as
+#                                    # <build>), where
 #                                    # <next> is the version after the header's
 #                                    # (bin/version.php dev-base), so a test artefact
 #                                    # can never pass for a release and WordPress
@@ -44,10 +46,16 @@ if [[ "${1:-}" == "--dev" ]]; then
 	# version_compare() ranks X.Y.Z-dev below X.Y.Z, so WordPress would call an
 	# upload over the current release a downgrade.
 	# A pull request's build names the pull request, so the Plugins screen
-	# shows which one is installed.
+	# shows which one is installed, and counts that pull request's builds:
+	# version_compare() orders two hashes by their characters, not by when they
+	# were made, so without the count a newer build of the same pull request
+	# could rank below an older one.
 	pr="${4:-}"
+	build="${5:-}"
 	[[ -z "${pr}" || "${pr}" =~ ^[0-9]+$ ]] || { echo "build-zip: pull request number must be digits" >&2; exit 1; }
-	version="$(php "${root}/bin/version.php" dev-base)-dev.${run}${pr:+.pr${pr}}.g${sha:0:7}"
+	[[ -z "${pr}" || "${build}" =~ ^[1-9][0-9]*$ ]] || { echo "build-zip: a pull request's build count must be a number from 1" >&2; exit 1; }
+	[[ -n "${pr}" || -z "${build}" ]] || { echo "build-zip: a build count needs a pull request number" >&2; exit 1; }
+	version="$(php "${root}/bin/version.php" dev-base)-dev.${run}${pr:+.pr${pr}.${build}}.g${sha:0:7}"
 fi
 
 for built in build/index.js build/index.asset.php; do

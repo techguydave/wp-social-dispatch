@@ -49,9 +49,12 @@ final class MockPlatformTest extends TestCase {
 			'dev build after a stable'       => array( '0.2.1-dev.41.g2cd3aea', true ),
 			'dev build after a beta'         => array( '0.2.0-beta.2-dev.41.g2cd3aea', true ),
 			'dev build after a release cand' => array( '1.0.0-rc.3-dev.7.g0123456', true ),
-			'pull request build'             => array( '0.2.0-beta.2-dev.41.pr23.g2cd3aea', true ),
-			'pull request without a number'  => array( '0.2.0-dev.41.pr.g2cd3aea', false ),
-			'pull request before the run'    => array( '0.2.0-dev.pr23.41.g2cd3aea', false ),
+			'pull request build'             => array( '0.2.0-beta.2-dev.41.pr23.1.g2cd3aea', true ),
+			'pull request build count 12'    => array( '0.2.0-dev.41.pr23.12.g2cd3aea', true ),
+			'pull request without a number'  => array( '0.2.0-dev.41.pr.1.g2cd3aea', false ),
+			'pull request without a count'   => array( '0.2.0-dev.41.pr23.g2cd3aea', false ),
+			'pull request count after hash'  => array( '0.2.0-dev.41.pr23.g2cd3aea.1', false ),
+			'pull request before the run'    => array( '0.2.0-dev.pr23.1.41.g2cd3aea', false ),
 			'stable release'                 => array( '0.2.0', false ),
 			'beta release'                   => array( '0.2.0-beta.1', false ),
 			'release candidate'              => array( '1.0.0-rc.2', false ),
@@ -79,13 +82,41 @@ final class MockPlatformTest extends TestCase {
 	 * @return void
 	 */
 	public function test_a_pull_request_build_sorts_between_two_development_builds(): void {
-		$pull_request = '0.2.0-beta.2-dev.11.pr27.g0123456';
+		$pull_request = '0.2.0-beta.2-dev.11.pr27.3.g0123456';
 
 		$this->assertTrue( MockPlatform::is_dev_build( $pull_request ) );
 		$this->assertTrue( version_compare( $pull_request, '0.2.0-beta.2-dev.11.gfedcba9', '>' ) );
 		$this->assertTrue( version_compare( $pull_request, '0.2.0-beta.2-dev.12.g0000001', '<' ) );
 		$this->assertTrue( version_compare( $pull_request, '0.2.0-beta.1', '>' ) );
 		$this->assertTrue( version_compare( $pull_request, '0.2.0-beta.2', '<' ) );
+	}
+
+	/**
+	 * Rule: a pull request's later build ranks above its earlier ones, whatever their commit hashes.
+	 *
+	 * Backlog B3: without the build count, version_compare() ordered two builds
+	 * of one pull request by their hashes, so a newer build could be called the
+	 * older and WordPress would warn on the upload.
+	 *
+	 * @since 2.0.2
+	 *
+	 * @return void
+	 */
+	public function test_a_later_build_of_a_pull_request_ranks_above_an_earlier_one(): void {
+		$pairs = array(
+			array( '2.0.2-dev.28.pr46.1.gfffffff', '2.0.2-dev.28.pr46.2.g0000000' ),
+			array( '2.0.2-dev.28.pr46.1.g3a1c2d4', '2.0.2-dev.28.pr46.2.gb37e410' ),
+			array( '2.0.2-dev.28.pr46.2.gb37e410', '2.0.2-dev.28.pr46.3.g3a1c2d4' ),
+			array( '2.0.2-dev.28.pr46.9.gabcdef0', '2.0.2-dev.28.pr46.10.g0123456' ),
+			array( '2.0.2-dev.28.pr46.10.gfffffff', '2.0.2-dev.29.pr46.11.g0000000' ),
+			array( '2.0.2-dev.28.pr46.40.gfffffff', '2.0.2-dev.29.g0000000' ),
+		);
+
+		foreach ( $pairs as list( $earlier, $later ) ) {
+			$this->assertTrue( MockPlatform::is_dev_build( $earlier ) );
+			$this->assertTrue( MockPlatform::is_dev_build( $later ) );
+			$this->assertTrue( version_compare( $later, $earlier, '>' ), "{$later} should rank above {$earlier}" );
+		}
 	}
 
 	/**
