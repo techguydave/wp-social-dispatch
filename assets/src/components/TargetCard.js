@@ -268,16 +268,17 @@ export function isChanged( edit ) {
  * Shows one account's version of the item, its fields where the user may
  * change them, and its preview.
  *
- * @param {Object}                    props            Component props.
- * @param {Object}                    props.target     The target, as the API returned it.
- * @param {Object}                    props.edit       The fields overridden for this account, as `storedEdit()` shapes them.
- * @param {?string}                   props.itemText   The item's text as typed so far, when it is edited on the same screen; otherwise null.
- * @param {string}                    props.itemTitle  The title of the shared WordPress post, for the preview's link card; empty for a post written on its own.
- * @param {Object}                    props.mediaInfo  What is known about attachments, by ID.
- * @param {boolean}                   props.busy       Whether a request is running.
- * @param {(change: Object) => void}  props.onEdit     Called with the overridden fields that changed.
- * @param {(items: Object[]) => void} props.onMedia    Called with attachments the user picked, so they can be shown.
- * @param {() => void}                props.onSaveLive Called to store the edit of a live post.
+ * @param {Object}                    props                Component props.
+ * @param {Object}                    props.target         The target, as the API returned it.
+ * @param {Object}                    props.edit           The fields overridden for this account, as `storedEdit()` shapes them.
+ * @param {?string}                   props.itemText       The item's text as typed so far, when it is edited on the same screen; otherwise null.
+ * @param {string}                    props.itemTitle      The title of the shared WordPress post, for the preview's link card; empty for a post written on its own.
+ * @param {Object}                    props.mediaInfo      What is known about attachments, by ID.
+ * @param {boolean}                   props.busy           Whether a request is running.
+ * @param {(change: Object) => void}  props.onEdit         Called with the overridden fields that changed.
+ * @param {(items: Object[]) => void} props.onMedia        Called with attachments the user picked, so they can be shown.
+ * @param {() => void}                props.onSaveLive     Called to store the edit of a live post.
+ * @param {?(reason: string) => void} props.onRejectUpdate Called with a reason to reject the waiting update of a live event (since 2.1.0); null where that cannot be done.
  * @return {Element} The editor.
  */
 export function TargetCard( {
@@ -290,6 +291,7 @@ export function TargetCard( {
 	onEdit,
 	onMedia,
 	onSaveLive,
+	onRejectUpdate = null,
 } ) {
 	const messageFacts = platformFacts( target.platform );
 	const actions = target.actions || [];
@@ -319,9 +321,11 @@ export function TargetCard( {
 						series={ event.series }
 						sending={ Boolean( event.sending ) }
 						requested={ event.requested }
+						rejected={ event.rejected || null }
 						canEdit={ canEdit }
 						busy={ busy }
 						onUpdate={ onSaveLive }
+						onReject={ onRejectUpdate }
 					/>
 				) }
 				{ canEdit && possible && possible.choice && (

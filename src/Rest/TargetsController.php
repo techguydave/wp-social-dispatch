@@ -21,9 +21,12 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Rest;
 
+use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Events\EventContent;
+use SocialDispatch\Events\UpdateRequests;
+use SocialDispatch\Notifications\Notifier;
 use SocialDispatch\Permissions\Action;
 use SocialDispatch\Permissions\Resolver;
 use SocialDispatch\Permissions\TargetAbility;
@@ -88,6 +91,8 @@ final class TargetsController extends Controller {
 	 * @param TargetPresenter   $presenter Target serialisation.
 	 * @param AuditLog          $audit     Audit log.
 	 * @param RateLimiter       $limiter   Per-user limits.
+	 * @param Notifier|null     $notifier  Tells the person whose event update was rejected; since 2.1.0.
+	 * @param TargetAuthorizer  $authorizer Target checks; since 2.1.0.
 	 */
 	public function __construct(
 		private readonly Workflow $workflow,
@@ -97,6 +102,8 @@ final class TargetsController extends Controller {
 		private readonly TargetPresenter $presenter,
 		private readonly AuditLog $audit,
 		private readonly RateLimiter $limiter,
+		private readonly ?Notifier $notifier = null,
+		private readonly ?TargetAuthorizer $authorizer = null,
 	) {
 	}
 
@@ -235,6 +242,22 @@ final class TargetsController extends Controller {
 				),
 			)
 		);
+		// Since 2.1.0: rejects the update of a live event that waits for approval. Its path cannot be read as a transition.
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/targets/(?P<id>\d+)/update-request/reject',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'reject_update' ),
+				'permission_callback' => array( $this, 'can_view' ),
+				'args'                => array(
+					'comment' => array(
+						'type'     => 'string',
+						'required' => true,
+					),
+				),
+			)
+		);
 		register_rest_route(
 			self::REST_NAMESPACE,
 			'/targets/(?P<id>\d+)/(?P<transition>[a-z_]+)',
@@ -269,6 +292,56 @@ final class TargetsController extends Controller {
 	 */
 	public function can_view( WP_REST_Request $request ): bool|WP_Error {
 		return current_user_can( TargetAbility::ViewContent->capability(), self::int_param( $request, 'id' ) ) ? true : self::denied();
+	}
+
+	/**
+	 * Rejects the update of a live event that waits for approval, with a reason.
+	 *
+	 * Someone without Manage changed an event that is live on the account,
+	 * and the update waits for a person who holds Manage (`UpdateRequests`).
+	 * Whoever could send it may reject it instead: the platform keeps what it
+	 * shows, the person whose change waited is told why, and the screens say
+	 * so until a new change replaces the request. It is no transition: the
+	 * target stays `sent`, and `Workflow` is not involved. So the right is
+	 * asked here, with the same ability the update itself needs
+	 * (`edit_content` on a sent target, which takes Manage).
+	 *
+	 * @since 2.1.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error The target, or why not.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function reject_update( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$user_id = get_current_user_id();
+		$target  = $this->targets->find( self::int_param( $request, 'id' ) );
+		if ( null === $target || null === $this->authorizer || ! $this->authorizer->can( $user_id, TargetAbility::EditContent, $target ) || State::Sent !== $target->state ) {
+			if ( null !== $target ) {
+				$this->audit->record( 'event.update_rejected', 'denied', $user_id, $target );
+			}
+			return self::denied();
+		}
+		$reason = trim( sanitize_textarea_field( self::string_param( $request, 'comment' ) ) );
+		if ( '' === $reason ) {
+			return new WP_Error(
+				'socdis_guard_failed',
+				self::reason_message( 'comment_required' ),
+				array(
+					'status' => 422,
+					'reason' => 'comment_required',
+				)
+			);
+		}
+		$rejected = UpdateRequests::reject( $target, $user_id, $reason, time() );
+		if ( null === $rejected ) {
+			return new WP_Error( 'socdis_invalid_state', __( 'No update of this event is waiting for approval. Reload and try again.', 'social-dispatch' ), array( 'status' => 409 ) );
+		}
+		$this->audit->record( 'event.update_rejected', 'ok', $user_id, $target );
+		if ( null !== $this->notifier && $rejected['by'] > 0 ) {
+			$this->notifier->update_rejected( $target, $rejected['by'], $user_id, $reason );
+		}
+		return new WP_REST_Response( $this->presenter->present( $target, $user_id ) );
 	}
 
 	/**

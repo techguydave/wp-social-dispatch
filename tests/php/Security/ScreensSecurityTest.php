@@ -132,7 +132,7 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		$this->assertNotNull( $stored );
 		$this->assertSame( 'Test', $stored->label );
 		Plugin::instance()->resolver()->flush();
-		$this->assertEqualsCanonicalizing( array( 'create', 'approve' ), Plugin::instance()->resolver()->effective( $editor, $account )->names() );
+		$this->assertEqualsCanonicalizing( array( 'view', 'create', 'approve' ), Plugin::instance()->resolver()->effective( $editor, $account )->names() );
 		$this->assertContains(
 			array(
 				'event'  => 'grant.change',
@@ -436,7 +436,8 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		$author  = $this->user( 'author' );
 		$editor  = $this->user( 'editor' );
 		$this->grant( $account, 'user', (string) $author, 'create' );
-		$this->grant( $account, 'user', (string) $editor, 'approve' );
+		// A right on another account opens the plugin, and none on this one shows its content (since 2.1.0 every right includes View).
+		$this->grant( $this->account( 'page-2' ), 'user', (string) $editor, 'approve' );
 		$post   = self::factory()->post->create( array( 'post_author' => $author ) );
 		$body   = self::body( $this->rest( $author, 'POST', '/items/' . $post . '/targets', array( 'account_id' => $account ) ) );
 		$target = Data::int( $body, 'targets', '0', 'id' );
@@ -448,7 +449,7 @@ final class ScreensSecurityTest extends IntegrationTestCase {
 		$column->render_column( SharedTo::COLUMN, $post );
 		$this->assertStringContainsString( '<a href="https://social.example/p/1?a=1&#038;b=2" target="_blank" rel="noopener noreferrer">View post', (string) ob_get_clean() );
 
-		// An approver may edit this post in WordPress but, by the truth table, not view a sent target's content.
+		// An editor may edit this post in WordPress but, with no right on its account, not view a sent target's content.
 		wp_set_current_user( $editor );
 		ob_start();
 		$column->render_column( SharedTo::COLUMN, $post );

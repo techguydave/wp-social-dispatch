@@ -40,6 +40,7 @@ import { doneLabel, toUtc } from '../labels';
 import { useFeedback } from './Feedback';
 import { SchedulePicker } from './SchedulePicker';
 import { AccountRow } from './AccountRow';
+import { Confirm } from './Confirm';
 import { PlatformIcon } from './PlatformIcon';
 import { Counter, strictestPlatform } from './Counter';
 import { TargetCard, isChanged, overrideFor, storedEdit } from './TargetCard';
@@ -142,6 +143,42 @@ export function publishSummary( result ) {
 }
 
 /**
+ * Describes what rejecting the whole post did, for a notice (since 2.1.0).
+ *
+ * @param {Object} result The API response, with `done` and `skipped` lists.
+ * @return {string} One or two sentences.
+ */
+export function rejectSummary( result ) {
+	const parts = [
+		sprintf(
+			/* translators: %d: number of accounts. */
+			_n(
+				'Rejected on %d account.',
+				'Rejected on %d accounts.',
+				result.done.length,
+				'social-dispatch'
+			),
+			result.done.length
+		),
+	];
+	if ( result.skipped.length ) {
+		parts.push(
+			sprintf(
+				/* translators: %d: number of accounts. */
+				_n(
+					'%d account was left as it was.',
+					'%d accounts were left as they were.',
+					result.skipped.length,
+					'social-dispatch'
+				),
+				result.skipped.length
+			)
+		);
+	}
+	return parts.join( ' ' );
+}
+
+/**
  * Shows an item's text (for social posts), its targets and the publish controls.
  *
  * @param {Object}                    props         Component props.
@@ -166,6 +203,8 @@ export function ItemPanel( {
 	const [ busy, setBusy ] = useState( false );
 	const [ open, setOpen ] = useState( '' );
 	const [ jump, setJump ] = useState( 0 );
+	const [ rejecting, setRejecting ] = useState( false );
+	const [ reason, setReason ] = useState( '' );
 	const { element: notice, notify, clear } = useFeedback();
 	const top = useRef( null );
 	const check = useRef( null );
@@ -567,6 +606,20 @@ export function ItemPanel( {
 											)
 									)
 								}
+								onRejectUpdate={ ( why ) =>
+									run(
+										() =>
+											send(
+												`/targets/${ target.id }/update-request/reject`,
+												{ comment: why }
+											),
+										() =>
+											__(
+												'Update rejected. Whoever made the change is told why.',
+												'social-dispatch'
+											)
+									)
+								}
 							/>
 						)
 					);
@@ -642,6 +695,91 @@ export function ItemPanel( {
 					</Tooltip>
 				) }
 			</div>
+		</section>
+	);
+
+	// Since 2.1.0: the whole post can be rejected on every account where the user may reject it, with one reason.
+	const rejectable = targets.filter(
+		( target ) =>
+			target.state === 'pending_approval' &&
+			( target.actions || [] ).includes( 'reject' )
+	);
+	const reviewBox = rejectable.length > 0 && (
+		<section
+			className="socdis-panel socdis-item__review"
+			aria-labelledby={ `socdis-item-${ itemId }-review` }
+		>
+			<h3 id={ `socdis-item-${ itemId }-review` }>
+				{ __( 'Review', 'social-dispatch' ) }
+			</h3>
+			<p className="socdis-muted">
+				{ sprintf(
+					/* translators: %d: number of accounts. */
+					_n(
+						'This post waits for your approval on %d account. Approve or reject it there, or reject the whole post here.',
+						'This post waits for your approval on %d accounts. Approve or reject each one there, or reject the whole post here.',
+						rejectable.length,
+						'social-dispatch'
+					),
+					rejectable.length
+				) }
+			</p>
+			<Button
+				__next40pxDefaultSize
+				variant="secondary"
+				isDestructive
+				disabled={ busy }
+				onClick={ () => {
+					setReason( '' );
+					setRejecting( true );
+				} }
+			>
+				{ __( 'Reject the whole post', 'social-dispatch' ) }
+			</Button>
+			{ rejecting && (
+				<Confirm
+					title={ sprintf(
+						/* translators: %d: number of accounts. */
+						_n(
+							'Reject this post on %d account?',
+							'Reject this post on all %d accounts?',
+							rejectable.length,
+							'social-dispatch'
+						),
+						rejectable.length
+					) }
+					confirmLabel={ __( 'Reject', 'social-dispatch' ) }
+					isDestructive
+					disabled={ reason.trim() === '' }
+					onConfirm={ () => {
+						setRejecting( false );
+						run(
+							() =>
+								send( `/items/${ itemId }/reject`, {
+									comment: reason,
+								} ),
+							rejectSummary
+						);
+					} }
+					onCancel={ () => setRejecting( false ) }
+				>
+					<p>
+						{ __(
+							'Each account goes back to its author as a draft, with your reason.',
+							'social-dispatch'
+						) }
+					</p>
+					<TextareaControl
+						__nextHasNoMarginBottom
+						label={ __(
+							'Why is it rejected? The author sees this.',
+							'social-dispatch'
+						) }
+						value={ reason }
+						onChange={ setReason }
+					/>
+				</Confirm>
+			) }
 		</section>
 	);
 
@@ -781,6 +919,7 @@ export function ItemPanel( {
 					{ checkSection }
 				</div>
 				<div className="socdis-item__side">
+					{ reviewBox }
 					{ sendBox }
 					{ accounts }
 				</div>

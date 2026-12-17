@@ -25,7 +25,13 @@ use SocialDispatch\Targets\Target;
  * It grants nothing: the update itself is still the Workflow's edit, checked
  * there against the person who presses the button.
  *
+ * Since 2.1.0 someone who could send the update may reject it instead, with
+ * a reason. The request then stays, marked as rejected, so the screens can
+ * say who rejected it and why while the platform stays behind; the next
+ * save of someone without Manage opens a new request in its place.
+ *
  * @since 2.0.0
+ * @since 2.1.0 Requests can be rejected.
  */
 final class UpdateRequests {
 
@@ -41,9 +47,10 @@ final class UpdateRequests {
 	 * Reads a record's requests.
 	 *
 	 * @since 2.0.0
+	 * @since 2.1.0 Reads a rejection.
 	 *
 	 * @param int $record The event's record.
-	 * @return array<int, array{by: int, at: int}> The requests, by target ID.
+	 * @return array<int, array{by: int, at: int, rejected?: array{by: int, at: int, reason: string}}> The requests, by target ID.
 	 */
 	private static function all( int $record ): array {
 		$stored  = get_post_meta( $record, self::META, true );
@@ -51,10 +58,19 @@ final class UpdateRequests {
 		$out     = array();
 		foreach ( is_array( $decoded ) ? $decoded : array() as $target_id => $entry ) {
 			if ( is_array( $entry ) && Schema::int( $target_id ) > 0 ) {
-				$out[ Schema::int( $target_id ) ] = array(
+				$request  = array(
 					'by' => Schema::int( $entry['by'] ?? 0 ),
 					'at' => Schema::int( $entry['at'] ?? 0 ),
 				);
+				$rejected = $entry['rejected'] ?? null;
+				if ( is_array( $rejected ) && is_string( $rejected['reason'] ?? null ) && '' !== $rejected['reason'] ) {
+					$request['rejected'] = array(
+						'by'     => Schema::int( $rejected['by'] ?? 0 ),
+						'at'     => Schema::int( $rejected['at'] ?? 0 ),
+						'reason' => $rejected['reason'],
+					);
+				}
+				$out[ Schema::int( $target_id ) ] = $request;
 			}
 		}
 		return $out;
@@ -71,8 +87,8 @@ final class UpdateRequests {
 	 * @since 2.0.0
 	 * @since 2.0.1 Deletes and adds instead of updating.
 	 *
-	 * @param int                                 $record   The event's record.
-	 * @param array<int, array{by: int, at: int}> $requests The requests, by target ID.
+	 * @param int                                                                                     $record   The event's record.
+	 * @param array<int, array{by: int, at: int, rejected?: array{by: int, at: int, reason: string}}> $requests The requests, by target ID.
 	 * @return void
 	 */
 	private static function store( int $record, array $requests ): void {
@@ -90,9 +106,10 @@ final class UpdateRequests {
 	 * The request that waits for a target, if any.
 	 *
 	 * @since 2.0.0
+	 * @since 2.1.0 Also a rejected one, with `rejected`.
 	 *
 	 * @param Target $target The target.
-	 * @return array{by: int, at: int}|null Who asked (0 when nobody was signed in) and when, as Unix time; null when nothing waits.
+	 * @return array{by: int, at: int, rejected?: array{by: int, at: int, reason: string}}|null Who asked (0 when nobody was signed in) and when, as Unix time, and, once it was rejected, who rejected it, when and why; null when nothing waits.
 	 */
 	public static function find( Target $target ): ?array {
 		return self::all( $target->item_id )[ $target->id ] ?? null;
@@ -101,7 +118,11 @@ final class UpdateRequests {
 	/**
 	 * Opens a request for a target, unless one is already waiting.
 	 *
+	 * A request that was rejected does not wait any more: a new change
+	 * replaces it and is asked about afresh (since 2.1.0).
+	 *
 	 * @since 2.0.0
+	 * @since 2.1.0 Replaces a rejected request.
 	 *
 	 * @param Target $target   The target.
 	 * @param int    $asked_by The user whose change waits; 0 when nobody was signed in.
@@ -110,7 +131,7 @@ final class UpdateRequests {
 	 */
 	public static function open( Target $target, int $asked_by, int $now ): bool {
 		$requests = self::all( $target->item_id );
-		if ( isset( $requests[ $target->id ] ) ) {
+		if ( isset( $requests[ $target->id ] ) && ! isset( $requests[ $target->id ]['rejected'] ) ) {
 			return false;
 		}
 		$requests[ $target->id ] = array(
@@ -127,7 +148,7 @@ final class UpdateRequests {
 	 * @since 2.0.0
 	 *
 	 * @param Target $target The target.
-	 * @return array{by: int, at: int}|null The request that was waiting; null when none was.
+	 * @return array{by: int, at: int, rejected?: array{by: int, at: int, reason: string}}|null The request that was waiting; null when none was.
 	 */
 	public static function close( Target $target ): ?array {
 		$requests = self::all( $target->item_id );
@@ -137,5 +158,38 @@ final class UpdateRequests {
 			self::store( $target->item_id, $requests );
 		}
 		return $request;
+	}
+
+	/**
+	 * Rejects the request that waits for a target, with a reason.
+	 *
+	 * The change stays in WordPress and the platform keeps what it shows;
+	 * the request is kept, marked as rejected, until the event is put back
+	 * as it was, the update is sent after all, or a new change replaces it.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @param Target $target The target.
+	 * @param int    $by     The user who rejects it.
+	 * @param string $reason Why, as they wrote it; not empty.
+	 * @param int    $now    The current Unix time.
+	 * @return array{by: int, at: int}|null The request that was rejected; null when none waited, or it was rejected already.
+	 */
+	public static function reject( Target $target, int $by, string $reason, int $now ): ?array {
+		$requests = self::all( $target->item_id );
+		$request  = $requests[ $target->id ] ?? null;
+		if ( null === $request || isset( $request['rejected'] ) || '' === $reason ) {
+			return null;
+		}
+		$requests[ $target->id ]['rejected'] = array(
+			'by'     => max( 0, $by ),
+			'at'     => $now,
+			'reason' => $reason,
+		);
+		self::store( $target->item_id, $requests );
+		return array(
+			'by' => $request['by'],
+			'at' => $request['at'],
+		);
 	}
 }

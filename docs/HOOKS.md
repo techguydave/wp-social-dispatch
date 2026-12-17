@@ -186,7 +186,7 @@ Filters whether a notification is also sent by email
 | Parameter | Type | Description |
 |---|---|---|
 | `$send` | `bool` | Whether to send. Starts as the "email notifications" setting (on by default), and false for events that only leave a notice. |
-| `$event` | `string` | The event: `pending`, `approved`, `rejected`, `sent`, `failed`, `delete_failed`, `edit_failed`, `review_edit`, `needs_reconnect`, `token_expiring`, or since 2.0.0 `update_requested` (an event's update waits for approval) or `update_approved`. |
+| `$event` | `string` | The event: `pending`, `approved`, `rejected`, `sent`, `failed`, `delete_failed`, `edit_failed`, `review_edit`, `needs_reconnect`, `token_expiring`, since 2.0.0 `update_requested` (an event's update waits for approval) or `update_approved`, or since 2.1.0 `update_rejected` (that update was rejected, with a reason). |
 | `$user_id` | `int` | The recipient. |
 
 Since 0.2.0.

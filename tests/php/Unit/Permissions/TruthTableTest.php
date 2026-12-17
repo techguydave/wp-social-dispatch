@@ -59,14 +59,58 @@ final class TruthTableTest extends TestCase {
 	}
 
 	/**
-	 * Rule: the document lists all 32 combinations of the five grants.
+	 * Rule: the document lists all 32 combinations of the five rights that act, and View on its own.
 	 *
 	 * @since 0.2.0
+	 * @since 2.1.0 And View.
 	 *
 	 * @return void
 	 */
 	public function test_document_has_every_combination(): void {
-		$this->assertCount( 32, self::document_rows() );
+		$rows = self::document_rows();
+		$this->assertCount( 33, $rows );
+		$this->assertArrayHasKey( 'V', $rows );
+	}
+
+	/**
+	 * Rule (since 2.1.0): every right includes View, so adding View to any printed row changes none of its cells.
+	 *
+	 * @since 2.1.0
+	 * @dataProvider document_rows
+	 *
+	 * @param string $letters Grant letters such as "CS", or "none".
+	 * @return void
+	 */
+	public function test_view_adds_nothing_to_another_right( string $letters ): void {
+		if ( 'none' === $letters || 'V' === $letters ) {
+			$this->assertSame( 'none' === $letters, self::grants( $letters )->is_empty() );
+			return;
+		}
+		$plain = self::grants( $letters );
+		$with  = self::grants( $letters . 'V' );
+		$this->assertSame( $plain->names(), $with->names() );
+		foreach ( TruthTable::columns() as $i => $column ) {
+			foreach ( array( true, false ) as $can_edit ) {
+				$this->assertSame( TruthTable::allows( $plain, $column[0], $column[1], $can_edit ), TruthTable::allows( $with, $column[0], $column[1], $can_edit ), $letters . ' column ' . ( $i + 1 ) );
+			}
+		}
+	}
+
+	/**
+	 * Rule (since 2.1.0): View shows a post from the moment it is submitted, never a draft, and allows nothing else.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @return void
+	 */
+	public function test_view_only_looks_at_submitted_posts(): void {
+		$view = new GrantSet( Action::View );
+		foreach ( TruthTable::columns() as $column ) {
+			$expected = TargetAbility::ViewContent === $column[0] && State::Draft !== $column[1];
+			foreach ( array( true, false ) as $can_edit ) {
+				$this->assertSame( $expected, TruthTable::allows( $view, $column[0], $column[1], $can_edit ), $column[0]->value . '@' . $column[1]->value );
+			}
+		}
 	}
 
 	/**
@@ -110,14 +154,18 @@ final class TruthTableTest extends TestCase {
 	 * Section 4.2 addition 1: without edit_post on the item, Create-based cells close and the rest stay open.
 	 *
 	 * @since 0.2.0
+	 * @since 2.1.0 What Create's View shows stays open.
 	 *
 	 * @return void
 	 */
 	public function test_create_paths_need_edit_post(): void {
 		$create = new GrantSet( Action::Create );
 		foreach ( TruthTable::columns() as $column ) {
-			$this->assertFalse( TruthTable::allows( $create, $column[0], $column[1], false ), $column[0]->value . '@' . $column[1]->value );
+			// Since 2.1.0 Create includes View, which shows a submitted post without edit_post; everything else Create opens needs it.
+			$through_view = TargetAbility::ViewContent === $column[0] && State::Draft !== $column[1];
+			$this->assertSame( $through_view, TruthTable::allows( $create, $column[0], $column[1], false ), $column[0]->value . '@' . $column[1]->value );
 		}
+		$this->assertFalse( TruthTable::allows( $create, TargetAbility::ViewContent, State::Draft, false ), 'Section 4.2 addition 1: a colleague\'s draft stays closed.' );
 
 		$send = new GrantSet( Action::Send );
 		$this->assertFalse( TruthTable::allows( $send, TargetAbility::Send, State::Draft, false ), 'Sending a draft is Create-style.' );
@@ -140,6 +188,7 @@ final class TruthTableTest extends TestCase {
 		$this->assertTrue( TruthTable::allows( new GrantSet( Action::Delete ), TargetAbility::ViewContent, State::Deleted, false ) );
 		$this->assertTrue( TruthTable::allows( new GrantSet( Action::Create, Action::Approve ), TargetAbility::ViewContent, State::PendingApproval, false ) );
 		$this->assertFalse( TruthTable::allows( new GrantSet( Action::Create, Action::Approve ), TargetAbility::ViewContent, State::Draft, false ), 'Approve opens nothing before a post is submitted.' );
+		$this->assertFalse( TruthTable::allows( new GrantSet( Action::View, Action::Approve, Action::Manage, Action::Delete ), TargetAbility::ViewContent, State::Draft, false ), 'Nothing but Create opens a draft.' );
 	}
 
 	/**
@@ -177,7 +226,16 @@ final class TruthTableTest extends TestCase {
 					'needs_item_edit' => true,
 				),
 			),
-			$rules[0]['paths']
+			$rules[0]['paths'],
+			'Since 2.1.0 View shows no draft.'
+		);
+		$this->assertSame(
+			array(
+				'actions'         => array( Action::View ),
+				'needs_item_edit' => false,
+			),
+			$rules[1]['paths'][0],
+			'View is the first way to a submitted post.'
 		);
 
 		$last = $rules[28];
@@ -211,6 +269,7 @@ final class TruthTableTest extends TestCase {
 	 */
 	private static function grants( string $letters ): GrantSet {
 		$map     = array(
+			'V' => Action::View,
 			'C' => Action::Create,
 			'S' => Action::Send,
 			'A' => Action::Approve,

@@ -22,6 +22,7 @@ use SocialDispatch\Database\Migrator;
 use SocialDispatch\Database\Schema;
 use SocialDispatch\Events\LastSave;
 use SocialDispatch\Events\UpdateRequests;
+use SocialDispatch\Admin\RightsPrompt;
 use SocialDispatch\Plugin;
 use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
@@ -438,6 +439,8 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		}
 		set_transient( 'socdis_rl_grants_' . $admin, array( time() ), 60 );
 		update_user_meta( $admin, 'socdis_notices', array( array( 'id' => 'n1' ) ) );
+		// Since 2.1.0: a dismissed prompt to give rights.
+		update_user_option( $admin, RightsPrompt::OPTION, '1' );
 		update_option( 'socdis_other_plugins_adapter', 'x' );
 		$site_name = get_bloginfo( 'name' );
 		$trashed   = self::factory()->post->create(
@@ -498,6 +501,7 @@ final class SettingsSecurityTest extends IntegrationTestCase {
 		}
 		$this->assertSame( '', get_user_meta( $admin, 'socdis_notices', true ) );
 		wp_cache_flush();
+		$this->assertFalse( get_user_option( RightsPrompt::OPTION, $admin ), 'The dismissed prompt goes with the site\'s data (since 2.1.0).' );
 
 		foreach ( array( 'socdis_settings', 'socdis_db_version', 'socdis_migration_lock', 'socdis_app_meta', 'socdis_app_instagram', 'socdis_app_threads', 'socdis_other_plugins_adapter' ) as $option ) {
 			$this->assertFalse( get_option( $option ), $option );

@@ -14,13 +14,14 @@ Permissions are given per connected account, to roles or to single users. A pers
 
 | Right | What it allows on that account |
 |---|---|
+| View only | See the account and its posts on every screen (Social Posts, the share box, the calendar, the dashboard), from the moment a post is submitted for approval, and change nothing. A draft stays with its author. Every other right includes it. |
 | Create | Write a post and submit it for approval. Also needs the right to edit the WordPress post. |
 | Send | Send or schedule a post without anyone else approving it. |
 | Approve | Approve or reject posts that others submitted, and edit them while they wait. |
 | Manage | Reschedule, unschedule and retry posts, and edit a live post where the platform allows it. |
 | Delete | Remove a live post from the platform. |
 
-- People with no rights on any account do not see the plugin at all.
+- People with no rights on any account do not see the plugin at all. No role starts with a right: until you give some under **Settings**, only administrators see the plugin, and its screens remind them of that with a **Give rights** button (dismiss it if nobody else should see the plugin). To let someone look without changing anything, give them **View only**.
 - On a multisite network, rights are given per site, and only to people who are members of that site. Taking someone off a site ends their rights there.
 - With **Require a different approver** on for an account, nobody can approve a post they wrote or edited themselves. That includes **Delete and repost** by someone who holds Approve but not Send, because it would put their own change online on their own word.
 - Content cannot be changed after it was approved: a change sends it back for approval.
@@ -35,7 +36,7 @@ The full rules, with a table of every state and right, are in [docs/ARCHITECTURE
 - On Discord, **Send as an embed** turns the post into a card with a title, a description, a colour, the link and the first image. Title and description follow the post's title and excerpt until you change them for that account. What the card takes from the post is approved with it: if the post's title or excerpt (or, without an excerpt, its text) changes after approval, the card needs approval again. Where there is no such title or excerpt (a social post written in the plugin, or a link to another site), turning the switch on fills the card from the text you already typed: the first line becomes the title, which opens the link, and the rest the description.
 - When a platform does not take an image as it is (its type, size or shape), the account's card says so and offers **Convert**, **Make smaller** or **Crop** (preset shapes or free). The original stays untouched: a prepared copy is sent, and the card says what will be sent. A changed crop after approval needs approval again.
 - **Publish** sends, or schedules, on accounts where you hold Send, and submits for approval on accounts where you hold only Create. The answer says what happened on each account.
-- Approvers find waiting posts in **Social Posts** (the menu shows how many) and get an email. Rejecting needs a comment, which the author receives.
+- Approvers find waiting posts in **Social Posts** (the menu shows how many) and get an email. Rejecting needs a comment, which the author receives. To reject a post on every account where it waits for you at once, use **Reject the whole post** on the post's page, or **Reject** under its title in the list: one reason goes to the author for each account. Accounts where you may not reject are left as they are, and the notice says how many.
 - **Approve**, **Send**, **Publish**, a change to a live post and **Delete and repost** apply to the content on your screen. If someone changed it after you opened it, nothing is approved or sent: you are told so, the screen shows the content as it is now, and you decide again.
 - A post that failed for a temporary reason is retried after 1, 5, 15, 60 and 180 minutes. If the platform refuses the login, the account is marked "needs reconnecting" and the people who manage settings are told.
 - A live post can be edited on Facebook Pages and Discord (text and link only). On Instagram, Threads and Bluesky, which cannot edit, use **Delete and repost**. A change to a live post reaches the platform a moment later, as you made it or not at all: if the content changed again in the meantime, nothing is sent and you are asked to look at it once more.

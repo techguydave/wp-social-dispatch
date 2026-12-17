@@ -121,23 +121,17 @@ final class TruthTable {
 	 * The paths: what each grant, or pair of grants, unlocks.
 	 *
 	 * @since 0.2.0
+	 * @since 2.1.0 The View path, which holds the view cells Approve, Manage and Delete had of their own.
 	 *
 	 * @return list<array{actions: list<Action>, needs_item_edit: bool, cells: list<string>}> The paths.
 	 */
 	private static function paths(): array {
-		$view_all = array();
+		// What View opens: a post from the moment it is submitted, not a draft, which is still its author's own (since 2.1.0).
+		$submitted = array();
 		foreach ( self::view_states() as $state ) {
-			$view_all[] = self::key( TargetAbility::ViewContent, $state );
-		}
-
-		$after_authorisation = array();
-		foreach ( array( State::Approved, State::Scheduled, State::Sending, State::Failed, State::Sent, State::SyncingEdit, State::Deleting, State::DeleteFailed, State::Deleted ) as $state ) {
-			$after_authorisation[] = self::key( TargetAbility::ViewContent, $state );
-		}
-
-		$live = array();
-		foreach ( array( State::Sent, State::SyncingEdit, State::Deleting, State::DeleteFailed, State::Deleted ) as $state ) {
-			$live[] = self::key( TargetAbility::ViewContent, $state );
+			if ( State::Draft !== $state ) {
+				$submitted[] = self::key( TargetAbility::ViewContent, $state );
+			}
 		}
 
 		$timing = array(
@@ -148,21 +142,26 @@ final class TruthTable {
 		);
 
 		return array(
+			// View looks and changes nothing. Every other right includes it (Action::implies()), so this is how Approve, Manage and Delete see the posts they act on (since 2.1.0; until then each listed its own view cells).
+			array(
+				'actions'         => array( Action::View ),
+				'needs_item_edit' => false,
+				'cells'           => $submitted,
+			),
 			// Create works on the user's own items only, so it needs edit_post.
 			array(
 				'actions'         => array( Action::Create ),
 				'needs_item_edit' => true,
-				'cells'           => array_merge(
-					$view_all,
-					array(
-						self::key( TargetAbility::EditContent, State::Draft ),
-						self::key( TargetAbility::EditContent, State::PendingApproval ),
-						self::key( TargetAbility::Submit, State::Draft ),
-						self::key( TargetAbility::Withdraw, State::PendingApproval ),
-						self::key( TargetAbility::Withdraw, State::Approved ),
-						self::key( TargetAbility::Withdraw, State::Scheduled ),
-						self::key( TargetAbility::Withdraw, State::Failed ),
-					)
+				// A submitted post it sees through View; a draft, its own, only here.
+				'cells'           => array(
+					self::key( TargetAbility::ViewContent, State::Draft ),
+					self::key( TargetAbility::EditContent, State::Draft ),
+					self::key( TargetAbility::EditContent, State::PendingApproval ),
+					self::key( TargetAbility::Submit, State::Draft ),
+					self::key( TargetAbility::Withdraw, State::PendingApproval ),
+					self::key( TargetAbility::Withdraw, State::Approved ),
+					self::key( TargetAbility::Withdraw, State::Scheduled ),
+					self::key( TargetAbility::Withdraw, State::Failed ),
 				),
 			),
 			// Sending a draft is a Create-style action on the item (T3 guard).
@@ -181,7 +180,6 @@ final class TruthTable {
 				'actions'         => array( Action::Approve ),
 				'needs_item_edit' => false,
 				'cells'           => array(
-					self::key( TargetAbility::ViewContent, State::PendingApproval ),
 					self::key( TargetAbility::EditContent, State::PendingApproval ),
 					self::key( TargetAbility::Approve, State::PendingApproval ),
 					self::key( TargetAbility::Reject, State::PendingApproval ),
@@ -191,7 +189,6 @@ final class TruthTable {
 				'actions'         => array( Action::Manage ),
 				'needs_item_edit' => false,
 				'cells'           => array_merge(
-					$after_authorisation,
 					array( self::key( TargetAbility::EditContent, State::Sent ) ),
 					$timing
 				),
@@ -199,12 +196,9 @@ final class TruthTable {
 			array(
 				'actions'         => array( Action::Delete ),
 				'needs_item_edit' => false,
-				'cells'           => array_merge(
-					$live,
-					array(
-						self::key( TargetAbility::Delete, State::Sent ),
-						self::key( TargetAbility::Delete, State::DeleteFailed ),
-					)
+				'cells'           => array(
+					self::key( TargetAbility::Delete, State::Sent ),
+					self::key( TargetAbility::Delete, State::DeleteFailed ),
 				),
 			),
 			// Delete and repost needs Delete plus one way to publish.
