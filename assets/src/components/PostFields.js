@@ -1,9 +1,10 @@
 /**
- * What a post written for social accounts only gives every account: its
- * text, and a preview that can be switched between the accounts.
+ * What a post gives every account: the text of a post written for social
+ * accounts only, the media (since 2.3.0), and a preview that can be switched
+ * between the accounts.
  *
  * A post or an event shared from its own edit screen has no text here: each
- * account takes its title, link and picture unless they are changed for it.
+ * account takes its title and link unless they are changed for it.
  *
  * @since 2.2.0
  */
@@ -11,7 +12,7 @@
 /**
  * WordPress dependencies
  */
-import { TabPanel, TextareaControl } from '@wordpress/components';
+import { Button, TabPanel, TextareaControl } from '@wordpress/components';
 import { __, sprintf } from '@wordpress/i18n';
 
 /**
@@ -21,42 +22,102 @@ import { platformFacts } from '../api';
 import { AccountPreview } from './AccountFields';
 import { Counter, strictestPlatform } from './Counter';
 import { Stack } from './Layout';
+import { SharedMediaField } from './MediaStrip';
 import { PlatformIcon } from './PlatformIcon';
 
 /**
- * The text every account posts unless it is changed for that account.
+ * The text and the media every account posts unless they are changed for
+ * that account. A post shared from its own edit screen has no text here:
+ * each account takes its title and link, and the media chosen here, which
+ * starts as its featured image (since 2.3.0).
  *
  * @param {Object} props       Component props.
  * @param {Object} props.share The item and what the user chose (useShare).
- * @return {Element} The field, with a count against the shortest limit among the accounts.
+ * @return {Element} The fields, with a count against the shortest limit among the accounts.
  */
 export function PostFields( { share } ) {
 	const strictest = strictestPlatform(
 		share.targets.map( ( target ) => target.platform )
 	);
+	const attached = ! share.editsText;
 	return (
-		<Stack className="socdis-detail__fields" gap={ 2 }>
-			<TextareaControl
-				__nextHasNoMarginBottom
-				label={ __( 'Post text', 'social-dispatch' ) }
-				help={ __(
-					'Every account posts this text unless you change it for that account.',
-					'social-dispatch'
-				) }
-				value={ share.text }
-				onChange={ share.setText }
-				rows={ 6 }
-			/>
-			{ strictest && (
-				<p className="socdis-under">
-					<span className="socdis-muted">
-						{ sprintf(
-							/* translators: %s: platform name. */
-							__( 'Shortest limit: %s', 'social-dispatch' ),
-							platformFacts( strictest ).name
+		<Stack className="socdis-detail__fields" gap={ 4 }>
+			{ share.editsText && (
+				<Stack gap={ 2 }>
+					<TextareaControl
+						__nextHasNoMarginBottom
+						label={ __( 'Post text', 'social-dispatch' ) }
+						help={ __(
+							'Every account posts this text unless you change it for that account.',
+							'social-dispatch'
 						) }
-					</span>
-					<Counter platform={ strictest } text={ share.text } />
+						value={ share.text }
+						onChange={ share.setText }
+						rows={ 6 }
+					/>
+					{ strictest && (
+						<p className="socdis-under">
+							<span className="socdis-muted">
+								{ sprintf(
+									/* translators: %s: platform name. */
+									__(
+										'Shortest limit: %s',
+										'social-dispatch'
+									),
+									platformFacts( strictest ).name
+								) }
+							</span>
+							<Counter
+								platform={ strictest }
+								text={ share.text }
+							/>
+						</p>
+					) }
+				</Stack>
+			) }
+			{ attached && (
+				<p className="socdis-note">
+					{ share.item.is_event
+						? __(
+								'Every account takes the event’s name, details and link. Choose here the images they all get.',
+								'social-dispatch'
+							)
+						: __(
+								'Every account takes the post’s title and link. Choose here the images they all get.',
+								'social-dispatch'
+							) }
+				</p>
+			) }
+			{ share.editsMedia && <SharedMediaField share={ share } /> }
+			{ attached && ! share.mediaSavable && (
+				<p className="socdis-muted">
+					{ __(
+						'Tick an account first: the images are kept with the post’s shares.',
+						'social-dispatch'
+					) }
+				</p>
+			) }
+			{ attached && share.mediaSavable && (
+				<p className="socdis-muted">
+					{ share.item.media_own
+						? __( 'Chosen for social accounts.', 'social-dispatch' )
+						: __(
+								'Follows the post’s featured image until you change it here.',
+								'social-dispatch'
+							) }{ ' ' }
+					{ share.item.media_own && (
+						<Button
+							variant="link"
+							disabled={ share.busy }
+							accessibleWhenDisabled
+							onClick={ share.followFeatured }
+						>
+							{ __(
+								'Use the featured image again',
+								'social-dispatch'
+							) }
+						</Button>
+					) }
 				</p>
 			) }
 		</Stack>

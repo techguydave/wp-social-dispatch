@@ -17,6 +17,7 @@ use SocialDispatch\Adapters\Embed;
 use SocialDispatch\Database\Schema;
 use SocialDispatch\Events\EventContent;
 use SocialDispatch\Media\ImageEdit;
+use SocialDispatch\Media\SharedMedia;
 use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Workflow\ContentInspector;
@@ -48,6 +49,7 @@ final class EffectiveContent implements ContentInspector {
 	 * one target need not agree: static analysis is told so.
 	 *
 	 * @since 0.2.0
+	 * @since 2.3.0 The media is the item's shared media as the account arranges it.
 	 *
 	 * @phpstan-impure
 	 *
@@ -58,9 +60,10 @@ final class EffectiveContent implements ContentInspector {
 		$base     = self::base( $target->item_id );
 		$override = $target->override ?? array();
 
-		$text  = is_string( $override['text'] ?? null ) ? $override['text'] : $base['text'];
-		$link  = is_string( $override['link'] ?? null ) ? $override['link'] : $base['link'];
-		$media = $base['media'];
+		$text = is_string( $override['text'] ?? null ) ? $override['text'] : $base['text'];
+		$link = is_string( $override['link'] ?? null ) ? $override['link'] : $base['link'];
+		// Since 2.3.0 an account adds to, leaves out of and reorders the shared media; a complete list of its own, as stored before then, still replaces it.
+		$media = SharedMedia::arrange( $base['media'], $override );
 		if ( is_array( $override['media'] ?? null ) ) {
 			$media = array();
 			foreach ( $override['media'] as $id ) {
@@ -365,6 +368,7 @@ final class EffectiveContent implements ContentInspector {
 	 *
 	 * @since 0.2.0
 	 * @since 1.2.0 An attached record gives its source's content.
+	 * @since 2.3.0 A record gives its shared media, once it has some stored.
 	 *
 	 * @param int $item_id The WordPress item.
 	 * @return array{text: string, media: list<int>, link: string} The base content.
@@ -380,19 +384,22 @@ final class EffectiveContent implements ContentInspector {
 			);
 		}
 		$thumbnail = absint( get_post_thumbnail_id( $post ) );
+		// Since 2.3.0 a record keeps media of its own for every account; one that has none stored gives the featured image, as it did.
+		$shared = SharedMedia::of( $item_id );
+		$media  = $shared ?? ( $thumbnail > 0 ? array( $thumbnail ) : array() );
 
 		// A social post is its own content; a shared post is announced with its title and link.
 		if ( SocialPost::TYPE === $post->post_type ) {
 			return array(
 				'text'  => $post->post_content,
-				'media' => $thumbnail > 0 ? array( $thumbnail ) : array(),
+				'media' => $media,
 				'link'  => '',
 			);
 		}
 		$link = get_permalink( $post );
 		return array(
 			'text'  => self::plain_title( $post ),
-			'media' => $thumbnail > 0 ? array( $thumbnail ) : array(),
+			'media' => $media,
 			'link'  => false === $link ? '' : $link,
 		);
 	}

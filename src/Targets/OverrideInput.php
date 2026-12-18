@@ -18,6 +18,7 @@ namespace SocialDispatch\Targets;
 use SocialDispatch\Adapters\Embed;
 use SocialDispatch\Events\EventContent;
 use SocialDispatch\Media\ImageEdit;
+use SocialDispatch\Media\SharedMedia;
 
 /**
  * Turns untrusted input into an override that is safe to store.
@@ -39,8 +40,10 @@ final class OverrideInput {
 	 *
 	 * @since 0.2.0
 	 *
+	 * @since 2.3.0 Takes `extra_media`, `hidden_media` and `media_order`.
+	 *
 	 * @param array<mixed> $input The submitted override.
-	 * @return array<string, mixed> The override to store: any of `text`, `link`, `media`, `alt`, `edits`, `embed` and `event`.
+	 * @return array<string, mixed> The override to store: any of `text`, `link`, `media`, `extra_media`, `hidden_media`, `media_order`, `alt`, `edits`, `embed` and `event`.
 	 */
 	public static function sanitize( array $input ): array {
 		$clean = array();
@@ -62,6 +65,17 @@ final class OverrideInput {
 					$clean['media'][] = $id;
 				}
 			}
+		}
+
+		// Since 2.3.0: attachments only this account posts, shared ones it leaves out, and the order of all of them.
+		if ( is_array( $input['extra_media'] ?? null ) ) {
+			$clean['extra_media'] = array_values( array_filter( SharedMedia::ids( $input['extra_media'], SharedMedia::MAX ), static fn( int $id ): bool => 'attachment' === get_post_type( $id ) ) );
+		}
+		if ( is_array( $input['hidden_media'] ?? null ) ) {
+			$clean['hidden_media'] = SharedMedia::ids( $input['hidden_media'], SharedMedia::MAX );
+		}
+		if ( is_array( $input['media_order'] ?? null ) ) {
+			$clean['media_order'] = SharedMedia::ids( $input['media_order'], 2 * SharedMedia::MAX );
 		}
 
 		if ( is_array( $input['alt'] ?? null ) ) {
@@ -135,29 +149,47 @@ final class OverrideInput {
 	 * not an attachment at all.
 	 *
 	 * @since 2.0.0
+	 * @since 2.3.0 Also checks `extra_media`.
 	 *
 	 * @param array<string, mixed> $override     The override, as `sanitize()` returned it.
 	 * @param int[]                $known        Attachments the target posts now or its item gives; these need no check.
 	 * @param int                  $user_id      The user who sent the override.
 	 * @param int                  $content_post The post whose content the target shares; 0 for none.
-	 * @return array<string, mixed> The override, with only usable attachments in `media`.
+	 * @return array<string, mixed> The override, with only usable attachments in `media` and `extra_media`.
 	 */
 	public static function usable_media( array $override, array $known, int $user_id, int $content_post ): array {
-		if ( ! is_array( $override['media'] ?? null ) || user_can( $user_id, 'upload_files' ) ) {
-			return $override;
+		foreach ( array( 'media', 'extra_media' ) as $field ) {
+			if ( is_array( $override[ $field ] ?? null ) ) {
+				$override[ $field ] = self::usable( $override[ $field ], $known, $user_id, $content_post );
+			}
 		}
-		$kept = array();
-		foreach ( $override['media'] as $id ) {
+		return $override;
+	}
+
+	/**
+	 * Keeps from a list of attachments those its user may use, by the rule of `usable_media()`.
+	 *
+	 * @since 2.3.0
+	 *
+	 * @param array<mixed> $ids          Attachment IDs.
+	 * @param int[]        $known        Attachments that need no check.
+	 * @param int          $user_id      The user who chose them.
+	 * @param int          $content_post The post whose content is shared; 0 for none.
+	 * @return list<int> The attachments kept, in order.
+	 */
+	public static function usable( array $ids, array $known, int $user_id, int $content_post ): array {
+		$may_browse = user_can( $user_id, 'upload_files' );
+		$kept       = array();
+		foreach ( $ids as $id ) {
 			$id = is_numeric( $id ) ? absint( $id ) : 0;
 			if ( $id <= 0 ) {
 				continue;
 			}
 			$attached_here = $content_post > 0 && wp_get_post_parent_id( $id ) === $content_post;
-			if ( in_array( $id, $known, true ) || $attached_here || user_can( $user_id, 'read_post', $id ) ) {
+			if ( $may_browse || in_array( $id, $known, true ) || $attached_here || user_can( $user_id, 'read_post', $id ) ) {
 				$kept[] = $id;
 			}
 		}
-		$override['media'] = $kept;
-		return $override;
+		return $kept;
 	}
 }

@@ -24,12 +24,12 @@ import {
 	ToggleControl,
 } from '@wordpress/components';
 import { useState } from '@wordpress/element';
-import { __, _n, sprintf } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
-import { eventFacts, get, platformFacts, send } from '../api';
+import { eventFacts, platformFacts } from '../api';
 import { Counter, tooLong } from './Counter';
 import { EmbedFields, embedOverride, storedEmbed } from './EmbedFields';
 import {
@@ -44,101 +44,8 @@ import {
 } from './EventFields';
 import { Stack } from './Layout';
 import { MediaEdits, imageProblems } from './MediaEdits';
+import { AccountMedia, arrangeMedia } from './MediaStrip';
 import { Preview } from './Preview';
-
-/**
- * Describes a Media Library attachment the way the edit screen uses it.
- *
- * @param {Object} data The attachment, as `wp.media` gives it.
- * @return {Object} `id`, `thumb`, `title`, `mime`, `alt`, `url`, `width`, `height` and `bytes`.
- */
-function describe( data ) {
-	return {
-		id: data.id,
-		thumb:
-			data.sizes?.thumbnail?.url ||
-			data.sizes?.medium?.url ||
-			( data.type === 'image' ? data.url : '' ) ||
-			data.icon ||
-			'',
-		title: data.title || data.filename || '',
-		mime: data.mime || '',
-		alt: data.alt || '',
-		url: data.url || '',
-		width: data.width || 0,
-		height: data.height || 0,
-		bytes: data.filesizeInBytes || 0,
-	};
-}
-
-/**
- * Opens the Media Library and resolves with the chosen attachments.
- *
- * Media comes only from the Media Library, by attachment ID (threat 16). The
- * picker opens on the Social Dispatch collection, with a second tab for all
- * media; whatever is chosen joins the collection.
- *
- * @return {Promise<Object[]>} The chosen attachments, as `describe()` shapes them; empty when the library is not available or nothing was chosen.
- */
-export async function pickMedia() {
-	const media = window.wp && window.wp.media;
-	if ( ! media ) {
-		return [];
-	}
-	let ids = [];
-	try {
-		ids = ( await get( '/media/collection' ) ).ids || [];
-	} catch {
-		// Without the collection the picker still offers all media.
-	}
-	return new Promise( ( resolve ) => {
-		const type = [ 'image', 'video' ];
-		const frame = media( {
-			title: __( 'Choose media', 'social-dispatch' ),
-			multiple: true,
-			state: 'socdis-collection',
-			states: [
-				new media.controller.Library( {
-					id: 'socdis-collection',
-					title: __( 'Social Dispatch', 'social-dispatch' ),
-					priority: 10,
-					// Show the files, not the upload area that a user's last choice may have left open.
-					content: 'browse',
-					contentUserSetting: false,
-					multiple: true,
-					// An empty collection must show nothing, not everything.
-					library: media.query( {
-						type,
-						post__in: ids.length ? ids : [ 0 ],
-					} ),
-				} ),
-				new media.controller.Library( {
-					id: 'library',
-					title: __( 'All media', 'social-dispatch' ),
-					priority: 20,
-					// Show the files, not the upload area that a user's last choice may have left open.
-					content: 'browse',
-					contentUserSetting: false,
-					multiple: true,
-					library: media.query( { type } ),
-				} ),
-			],
-		} );
-		frame.on( 'select', () => {
-			const chosen = frame
-				.state()
-				.get( 'selection' )
-				.map( ( attachment ) => describe( attachment.toJSON() ) );
-			if ( chosen.length ) {
-				send( '/media/collection', {
-					ids: chosen.map( ( item ) => item.id ),
-				} ).catch( () => {} );
-			}
-			resolve( chosen );
-		} );
-		frame.open();
-	} );
-}
 
 /**
  * Reads what a target overrides, out of what the API returned.
@@ -146,7 +53,7 @@ export async function pickMedia() {
  * `null` for a field means the target uses the item's own content there.
  *
  * @param {Object} target The target, as the API returned it.
- * @return {{text: ?string, link: ?string, media: ?number[], edits: Object, embed: ?Object, event: Object}} The overridden fields, how images are converted or cropped for this account (by attachment ID), the embed (null when off), and the account's own event description and routes.
+ * @return {{text: ?string, link: ?string, media: ?number[], extra: number[], hidden: number[], order: ?number[], edits: Object, embed: ?Object, event: Object}} The overridden fields; `media` is a complete list of the account's own, as stored before 2.3.0, and otherwise null; `extra`, `hidden` and `order` arrange the shared media (since 2.3.0); how images are converted or cropped for this account (by attachment ID), the embed (null when off), and the account's own event description and routes.
  */
 export function storedEdit( target ) {
 	const override = target.override || {};
@@ -154,6 +61,15 @@ export function storedEdit( target ) {
 		text: typeof override.text === 'string' ? override.text : null,
 		link: typeof override.link === 'string' ? override.link : null,
 		media: Array.isArray( override.media ) ? override.media : null,
+		extra: Array.isArray( override.extra_media )
+			? override.extra_media
+			: [],
+		hidden: Array.isArray( override.hidden_media )
+			? override.hidden_media
+			: [],
+		order: Array.isArray( override.media_order )
+			? override.media_order
+			: null,
 		edits:
 			override.edits &&
 			typeof override.edits === 'object' &&
@@ -185,6 +101,18 @@ export function overrideFor( target, edit ) {
 			override[ field ] = edit[ field ];
 		}
 	} );
+	// Since 2.3.0 an account arranges the shared media instead of keeping a list of its own.
+	if ( edit.media === null ) {
+		if ( edit.extra && edit.extra.length ) {
+			override.extra_media = edit.extra;
+		}
+		if ( edit.hidden && edit.hidden.length ) {
+			override.hidden_media = edit.hidden;
+		}
+		if ( edit.order && edit.order.length ) {
+			override.media_order = edit.order;
+		}
+	}
 	if ( edit.edits && Object.keys( edit.edits ).length ) {
 		override.edits = edit.edits;
 	}
@@ -202,16 +130,24 @@ export function overrideFor( target, edit ) {
  * Works out what a target posts: its own text, link and media where it has
  * them, and the item's otherwise.
  *
- * @param {Object}  target    The target, as the API returned it.
- * @param {Object}  edit      The fields overridden for this account, as `storedEdit()` shapes them.
- * @param {?string} itemText  The item's text as typed so far, when it is edited on the same screen; otherwise null.
- * @param {Object}  mediaInfo What is known about attachments, by ID.
- * @return {{text: string, link: string, media: number[], mediaItems: Object[], inheritedText: string, inherited: Object, embed: ?Object}} What is posted; `embed` is the card as sent, or null.
+ * @param {Object}    target    The target, as the API returned it.
+ * @param {Object}    edit      The fields overridden for this account, as `storedEdit()` shapes them.
+ * @param {?string}   itemText  The item's text as typed so far, when it is edited on the same screen; otherwise null.
+ * @param {Object}    mediaInfo What is known about attachments, by ID.
+ * @param {?number[]} itemMedia The item's shared media as chosen so far, when it is edited on the same screen; otherwise null (since 2.3.0).
+ * @return {{text: string, link: string, media: number[], shared: number[], mediaItems: Object[], inheritedText: string, inherited: Object, embed: ?Object}} What is posted, and the shared media it is arranged from; `embed` is the card as sent, or null.
  */
-export function contentOf( target, edit, itemText, mediaInfo ) {
+export function contentOf(
+	target,
+	edit,
+	itemText,
+	mediaInfo,
+	itemMedia = null
+) {
 	const inherited = target.inherited || { text: '', link: '', media: [] };
 	const inheritedText = itemText ?? inherited.text;
-	const media = edit.media ?? inherited.media ?? [];
+	const shared = itemMedia ?? inherited.media ?? [];
+	const media = edit.media ?? arrangeMedia( shared, edit );
 	const link = edit.link ?? inherited.link;
 	const mediaItems = media.map( ( id ) => ( {
 		...( mediaInfo[ id ] || { id, thumb: '', title: `#${ id }` } ),
@@ -224,6 +160,7 @@ export function contentOf( target, edit, itemText, mediaInfo ) {
 		text: edit.text ?? inheritedText,
 		link,
 		media,
+		shared,
 		mediaItems,
 		embed: edit.embed
 			? {
@@ -261,13 +198,16 @@ export function keepEdits( edits, ids ) {
  * Tells whether an account's version differs from the item's.
  *
  * @param {Object} edit The fields overridden for this account, as `storedEdit()` shapes them.
- * @return {boolean} True when the text, link or media is the account's own, an image is converted or cropped for it, it is sent as an embed, or its event has a description or routes of its own.
+ * @return {boolean} True when the text or link is the account's own, it posts other media than the shared media or in another order, an image is converted or cropped for it, it is sent as an embed, or its event has a description or routes of its own.
  */
 export function isChanged( edit ) {
 	return (
 		edit.text !== null ||
 		edit.link !== null ||
 		edit.media !== null ||
+		( edit.extra || [] ).length > 0 ||
+		( edit.hidden || [] ).length > 0 ||
+		( edit.order || [] ).length > 0 ||
 		Object.keys( edit.edits || {} ).length > 0 ||
 		Boolean( edit.embed ) ||
 		Boolean( edit.event && eventOverride( edit.event ) )
@@ -275,23 +215,22 @@ export function isChanged( edit ) {
 }
 
 /**
- * Tells whether an account posts wording, a link or media of its own.
+ * Tells whether an account posts wording or a link of its own.
  *
- * This is what "Customise for this account" stands for. How an image is
- * converted or cropped, an embed and what an event goes out as are settings
- * beside it, and do not count.
+ * This is what "Customise for this account" stands for. Its media (since
+ * 2.3.0), how an image is converted or cropped, an embed and what an event
+ * goes out as are settings beside it, and do not count.
  *
  * @since 2.2.0
  *
  * @param {Object} edit The fields overridden for this account, as `storedEdit()` shapes them.
- * @return {boolean} True when its text, link or media is its own, or its event has a description, routes or a message text of its own.
+ * @return {boolean} True when its text or link is its own, or its event has a description, routes or a message text of its own.
  */
 export function isCustom( edit ) {
 	const event = edit.event || storedEvent( null );
 	return (
 		edit.text !== null ||
 		edit.link !== null ||
-		edit.media !== null ||
 		event.description !== null ||
 		event.routes.length > 0 ||
 		event.announcement !== null
@@ -305,15 +244,13 @@ export function isCustom( edit ) {
  *
  * @param {Object} target The target, as the API returned it.
  * @param {Object} edit   The fields overridden for this account, as `storedEdit()` shapes them.
- * @return {Object} The change that makes the text, link, media and the event's wording follow the item again. Edits of images the item itself gives are kept, and so are the embed and what an event goes out as.
+ * @return {Object} The change that makes the text, link and the event's wording follow the item again. The media, how images are edited, the embed and what an event goes out as are kept (since 2.3.0 the media is no longer behind the switch).
  */
 export function withoutCustom( target, edit ) {
 	const event = edit.event || storedEvent( null );
 	return {
 		text: null,
 		link: null,
-		media: null,
-		edits: keepEdits( edit.edits, ( target.inherited || {} ).media || [] ),
 		event: {
 			...event,
 			description: null,
@@ -471,13 +408,24 @@ export function AccountFields( { share, target } ) {
 	const editing = live && share.liveEdit === target.id;
 	const canEdit = actions.includes( 'edit_content' );
 	const editable = canEdit && ( ! live || editing );
-	const { inherited, inheritedText, text, link, media, mediaItems, embed } =
-		contentOf(
-			target,
-			edit,
-			share.editsText ? share.text : null,
-			mediaInfo
-		);
+	const {
+		inherited,
+		inheritedText,
+		text,
+		link,
+		media,
+		shared,
+		mediaItems,
+		embed,
+	} = contentOf(
+		target,
+		edit,
+		share.editsText ? share.text : null,
+		mediaInfo,
+		share.editsMedia ? share.media : null
+	);
+	// Converting and cropping are offered on request, unless an image needs it or was already changed (since 2.3.0).
+	const [ fixing, setFixing ] = useState( false );
 	const dirty =
 		JSON.stringify( edit ) !== JSON.stringify( storedEdit( target ) );
 	const { possible, eventEdit, event, withMessage, messageFacts, facts } =
@@ -607,15 +555,26 @@ export function AccountFields( { share, target } ) {
 
 	const mediaField = editable && ! live && (
 		<div className="socdis-detail__media">
-			{ ( custom || mediaNeedsLook( mediaItems, facts ) ) && (
-				<p className="socdis-label">
-					{ event
-						? __( 'Cover image', 'social-dispatch' )
-						: __( 'Media', 'social-dispatch' ) }
-				</p>
-			) }
+			<AccountMedia
+				target={ target }
+				edit={ edit }
+				shared={ shared }
+				media={ media }
+				facts={ facts }
+				event={ Boolean( event ) }
+				share={ share }
+				onChange={ ( change ) =>
+					onEdit( {
+						...change,
+						edits: keepEdits(
+							edit.edits,
+							arrangeMedia( shared, change )
+						),
+					} )
+				}
+			/>
 			{ mediaItems.length > 0 &&
-				( custom || mediaNeedsLook( mediaItems, facts ) ) && (
+				( fixing || mediaNeedsLook( mediaItems, facts ) ) && (
 					<MediaEdits
 						items={ mediaItems }
 						edits={ edit.edits || {} }
@@ -623,57 +582,21 @@ export function AccountFields( { share, target } ) {
 						onChange={ ( edits ) => onEdit( { edits } ) }
 					/>
 				) }
-			{ custom && (
-				<p className="socdis-row socdis-row--tight">
-					<Button
-						variant="secondary"
-						onClick={ async () => {
-							const chosen = await pickMedia();
-							if ( chosen.length ) {
-								share.addMedia( chosen );
-								onEdit( {
-									media: chosen.map( ( item ) => item.id ),
-									edits: keepEdits(
-										edit.edits,
-										chosen.map( ( item ) => item.id )
-									),
-								} );
-							}
-						} }
-					>
-						{ media.length
-							? __( 'Change media', 'social-dispatch' )
-							: __( 'Choose media', 'social-dispatch' ) }
-					</Button>
-					{ media.length > 0 && (
-						<Button
-							variant="tertiary"
-							onClick={ () => onEdit( { media: [], edits: {} } ) }
-						>
-							{ __( 'Remove media', 'social-dispatch' ) }
-						</Button>
-					) }
-					{ edit.media !== null && (
+			{ mediaItems.length > 0 &&
+				! fixing &&
+				! mediaNeedsLook( mediaItems, facts ) && (
+					<p className="socdis-row socdis-row--tight">
 						<Button
 							variant="link"
-							onClick={ () =>
-								onEdit( {
-									media: null,
-									edits: keepEdits(
-										edit.edits,
-										inherited.media || []
-									),
-								} )
-							}
+							onClick={ () => setFixing( true ) }
 						>
 							{ __(
-								'Use the post’s media again',
+								'Convert or crop images for this account',
 								'social-dispatch'
 							) }
 						</Button>
-					) }
-				</p>
-			) }
+					</p>
+				) }
 			{ facts.requires_media && media.length === 0 && (
 				<p className="socdis-counter socdis-counter--over">
 					{ sprintf(
@@ -683,32 +606,6 @@ export function AccountFields( { share, target } ) {
 							'social-dispatch'
 						),
 						facts.name
-					) }{ ' ' }
-					{ ! custom && (
-						<Button
-							variant="link"
-							onClick={ () => setOpen( true ) }
-						>
-							{ __(
-								'Customise for this account',
-								'social-dispatch'
-							) }
-						</Button>
-					) }
-				</p>
-			) }
-			{ facts.max_media > 0 && media.length > facts.max_media && (
-				<p className="socdis-counter socdis-counter--over">
-					{ sprintf(
-						/* translators: 1: platform name, 2: number of media items. */
-						_n(
-							'%1$s takes at most %2$d media item in a post.',
-							'%1$s takes at most %2$d media items in a post.',
-							facts.max_media,
-							'social-dispatch'
-						),
-						facts.name,
-						facts.max_media
 					) }
 				</p>
 			) }
@@ -907,7 +804,8 @@ export function AccountPreview( { share, target } ) {
 		target,
 		edit,
 		share.editsText ? share.text : null,
-		share.mediaInfo
+		share.mediaInfo,
+		share.editsMedia ? share.media : null
 	);
 	const { eventEdit, event, withMessage } = shapeOf( target, edit );
 	const message = (

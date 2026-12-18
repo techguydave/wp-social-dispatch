@@ -54,6 +54,7 @@ export function useShare(
 ) {
 	const [ item, setItem ] = useState( null );
 	const [ text, setText ] = useState( '' );
+	const [ media, setMedia ] = useState( [] );
 	const [ edits, setEdits ] = useState( {} );
 	const [ mediaInfo, setMediaInfo ] = useState( {} );
 	const [ chosenWhen, setChosenWhen ] = useState( undefined );
@@ -99,13 +100,17 @@ export function useShare(
 			if ( ! target.partial ) {
 				shared.push( `account-${ target.account_id }` );
 				fresh[ target.id ] = storedEdit( target );
-				( target.media_preview || [] ).forEach( ( media ) => {
-					known[ media.id ] = media;
+				( target.media_preview || [] ).forEach( ( one ) => {
+					known[ one.id ] = one;
 				} );
 			}
 		} );
+		( loaded.media_preview || [] ).forEach( ( one ) => {
+			known[ one.id ] = one;
+		} );
 		setItem( loaded );
 		setText( loaded.text ?? '' );
+		setMedia( loaded.media ?? [] );
 		setEdits( fresh );
 		setMediaInfo( ( current ) => ( { ...current, ...known } ) );
 		// A tick that the item now shows is done; one that is still wished for stays, and its request follows.
@@ -136,6 +141,12 @@ export function useShare(
 	const targets = item ? item.targets.filter( ( one ) => ! one.partial ) : [];
 	const editsText = !! item && item.is_social_post && item.can_edit;
 	const textDirty = !! item && item.can_edit && text !== ( item.text ?? '' );
+	// Since 2.3.0 the post's editors choose the media every account gets; a shared post keeps it once it has a record, which its first account makes.
+	const editsMedia = !! item && item.can_edit && Array.isArray( item.media );
+	const mediaSavable = editsMedia && ( editsText || item.record_id > 0 );
+	const mediaDirty =
+		editsMedia &&
+		JSON.stringify( media ) !== JSON.stringify( item.media ?? [] );
 
 	/**
 	 * Returns what the user chose for a target so far.
@@ -163,11 +174,12 @@ export function useShare(
 			( target.actions || [] ).includes( 'edit_content' ) &&
 			changed( target )
 	);
-	const dirty = textDirty || targets.some( changed );
+	const dirty = textDirty || mediaDirty || targets.some( changed );
 	// The Social Posts list finds a post written for social accounts through the accounts it is shared to, so such a post is stored once it has one: ticking an account stores the text with it.
 	const needsAccount = editsText && item.targets.length === 0;
 	const canSave =
 		editsText ||
+		mediaSavable ||
 		targets.some(
 			( target ) =>
 				target.state !== 'sent' &&
@@ -227,8 +239,11 @@ export function useShare(
 		const seen = Object.fromEntries(
 			targets.map( ( target ) => [ target.id, target.content_hash ] )
 		);
-		if ( textDirty ) {
-			const saved = await send( `/items/${ itemId }`, { text } );
+		if ( textDirty || ( mediaDirty && mediaSavable ) ) {
+			const saved = await send( `/items/${ itemId }`, {
+				...( textDirty ? { text } : {} ),
+				...( mediaDirty && mediaSavable ? { media } : {} ),
+			} );
 			const before = saved.previous_content_hashes || {};
 			saved.targets.forEach( ( target ) => {
 				if (
@@ -327,7 +342,13 @@ export function useShare(
 	};
 
 	const rows = item
-		? rowsOf( item, edits, editsText ? text : null, mediaInfo )
+		? rowsOf(
+				item,
+				edits,
+				editsText ? text : null,
+				mediaInfo,
+				editsMedia ? media : null
+			)
 		: [];
 	const when = chosenWhen ?? wantedTime( rows );
 
@@ -356,9 +377,7 @@ export function useShare(
 	const addMedia = ( items ) =>
 		setMediaInfo( ( current ) => ( {
 			...current,
-			...Object.fromEntries(
-				items.map( ( media ) => [ media.id, media ] )
-			),
+			...Object.fromEntries( items.map( ( one ) => [ one.id, one ] ) ),
 		} ) );
 
 	/**
@@ -477,7 +496,27 @@ export function useShare(
 		text,
 		setText,
 		editsText,
+		media,
+		setMedia,
+		editsMedia,
+		mediaSavable,
+		mediaDirty,
 		textDirty,
+
+		/**
+		 * Makes a shared post give its featured image again, instead of media chosen for it (since 2.3.0).
+		 *
+		 * @return {Promise<boolean>} Whether it went through.
+		 */
+		followFeatured: () =>
+			run(
+				() => send( `/items/${ itemId }`, { media_reset: true } ),
+				() =>
+					__(
+						'Every account gets the featured image again.',
+						'social-dispatch'
+					)
+			),
 		itemTitle: item && item.kind === 'attached' ? item.title || '' : '',
 		edits,
 		editOf,
@@ -486,7 +525,11 @@ export function useShare(
 		addMedia,
 		dirty,
 		canSave,
-		canStore: ! needsAccount && ( textDirty || saveable.length > 0 ),
+		canStore:
+			! needsAccount &&
+			( textDirty ||
+				( mediaDirty && mediaSavable ) ||
+				saveable.length > 0 ),
 		needsAccount,
 		// A tick whose request has not ended counts: what "Share" would do is not known until it has.
 		busy: busy || Object.keys( ticking ).length > 0,

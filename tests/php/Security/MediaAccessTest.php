@@ -10,6 +10,8 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Tests\Security;
 
+use SocialDispatch\Media\SharedMedia;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\Targets\OverrideInput;
 use SocialDispatch\Tests\Integration\IntegrationTestCase;
 
@@ -234,5 +236,67 @@ final class MediaAccessTest extends IntegrationTestCase {
 			OverrideInput::usable_media( array( 'media' => array( $this->image( self::factory()->post->create( array( 'post_status' => 'draft' ) ) ) ) ), array(), $this->contributor, 0 ),
 			'With no post being shared, belonging to "post 0" does not count.'
 		);
+	}
+
+	/**
+	 * Threats 2 and 16 (since 2.3.0): the same rule holds for media an account adds to the shared media, and for the shared media of the post itself.
+	 *
+	 * @since 2.3.0
+	 *
+	 * @return void
+	 */
+	public function test_added_and_shared_media_follow_the_same_rule(): void {
+		$ids    = $this->compose( $this->contributor );
+		$draft  = self::factory()->post->create(
+			array(
+				'post_author' => $this->editor,
+				'post_status' => 'draft',
+			)
+		);
+		$hidden = $this->image( $draft );
+		$loose  = $this->image();
+
+		$response = $this->rest( $this->contributor, 'POST', '/targets/' . $ids['target'], array( 'override' => array( 'extra_media' => array( $hidden, $loose ) ) ) );
+		$this->assertSame( 200, $response->get_status() );
+		$body = self::body( $response );
+		$this->assertSame( array( 'extra_media' => array( $loose ) ), $body['override'] ?? null );
+
+		$item = self::body( $this->rest( $this->contributor, 'POST', '/items/' . $ids['item'], array( 'media' => array( $hidden, $loose ) ) ) );
+		$this->assertSame( array( $loose ), $item['media'] ?? null );
+		$this->assertSame( array( $loose ), array_column( self::rows( $item['media_preview'] ?? null ), 'id' ) );
+		$this->assertStringNotContainsString( (string) wp_get_attachment_url( $hidden ), (string) wp_json_encode( $item ) );
+	}
+
+	/**
+	 * Rule (since 2.3.0): only someone who may edit a post sets its shared media, a shared post only once it has a record, and the text of a shared post stays its own.
+	 *
+	 * @since 2.3.0
+	 *
+	 * @return void
+	 */
+	public function test_only_editors_of_a_social_post_set_its_shared_media(): void {
+		$ids     = $this->compose( $this->contributor );
+		$picture = $this->image();
+		$other   = self::factory()->user->create( array( 'role' => 'contributor' ) );
+		$this->grant( $this->account, 'user', (string) $other, 'create', 'approve' );
+
+		$this->assertSame( 403, $this->rest( $other, 'POST', '/items/' . $ids['item'], array( 'media' => array( $picture ) ) )->get_status() );
+		$this->assertNull( SharedMedia::of( $ids['item'] ) );
+		$this->assertNull( self::body( $this->rest( $other, 'GET', '/items/' . $ids['item'] ) )['media'] ?? null, 'Someone who may not edit the post is not given its shared media; they read each account\'s media from its target.' );
+
+		$blog = self::factory()->post->create(
+			array(
+				'post_author' => $this->contributor,
+				'post_status' => 'draft',
+			)
+		);
+		$this->assertSame( 403, $this->rest( $this->contributor, 'POST', '/items/' . $blog, array( 'media' => array( $picture ) ) )->get_status(), 'Not shared to any account yet, so there is no record to keep it.' );
+		$this->rest( $this->contributor, 'POST', '/items/' . $blog . '/targets', array( 'account_id' => $this->account ) );
+		$this->assertSame( 403, $this->rest( $other, 'POST', '/items/' . $blog, array( 'media' => array( $picture ) ) )->get_status() );
+		$this->assertSame( 403, $this->rest( $this->contributor, 'POST', '/items/' . $blog, array( 'text' => 'Not the post\'s own words' ) )->get_status() );
+		$saved = $this->rest( $this->contributor, 'POST', '/items/' . $blog, array( 'media' => array( $picture ) ) );
+		$this->assertSame( 200, $saved->get_status() );
+		$this->assertSame( array( $picture ), self::body( $saved )['media'] ?? null );
+		$this->assertSame( array( $picture ), SharedMedia::of( Records::record_for( $blog ) ) );
 	}
 }
