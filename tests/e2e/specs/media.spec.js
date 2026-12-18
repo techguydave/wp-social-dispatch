@@ -1,9 +1,11 @@
 /**
- * End-to-end check for media edits on the Social Posts edit page (1.4.0).
+ * End-to-end check for media edits in the composer (1.4.0).
  *
  * Rules protected: an image outside the platform's shapes is flagged with a
- * crop offered as the fix; a crop is stored per account by Save changes and
- * shown in the preview; "Use the original" takes it away again.
+ * crop offered as the fix, also while the account follows the post in
+ * everything else ("Customise for this account" is off, 2.2.0); a crop is
+ * stored per account by Save and shown in the preview; "Use the original"
+ * takes it away again.
  *
  * The test site turns on the mock platform (tests/e2e/mu-plugins), whose
  * shape rule matches Instagram's (4:5 to 1.91:1).
@@ -59,9 +61,12 @@ test.describe( 'Media edits', () => {
 			'admin.php',
 			`page=social-dispatch-posts&socdis_item=${ postId }`
 		);
-		await page.getByRole( 'tab', { name: ACCOUNT } ).click();
-		const card = page.locator( '.socdis-target' );
+		// A shared post opens on its first account. Nothing is customised for it, and the image that cannot go out as it is shows all the same.
+		const card = page.locator( '.socdis-composer__main' );
 		const edits = card.locator( '.socdis-media-edits' );
+		await expect(
+			card.getByLabel( 'Customise for this account' )
+		).not.toBeChecked();
 		await expect( edits ).toContainText( 'crop it' );
 
 		await card.getByRole( 'button', { name: 'Crop', exact: true } ).click();
@@ -74,15 +79,20 @@ test.describe( 'Media edits', () => {
 
 		await expect( edits ).toContainText( 'Cropped for this account.' );
 		await expect( edits ).not.toContainText( 'crop it' );
-		await page.getByRole( 'button', { name: 'Save changes' } ).click();
-		await expect( page.locator( '.components-notice' ) ).toContainText(
+		await page
+			.locator( '.socdis-bar' )
+			.getByRole( 'button', { name: 'Save', exact: true } )
+			.click();
+		await expect( page.locator( '.socdis-said' ) ).toContainText(
 			'Saved.'
 		);
 
-		// The crop is stored: it is still there after a reload.
+		// The crop is stored: it is still there after a reload, and it is not what "Customise" stands for.
 		await page.reload();
-		await page.getByRole( 'tab', { name: ACCOUNT } ).click();
 		await expect( edits ).toContainText( 'Cropped for this account.' );
+		await expect(
+			card.getByLabel( 'Customise for this account' )
+		).not.toBeChecked();
 
 		await card.getByRole( 'button', { name: 'Use the original' } ).click();
 		await expect( edits ).toContainText( 'crop it' );

@@ -6,7 +6,7 @@
  * calendar, Settings (accounts and permissions), or the audit log. The shell says which
  * (`data-screen`); the server has already checked that the user may open it,
  * and every route checks again. On WordPress's own edit screen for a social
- * post it mounts the item panel instead, on WordPress's Dashboard the
+ * post it mounts the composer instead, on WordPress's Dashboard the
  * Social Dispatch widget, and on the classic edit screen of a shareable post
  * the Social Dispatch box.
  */
@@ -30,8 +30,8 @@ import { addQueryArgs, removeQueryArgs } from '@wordpress/url';
 import { boot } from './api';
 import { AuditLog } from './components/AuditLog';
 import { Calendar } from './components/Calendar';
+import { ComposerPage } from './components/Composer';
 import { Dashboard, DashboardWidget } from './components/Dashboard';
-import { ItemPanel } from './components/ItemPanel';
 import { Permissions } from './components/Permissions';
 import { Queue } from './components/Queue';
 import { ShareBox } from './components/ShareBox';
@@ -57,7 +57,7 @@ export function linkedItem() {
 /**
  * The Social Posts screen: the list, or one of its items in place of it.
  *
- * An opened row shows its item here, which works for every item the user sees
+ * An opened row shows its item here, in the composer, which works for every item the user sees
  * in the list, including posts they may review but not edit, which
  * WordPress's own edit screen would refuse. The address follows, so the
  * browser's Back button returns to the list. Going back to the list asks first
@@ -158,7 +158,7 @@ export function QueueScreen() {
 				</a>
 			</p>
 			<div className="socdis-item-view">
-				<ItemPanel
+				<ComposerPage
 					key={ itemId }
 					itemId={ itemId }
 					onDirty={ onDirty }
@@ -196,11 +196,11 @@ export function App( { screen } ) {
 }
 
 /**
- * The item panel on WordPress's edit screen for a social post.
+ * The composer on WordPress's edit screen for a social post.
  *
  * @param {Object} props        Component props.
  * @param {number} props.itemId The social post's ID.
- * @return {Element} The panel.
+ * @return {Element} The composer.
  */
 export function EditScreen( { itemId } ) {
 	/**
@@ -224,14 +224,14 @@ export function EditScreen( { itemId } ) {
 
 	return (
 		<div className="socdis-app socdis-edit-screen">
-			<ItemPanel itemId={ itemId } onSaved={ keepAddress } />
+			<ComposerPage itemId={ itemId } onSaved={ keepAddress } />
 		</div>
 	);
 }
 
 /**
- * Mounts the app, the Dashboard widget, the Social Dispatch box or the item
- * panel into its root element, if the current page has one.
+ * Mounts the app, the Dashboard widget, the Social Dispatch box or the
+ * composer into its root element, if the current page has one.
  *
  * @param {Document} doc The document to mount into.
  * @return {boolean} Whether anything was mounted.
@@ -279,12 +279,7 @@ export function mount( doc ) {
 	const boxItem = Number( box?.dataset.itemId );
 	if ( box && boxItem ) {
 		// The box replaces the plain list and link the server drew, which stay when this script does not run.
-		createRoot( box ).render(
-			<ShareBox
-				itemId={ boxItem }
-				isEvent={ box.dataset.event === '1' }
-			/>
-		);
+		createRoot( box ).render( <ShareBox itemId={ boxItem } /> );
 		return true;
 	}
 
@@ -293,7 +288,7 @@ export function mount( doc ) {
 	if ( ! panel || ! itemId ) {
 		return false;
 	}
-	// The panel sits inside WordPress's post form and saves through the REST API, so pressing Enter in one of its fields must not submit that form.
+	// The composer sits inside WordPress's post form and saves through the REST API, so pressing Enter in one of its fields must not submit that form.
 	panel
 		.closest( 'form' )
 		?.addEventListener( 'submit', ( event ) => event.preventDefault() );

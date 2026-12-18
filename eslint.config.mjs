@@ -21,6 +21,7 @@ export default [
 			'import/core-modules': [
 				'@wordpress/api-fetch',
 				'@wordpress/components',
+				'@wordpress/compose',
 				'@wordpress/data',
 				'@wordpress/date',
 				'@wordpress/editor',

@@ -2,19 +2,30 @@
  * Block editor entry point.
  *
  * Adds Social Dispatch to the editor of shareable post types, so a post can
- * be shared from where it is written: a sidebar with the same item panel as
- * the composer, a short summary in the post's settings, and a reminder in the
- * pre-publish check. The server decides what the user may see and do.
+ * be shared from where it is written:
+ *
+ * - a sidebar with the short share: the accounts, when, and one button;
+ * - the composer in a dialog over the editor, for what needs more room;
+ * - a "Social" row in the post's summary;
+ * - one sentence in the check before publishing, and the short share again
+ *   as a step right after it, because publishing a post in WordPress shares
+ *   nothing by itself.
+ *
+ * All of them draw one state (components/useShare.js), so what is ticked in
+ * one place is ticked in every other. The server decides what the user may
+ * see and do.
  */
 
 /**
  * WordPress dependencies
  */
-import { Button, Notice } from '@wordpress/components';
+import { Button, Notice, PanelBody } from '@wordpress/components';
+import { useEvent } from '@wordpress/compose';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import {
-	PluginDocumentSettingPanel,
+	PluginPostPublishPanel,
+	PluginPostStatusInfo,
 	PluginPrePublishPanel,
 	PluginSidebar,
 	PluginSidebarMoreMenuItem,
@@ -25,9 +36,11 @@ import { registerPlugin } from '@wordpress/plugins';
 /**
  * Internal dependencies
  */
-import { ItemPanel, useItemTargets } from './components/ItemPanel';
-import { AccountName } from './components/PlatformIcon';
-import { stateLabel } from './labels';
+import { boot } from './api';
+import { ComposerModal } from './components/Composer';
+import { QuickShare } from './components/QuickShare';
+import { useShare } from './components/useShare';
+import { isOpen, summaryOf } from './share';
 import {
 	firstSight,
 	wordingAction,
@@ -90,140 +103,56 @@ function useSavesEnded() {
 }
 
 /**
- * A button that opens the Social Dispatch sidebar.
- *
- * @param {Object} props         Component props.
- * @param {string} props.variant The button's look.
- * @return {Element} The button.
- */
-export function OpenSidebar( { variant = 'secondary' } ) {
-	const { openGeneralSidebar } = useDispatch( 'core/edit-post' );
-	return (
-		<Button
-			variant={ variant }
-			onClick={ () => openGeneralSidebar( SIDEBAR ) }
-		>
-			{ __( 'Open Social Dispatch', 'social-dispatch' ) }
-		</Button>
-	);
-}
-
-/**
- * The summary in the post's settings: each account with its state.
- *
- * @return {Element} The panel.
- */
-export function Summary() {
-	const { postId, isNew } = usePost();
-	const targets = useItemTargets( postId, isNew );
-
-	return (
-		<PluginDocumentSettingPanel
-			name="socdis-summary"
-			title={ __( 'Social Dispatch', 'social-dispatch' ) }
-			className="socdis-summary"
-		>
-			<div className="socdis-app">
-				{ ( isNew || ! targets || targets.length === 0 ) && (
-					<p className="socdis-muted">
-						{ isNew
-							? __(
-									'Save the post as a draft first. Then you can choose where to share it.',
-									'social-dispatch'
-								)
-							: __(
-									'Not shared to any account yet.',
-									'social-dispatch'
-								) }
-					</p>
-				) }
-				{ ! isNew && targets && targets.length > 0 && (
-					<ul className="socdis-summary__list">
-						{ targets.map( ( target, index ) => (
-							<li key={ target.id ?? `partial-${ index }` }>
-								<AccountName
-									platform={ target.platform }
-									label={ target.account_label }
-								/>
-								<span
-									className={ `socdis-state socdis-state--${ target.state }` }
-								>
-									{ stateLabel( target.state ) }
-								</span>
-							</li>
-						) ) }
-					</ul>
-				) }
-				{ ! isNew && <OpenSidebar /> }
-			</div>
-		</PluginDocumentSettingPanel>
-	);
-}
-
-/**
- * Describes, before a post is published, what will and will not be shared.
+ * Says, before a post is published, where it stands with its accounts.
  *
  * Publishing a post in WordPress sends nothing by itself, which is easy to
- * forget, so the pre-publish check says where the post stands.
+ * forget, so the check before publishing says so, and that sharing is the
+ * next step.
  *
- * @param {?Object[]} targets The post's targets, or null when unknown.
- * @return {string} One sentence.
+ * @param {?Object[]} rows The rows of the account list; null while the post was never saved or cannot be seen.
+ * @return {string} One or two sentences.
  */
-export function reminder( targets ) {
-	if ( ! targets || targets.length === 0 ) {
-		return __(
-			'This post is not shared to any account. Publishing it here does not post it anywhere else.',
-			'social-dispatch'
-		);
-	}
-	const drafts = targets.filter(
-		( target ) => target.state === 'draft'
-	).length;
+export function reminder( rows ) {
+	const shared = ( rows || [] ).filter( ( row ) => !! row.target );
+	const drafts = shared.filter( ( row ) => row.state === 'draft' ).length;
+	let stands = __(
+		'This is not shared to any account yet.',
+		'social-dispatch'
+	);
 	if ( drafts > 0 ) {
-		return sprintf(
+		stands = sprintf(
 			/* translators: %d: number of accounts. */
 			_n(
-				'%d account is still a draft. Publishing the post does not send it: open Social Dispatch and choose Publish all drafts.',
-				'%d accounts are still drafts. Publishing the post does not send them: open Social Dispatch and choose Publish all drafts.',
+				'%d account is ticked and not shared yet.',
+				'%d accounts are ticked and not shared yet.',
 				drafts,
 				'social-dispatch'
 			),
 			drafts
 		);
+	} else if ( shared.length > 0 ) {
+		return sprintf(
+			/* translators: %d: number of accounts. */
+			_n(
+				'Shared to %d account. Publishing changes nothing there.',
+				'Shared to %d accounts. Publishing changes nothing there.',
+				shared.length,
+				'social-dispatch'
+			),
+			shared.length
+		);
 	}
-	return sprintf(
-		/* translators: %d: number of accounts. */
-		_n(
-			'Shared to %d account. Open Social Dispatch to see where it stands.',
-			'Shared to %d accounts. Open Social Dispatch to see where each stands.',
-			targets.length,
-			'social-dispatch'
-		),
-		targets.length
-	);
-}
-
-/**
- * The reminder in the pre-publish check.
- *
- * @return {Element} The panel.
- */
-export function PrePublish() {
-	const { postId, isNew } = usePost();
-	const targets = useItemTargets( postId, isNew );
-
-	return (
-		<PluginPrePublishPanel
-			name="socdis-prepublish"
-			title={ __( 'Social Dispatch', 'social-dispatch' ) }
-			initialOpen
-		>
-			<div className="socdis-app">
-				<p>{ reminder( targets ) }</p>
-				{ ! isNew && <OpenSidebar /> }
-			</div>
-		</PluginPrePublishPanel>
-	);
+	// Someone who may share nothing is not promised a next step.
+	const mayShare = rows ? rows.some( isOpen ) : boot().canCompose;
+	return mayShare
+		? [
+				stands,
+				__(
+					'Publishing does not share it: you can share it right after, in the next step.',
+					'social-dispatch'
+				),
+			].join( ' ' )
+		: stands;
 }
 
 /**
@@ -234,51 +163,60 @@ const WORDING_NOTICE = 'socdis-event-wording';
 /**
  * Warns, after an event is saved, about accounts whose own wording did not follow the change.
  *
- * The editor saves without reloading, so this looks at the post's targets
- * again each time a save ends and raises a toast when the server says such
- * wording needs a look.
+ * The editor saves without reloading, so the post's accounts are looked at
+ * again each time a save ends, and a toast is raised when the server says
+ * such wording needs a look. Its button opens the composer on that account.
  *
+ * @param {Object} props        Component props.
+ * @param {Object} props.share  The item and what the user chose (useShare).
+ * @param {number} props.postId The post being edited.
  * @return {null} Nothing is drawn here; the editor shows the notice.
  */
-export function WordingWatch() {
-	const { postId, isNew } = usePost();
-	const targets = useItemTargets( postId, isNew, useSavesEnded() );
+export function WordingWatch( { share, postId } ) {
 	const { createWarningNotice } = useDispatch( 'core/notices' );
-	const { openGeneralSidebar } = useDispatch( 'core/edit-post' );
+	const targets = share.item ? share.item.targets : null;
+	// The toast outlives the render that raised it, so its button asks for the newest state when it is pressed.
+	const review = useEvent( share.review );
 
 	useEffect( () => {
-		const review = wordingToReview( targets );
-		if ( ! review || ! firstSight( postId, review.token ) ) {
+		const found = wordingToReview( targets );
+		if ( ! found || ! firstSight( postId, found.token ) ) {
 			return;
 		}
-		createWarningNotice( wordingMessage( review.accounts ), {
+		createWarningNotice( wordingMessage( found.accounts ), {
 			id: WORDING_NOTICE,
 			type: 'snackbar',
 			explicitDismiss: true,
 			actions: [
 				{
 					label: wordingAction(),
-					onClick: () => openGeneralSidebar( SIDEBAR ),
+					onClick: () => review(),
 				},
 			],
 		} );
-	}, [ targets, postId, createWarningNotice, openGeneralSidebar ] );
+	}, [ targets, postId, createWarningNotice, review ] );
 
 	return null;
 }
 
 /**
- * The sidebar's content for the post being edited.
+ * Everything Social Dispatch adds to the editor of one post.
  *
- * A post that was never saved has no stable content to share yet, so the
- * panel waits for the first save. After each later save the panel loads the
- * post again: it approves and sends only what it has shown.
+ * A post that was never saved has no stable content to share yet, so its
+ * accounts are loaded after the first save. After each later save they are
+ * loaded again: the server approves and sends only what the screen has shown.
  *
- * @return {Element} The sidebar, with the summary, the pre-publish reminder and the watch for wording that a change left behind.
+ * @param {Object}  props        Component props.
+ * @param {number}  props.postId The post being edited.
+ * @param {boolean} props.isNew  Whether the post was never saved.
+ * @return {Element} The sidebar, the summary row, the steps around publishing, the watch for wording a change left behind, and the composer while it is open.
  */
-export function Sidebar() {
-	const { postId, isNew } = usePost();
+function Shared( { postId, isNew } ) {
 	const saves = useSavesEnded();
+	const share = useShare( postId, { enabled: ! isNew, refresh: saves } );
+	const { openGeneralSidebar } = useDispatch( 'core/edit-post' );
+	const { item, rows, composing } = share;
+	const summary = summaryOf( item ? rows : null );
 
 	return (
 		<>
@@ -287,31 +225,83 @@ export function Sidebar() {
 			</PluginSidebarMoreMenuItem>
 			<PluginSidebar
 				name="socdis-sidebar"
+				className="socdis-sidebar"
 				title={ __( 'Social Dispatch', 'social-dispatch' ) }
 				icon="share"
 			>
-				<div className="socdis-app socdis-sidebar">
-					{ isNew || ! postId ? (
+				{ isNew ? (
+					<PanelBody>
 						<Notice status="info" isDismissible={ false }>
 							{ __(
 								'Save the post as a draft first. Then you can choose where to share it.',
 								'social-dispatch'
 							) }
 						</Notice>
-					) : (
-						<ItemPanel
-							key={ postId }
-							itemId={ postId }
-							refresh={ saves }
-						/>
-					) }
-				</div>
+					</PanelBody>
+				) : (
+					<QuickShare share={ share } panels quiet={ composing } />
+				) }
 			</PluginSidebar>
-			<Summary />
-			<PrePublish />
-			<WordingWatch />
+			{ ( isNew || item ) && (
+				<PluginPostStatusInfo className="socdis-summary-row">
+					<span className="socdis-summary-row__label">
+						{ __( 'Social', 'social-dispatch' ) }
+					</span>
+					<Button
+						size="compact"
+						variant="tertiary"
+						onClick={ () => openGeneralSidebar( SIDEBAR ) }
+						aria-label={ sprintf(
+							/* translators: %s: where the post stands, such as "3 accounts, 1 not shared yet". */
+							__(
+								'Social: %s. Open Social Dispatch',
+								'social-dispatch'
+							),
+							summary
+						) }
+					>
+						{ summary }
+					</Button>
+				</PluginPostStatusInfo>
+			) }
+			{ ( isNew || item ) && (
+				<PluginPrePublishPanel
+					title={ __( 'Social Dispatch', 'social-dispatch' ) }
+					initialOpen
+				>
+					<p className="socdis-publish-panel">
+						{ reminder( item ? rows : null ) }
+					</p>
+				</PluginPrePublishPanel>
+			) }
+			{ ! isNew && item && rows.length > 0 && (
+				<PluginPostPublishPanel
+					title={
+						item.is_event
+							? __( 'Share this event', 'social-dispatch' )
+							: __( 'Share this post', 'social-dispatch' )
+					}
+					initialOpen
+				>
+					<QuickShare share={ share } quiet={ composing } />
+				</PluginPostPublishPanel>
+			) }
+			<WordingWatch share={ share } postId={ postId } />
+			{ composing && <ComposerModal share={ share } /> }
 		</>
 	);
 }
 
-registerPlugin( 'social-dispatch', { render: Sidebar } );
+/**
+ * Social Dispatch in the block editor.
+ *
+ * @return {Element} What the plugin adds for the post being edited, started again when the editor moves to another post.
+ */
+export function Root() {
+	const { postId, isNew } = usePost();
+	return (
+		<Shared key={ postId } postId={ postId } isNew={ isNew || ! postId } />
+	);
+}
+
+registerPlugin( 'social-dispatch', { render: Root } );

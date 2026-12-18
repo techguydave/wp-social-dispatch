@@ -299,7 +299,7 @@ final class EventsApiTest extends EventsTestCase {
 	}
 
 	/**
-	 * Rule: the classic edit screen of a shareable post type gets a box that links to the share screen, for people who may use the plugin and edit the post only.
+	 * Rule: the classic edit screen of a shareable post type gets a box that links to the post's page on Social Posts, for people who may use the plugin and edit the post only.
 	 *
 	 * @since 2.0.0
 	 *
@@ -328,11 +328,11 @@ final class EventsApiTest extends EventsTestCase {
 		$html = (string) ob_get_clean();
 		$this->assertStringContainsString( 'Share this event', $html );
 		$this->assertStringContainsString( 'socdis_item=' . $post->ID, $html );
-		$this->assertStringContainsString( 'id="' . ShareBox::ROOT_ID . '" data-item-id="' . $post->ID . '" data-event="1"', $html, 'The script finds the post and opens the share screen over the edit screen; the link is what is left without it.' );
+		$this->assertStringContainsString( 'id="' . ShareBox::ROOT_ID . '" data-item-id="' . $post->ID . '"', $html, 'The script finds the post and draws its accounts in the box; the link is what is left without it.' );
 	}
 
 	/**
-	 * Rule: the script that opens the share screen in a dialog is loaded on the classic edit screen of a saved, shareable post for someone who may use the plugin, and nowhere else.
+	 * Rule: the script that draws the accounts in the box and opens the composer in a dialog is loaded on the classic edit screen of a saved, shareable post for someone who may use the plugin, and nowhere else.
 	 *
 	 * @since 2.0.0
 	 *

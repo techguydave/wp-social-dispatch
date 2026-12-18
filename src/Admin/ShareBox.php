@@ -17,16 +17,18 @@ use SocialDispatch\Settings;
 use WP_Post;
 
 /**
- * Gives posts edited without the block editor a way to the share screen.
+ * Gives posts edited without the block editor a place to share them from.
  *
  * The block editor has the plugin's sidebar. Events plugins mostly keep
  * their events on the classic edit screen, which has no sidebar, so there
- * the box shows where the post is shared and opens the share screen in a
- * dialog over the edit screen (assets/src/components/ShareBox.js). Drawn by
+ * the box holds what the sidebar holds (assets/src/components/ShareBox.js):
+ * the accounts with their tick boxes, the time and the one button, and an
+ * account opens the composer in a dialog over the edit screen. Drawn by
  * the server it is a plain list with a link to the post's Social Posts page,
  * which is what remains when the script does not run.
  *
  * @since 2.0.0
+ * @since 2.2.0 The script draws the short account list in the box, as in the block editor's sidebar.
  */
 final class ShareBox {
 
@@ -117,14 +119,15 @@ final class ShareBox {
 			echo '<p>' . esc_html( $event ? __( 'Save the event first. It can then be shared from here.', 'social-dispatch' ) : __( 'Save the post first. It can then be shared from here.', 'social-dispatch' ) ) . '</p>';
 			return;
 		}
-		// The script replaces what is inside with the same list and a button that opens the share screen in a dialog; without it the link still leads there.
-		printf( '<div id="%s" data-item-id="%d" data-event="%d"><p>', esc_attr( self::ROOT_ID ), absint( $post->ID ), absint( $event ) );
+		// The script replaces what is inside with the accounts, the time and the button to share; without it the link still leads to the post's page on Social Posts.
+		printf( '<div id="%s" data-item-id="%d"><p>', esc_attr( self::ROOT_ID ), absint( $post->ID ) );
 		$this->shared_to->render( $post->ID );
 		echo '</p><p><a class="button" href="' . esc_url( add_query_arg( 'socdis_item', $post->ID, Plugin::screen_url( Plugin::POSTS_SLUG ) ) ) . '">'
 			. esc_html( $event ? __( 'Share this event', 'social-dispatch' ) : __( 'Share this post', 'social-dispatch' ) )
 			. '</a></p></div>';
 		if ( $event ) {
-			echo '<p class="description">' . esc_html__( 'Accounts that make events, such as a Discord server or a Ride with GPS club, get an event with this event\'s dates and place. Save your changes to the event before sharing: what is shared is the event as last saved.', 'social-dispatch' ) . '</p>';
+			// One line since 2.2.0: what an account makes of an event is said beside the account, in the composer.
+			echo '<p class="description">' . esc_html__( 'What is shared is the event as last saved.', 'social-dispatch' ) . '</p>';
 		}
 	}
 }

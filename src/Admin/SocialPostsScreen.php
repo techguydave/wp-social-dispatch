@@ -6,7 +6,7 @@
  * screens; this class fits them to the plugin's rules. Users with no grants
  * get neither the menu entry nor the screens, a user who may not edit other
  * people's posts lists only their own, and the edit screen is the plugin's
- * item panel instead of WordPress's editor and Publish box.
+ * composer instead of WordPress's editor and Publish box.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -42,7 +42,7 @@ final class SocialPostsScreen {
 	public const COLUMN_ACCOUNTS = 'socdis_accounts';
 
 	/**
-	 * The ID of the element the item panel mounts into.
+	 * The ID of the element the composer mounts into.
 	 *
 	 * @since 0.2.0
 	 * @var string
@@ -407,7 +407,7 @@ final class SocialPostsScreen {
 	}
 
 	/**
-	 * Puts the item panel on the edit screen in place of WordPress's boxes.
+	 * Puts the composer on the edit screen in place of WordPress's boxes.
 	 *
 	 * The panel saves through the plugin's REST routes, which decide what the
 	 * user may do. WordPress's Publish box would offer statuses, visibility
@@ -428,7 +428,7 @@ final class SocialPostsScreen {
 	}
 
 	/**
-	 * Prints the element the item panel mounts into.
+	 * Prints the element the composer mounts into.
 	 *
 	 * @since 0.2.0
 	 *

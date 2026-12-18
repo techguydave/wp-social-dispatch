@@ -55,6 +55,24 @@ export function Counter( { platform, text, event = false } ) {
 }
 
 /**
+ * Tells whether a text is longer than a platform takes.
+ *
+ * @since 2.2.0
+ *
+ * @param {string}  platform The platform slug.
+ * @param {string}  text     The text.
+ * @param {boolean} event    Whether the text is an event's name.
+ * @return {boolean} True when the platform has a known limit and the text is over it.
+ */
+export function tooLong( platform, text, event = false ) {
+	const facts = event ? eventFacts( platform ) : platformFacts( platform );
+	return (
+		Boolean( facts.text_limit ) &&
+		textLength( text, facts.text_unit ) > facts.text_limit
+	);
+}
+
+/**
  * Finds the platform with the shortest text limit among some accounts.
  *
  * @param {string[]} platforms The accounts' platform slugs.
