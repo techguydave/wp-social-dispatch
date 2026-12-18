@@ -166,7 +166,37 @@ itself, on the commit it built.
    package job runs the same check on every pull request). Then writes
    SHA-256 checksums.
 4. Attests build provenance for the ZIP.
-5. Creates the GitHub Release with the changelog section as notes.
+5. Signs the ZIP for Dispatch Dev Uploader when the repository has the
+   `DDUP_SIGNING_KEY` secret (see below). A signature that fails does not hold
+   the release back.
+6. Creates the GitHub Release with the changelog section as notes, and the
+   signature as a `.sig` asset when there is one.
+7. Sends the signed ZIP to the site and activates it there, when the
+   repository has the site secrets (see below).
+
+#### Sending a release to a site (Dispatch Dev Uploader)
+
+Dispatch Dev Uploader is a separate plugin on the site that installs a ZIP of
+one of the Dispatch plugins through one REST route, only when the ZIP is signed
+with the key set on the site for that plugin. Nothing here runs until the
+secrets are set, so a repository without them releases exactly as before.
+
+| Setting (Settings > Secrets and variables > Actions) | Kind | What it is |
+|---|---|---|
+| `DDUP_SIGNING_KEY` | Secret | The base64 secret key from the uploader's `keygen.php`. Its public key goes on the site under Tools > Dispatch Dev Uploader |
+| `DDUP_SITE_URL` | Secret | The site's address, `https://` only |
+| `DDUP_SITE_USER` | Secret | A user who may install, update and activate plugins |
+| `DDUP_SITE_PASSWORD` | Secret | An Application Password of that user |
+| `DDUP_DEPLOY` | Variable | `stable` keeps betas and release candidates off the site; anything else, or no variable, sends every release |
+
+- The secret key reaches one job only, `sign`, which installs nothing and
+  runs no code from the repository or a package registry. The signature covers
+  the slug and the ZIP's SHA-256, so it cannot be used for another plugin or
+  another ZIP.
+- The `deploy` job runs after the release is published. If the site refuses
+  (an older version than the one installed, a wrong password, a key that does
+  not match), the job fails with the site's answer and the release stays
+  published: fix the cause and re-run that job.
 
 Beta and release-candidate tags (for example `v0.2.0-beta.1`, `v1.0.0-rc.1`)
 go through exactly the same steps and ship the same assets (ZIP, SBOM,
