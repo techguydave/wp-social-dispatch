@@ -222,6 +222,83 @@ final class ConnectTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Threat 15 and backlog B1: the Discord channel list is read only for someone who manages settings, through a POST that stores nothing and never returns the token, and only for a field that has a list.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @return void
+	 */
+	public function test_listing_channels_returns_names_and_never_the_token(): void {
+		$wpdb = Schema::db();
+		self::$http
+			->answer( 200, array( 'id' => '111111111111111111' ) )
+			->answer(
+				200,
+				array(
+					array(
+						'id'   => '222222222222222222',
+						'name' => 'Wheelers',
+					),
+				)
+			)
+			->answer(
+				200,
+				array(
+					array(
+						'id'          => '222222222222222222',
+						'permissions' => '3072',
+					),
+				)
+			)
+			->answer( 200, array( 'roles' => array() ) )
+			->answer(
+				200,
+				array(
+					array(
+						'id'       => '123456789012345678',
+						'name'     => 'news',
+						'type'     => 0,
+						'position' => 0,
+					),
+				)
+			)
+			->answer( 200, array( 'threads' => array() ) );
+		$params = array(
+			'platform' => 'discord',
+			'field'    => 'channel_id',
+			'fields'   => array( 'bot_token' => self::token() ),
+		);
+		$author = self::factory()->user->create( array( 'role' => 'author' ) );
+
+		$this->assertSame( 403, $this->rest( $author, 'POST', '/accounts/connect/choices', $params )->get_status() );
+		$this->assertSame( array(), self::$http->requests, 'Nothing is asked of Discord for someone who may not connect accounts.' );
+
+		$response = $this->rest( $this->admin, 'POST', '/accounts/connect/choices', $params );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				'choices' => array(
+					array(
+						'value' => '123456789012345678',
+						'label' => '#news',
+						'group' => 'Wheelers',
+					),
+				),
+				'more'    => false,
+			),
+			$response->get_data()
+		);
+		$this->assertSame( 0, (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', Schema::accounts() ) ), 'Listing connects nothing.' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test read.
+		$audit = wp_json_encode( $wpdb->get_col( $wpdb->prepare( 'SELECT context FROM %i', Schema::audit_log() ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test read.
+		$this->assertIsString( $audit );
+		$this->assertStringNotContainsString( self::token(), $audit );
+
+		$this->assertSame( 422, $this->rest( $this->admin, 'POST', '/accounts/connect/choices', array( 'field' => 'bot_token' ) + $params )->get_status(), 'A field without a list.' );
+		$this->assertSame( 422, $this->rest( $this->admin, 'POST', '/accounts/connect/choices', array( 'platform' => 'mock' ) + $params )->get_status(), 'A platform without lists.' );
+		$this->assertSame( 422, $this->rest( $this->admin, 'POST', '/accounts/connect/choices', array( 'platform' => 'nowhere' ) + $params )->get_status(), 'A platform that does not exist.' );
+	}
+
+	/**
 	 * Section 9: the platform list says how each platform connects, and for OAuth the exact callback URL to register.
 	 *
 	 * @since 0.2.0
@@ -536,6 +613,7 @@ final class ConnectTest extends IntegrationTestCase {
 		}
 		$this->assertSame( 429, $this->rest( $this->admin, 'POST', '/accounts/connect', array( 'platform' => 'discord' ) )->get_status() );
 		$this->assertSame( 429, $this->rest( $this->admin, 'POST', '/platforms/app', array( 'app' => 'fakeapp' ) )->get_status() );
+		$this->assertSame( 429, $this->rest( $this->admin, 'POST', '/accounts/connect/choices', array( 'platform' => 'discord' ) )->get_status(), 'Since 2.4.0 listing channels counts against the same limit.' );
 		$this->assertContains(
 			array(
 				'event'  => 'account.connect',

@@ -24,6 +24,7 @@ use SocialDispatch\Adapters\Content;
 use SocialDispatch\Adapters\Data;
 use SocialDispatch\Adapters\Embed;
 use SocialDispatch\Adapters\Failure;
+use SocialDispatch\Adapters\ListsChoices;
 use SocialDispatch\Adapters\Media;
 use SocialDispatch\Adapters\Multipart;
 use SocialDispatch\Adapters\PublishResult;
@@ -49,8 +50,9 @@ use SocialDispatch\Targets\Target;
  *
  * @since 0.2.0
  * @since 2.0.0 Connects with a bot instead of a webhook, and makes events.
+ * @since 2.4.0 Lists the channels the bot can post in, to pick one when connecting.
  */
-final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
+final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents, ListsChoices {
 
 	/**
 	 * Platform slug.
@@ -147,6 +149,14 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 	 * @var int
 	 */
 	private const NOT_THE_AUTHOR = 50005;
+
+	/**
+	 * The shape of a bot token: three dot-separated runs of URL-safe characters.
+	 *
+	 * @since 2.4.0
+	 * @var string
+	 */
+	private const TOKEN = '/\A[A-Za-z0-9_\-]{20,40}\.[A-Za-z0-9_\-]{4,12}\.[A-Za-z0-9_\-]{20,80}\z/';
 
 	/**
 	 * The shape of every Discord ID.
@@ -258,7 +268,9 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @return list<array{name: string, label: string, type: string, help: string, required: bool}> The fields.
+	 * @since 2.4.0 The channel can be chosen from a list once the token is typed.
+	 *
+	 * @return list<array{name: string, label: string, type: string, help: string, required: bool, choices?: array{needs: list<string>, button: string}}> The fields.
 	 */
 	public function fields(): array {
 		return array(
@@ -271,10 +283,14 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 			),
 			array(
 				'name'     => 'channel_id',
-				'label'    => __( 'Channel ID', 'social-dispatch' ),
+				'label'    => __( 'Channel', 'social-dispatch' ),
 				'type'     => 'text',
-				'help'     => __( 'The channel messages are posted in. Turn on Developer Mode in Discord (User Settings, Advanced), then right-click the channel and choose Copy Channel ID. For a forum, use the ID of one of its threads. Events are made in this channel\'s server.', 'social-dispatch' ),
+				'help'     => __( 'The channel messages are posted in; events are made in its server. Choose "List channels" to pick from the channels and threads the bot can post in, or type a channel ID: turn on Developer Mode in Discord (User Settings, Advanced), then right-click the channel and choose Copy Channel ID.', 'social-dispatch' ),
 				'required' => true,
+				'choices'  => array(
+					'needs'  => array( 'bot_token' ),
+					'button' => __( 'List channels', 'social-dispatch' ),
+				),
 			),
 		);
 	}
@@ -292,8 +308,8 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 			'steps' => array(
 				__( 'In the Discord Developer Portal, choose New Application and give it a name. Open Bot, choose Reset Token and copy the token.', 'social-dispatch' ),
 				__( 'Open OAuth2, URL Generator. Tick the "bot" scope, then the permissions View Channels, Send Messages, Send Messages in Threads, Embed Links, Attach Files, Create Events and Manage Events. Open the generated URL and add the bot to your server (you need the Manage Server permission there).', 'social-dispatch' ),
-				__( 'In Discord, turn on Developer Mode (User Settings, Advanced), right-click the channel to post in and choose Copy Channel ID. If the channel is private, add the bot to it first.', 'social-dispatch' ),
-				__( 'Paste the token and the channel ID below and connect. To post in more channels, connect an account for each with the same token.', 'social-dispatch' ),
+				__( 'Paste the token below and choose "List channels", then pick the channel to post in. The list shows the text and announcement channels and the open public threads the bot can post in, on up to 10 of its servers. If a channel is missing, give the bot access to it (a private channel needs the bot added), or type its ID instead: turn on Developer Mode in Discord (User Settings, Advanced), right-click the channel and choose Copy Channel ID.', 'social-dispatch' ),
+				__( 'Connect. To post in more channels, connect an account for each with the same token.', 'social-dispatch' ),
 			),
 			'notes' => array(
 				__( 'Messages: 2,000 characters; up to 10 files of at most 20 MiB each, images or video; alt text up to 1,024 characters. Mentions in the text (@everyone, roles, users) are never triggered.', 'social-dispatch' ),
@@ -342,6 +358,29 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 	}
 
 	/**
+	 * Lists the channels and active threads the bot can post in, for the channel field.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param string         $field   The field: only `channel_id` has a list.
+	 * @param ConnectRequest $request What was typed: the bot token.
+	 * @return array{choices: list<array{value: string, label: string, group: string}>, more: bool} The channels, under their server's name.
+	 *
+	 * @throws ConnectException With a message for the user.
+	 */
+	public function choices( string $field, ConnectRequest $request ): array {
+		if ( 'channel_id' !== $field ) {
+			throw new ConnectException( esc_html__( 'That field has no list to choose from.', 'social-dispatch' ) );
+		}
+		$token = $request->input( 'bot_token' );
+		// Checked before anything is requested, as when connecting.
+		if ( 1 !== preg_match( self::TOKEN, $token ) ) {
+			throw new ConnectException( esc_html__( 'That is not a Discord bot token. Copy it again from the Bot page of your application: it is a long line of letters and digits with two dots in it.', 'social-dispatch' ) );
+		}
+		return ( new ChannelList( $this->api ) )->for_bot( $token );
+	}
+
+	/**
 	 * Checks the token's and the ID's shape, then asks Discord for the channel as the bot.
 	 *
 	 * @since 0.2.0
@@ -354,8 +393,8 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 	public function complete( ConnectRequest $request ): array {
 		$token   = $request->input( 'bot_token' );
 		$channel = $request->input( 'channel_id' );
-		// Section 8: both are checked before anything is requested or stored. A bot token is three dot-separated runs of URL-safe characters.
-		if ( 1 !== preg_match( '/\A[A-Za-z0-9_\-]{20,40}\.[A-Za-z0-9_\-]{4,12}\.[A-Za-z0-9_\-]{20,80}\z/', $token ) ) {
+		// Section 8: both are checked before anything is requested or stored.
+		if ( 1 !== preg_match( self::TOKEN, $token ) ) {
 			throw new ConnectException( esc_html__( 'That is not a Discord bot token. Copy it again from the Bot page of your application: it is a long line of letters and digits with two dots in it. A webhook URL can no longer be used to connect.', 'social-dispatch' ) );
 		}
 		if ( 1 !== preg_match( self::ID, $channel ) ) {

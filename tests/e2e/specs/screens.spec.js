@@ -226,8 +226,14 @@ test.describe( 'Social Dispatch screens', () => {
 
 		// A refusal comes back as a message, not as a broken screen.
 		await platform.selectOption( { label: 'Discord' } );
+		// Since 2.4.0 the channel can be picked from a list, which needs the token first.
+		const list = page.getByRole( 'button', { name: 'List channels' } );
+		await expect( list ).toBeDisabled();
 		await page.getByLabel( 'Bot token' ).fill( 'not-a-bot-token' );
-		await page.getByLabel( 'Channel ID' ).fill( '123456789012345678' );
+		await expect( list ).toBeEnabled();
+		await page
+			.getByLabel( 'Channel', { exact: true } )
+			.fill( '123456789012345678' );
 		await page
 			.getByRole( 'button', { name: 'Connect', exact: true } )
 			.click();

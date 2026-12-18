@@ -15,6 +15,7 @@ use SocialDispatch\Adapters\AuthStrategy;
 use SocialDispatch\Adapters\ConnectedAccount;
 use SocialDispatch\Adapters\ConnectException;
 use SocialDispatch\Adapters\ConnectRequest;
+use SocialDispatch\Adapters\ListsChoices;
 use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\CryptoException;
@@ -131,6 +132,32 @@ final class ConnectService {
 		}
 		// A single-parameter platform is never accepted on the shared address: its redirect URI would not match the one the flow started with.
 		return self::CALLBACK_ACTION === $action && ! in_array( $platform, self::SINGLE_PARAMETER, true ) ? $platform : '';
+	}
+
+	/**
+	 * Lists what a connect form's field may be set to, from what was typed in the others.
+	 *
+	 * Nothing is stored: the list is read with what was typed and returned.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param string                $platform Platform slug.
+	 * @param string                $field    The field's name.
+	 * @param array<string, string> $input    Form fields.
+	 * @return array{choices: list<array{value: string, label: string, group: string}>, more: bool} The choices.
+	 *
+	 * @throws ConnectException When the platform's form has no list for that field, or the list cannot be read.
+	 */
+	public function choices( string $platform, string $field, #[\SensitiveParameter] array $input ): array {
+		$strategy = $this->adapter( $platform )->auth();
+		$listed   = false;
+		foreach ( $strategy->fields() as $known ) {
+			$listed = $listed || ( $known['name'] === $field && isset( $known['choices'] ) );
+		}
+		if ( ! $listed || ! $strategy instanceof ListsChoices ) {
+			throw new ConnectException( esc_html__( 'That field has no list to choose from.', 'social-dispatch' ) );
+		}
+		return $strategy->choices( $field, new ConnectRequest( $input ) );
 	}
 
 	/**

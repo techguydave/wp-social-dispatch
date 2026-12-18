@@ -107,6 +107,21 @@ final class ConnectController extends Controller {
 				),
 			)
 		);
+		// Since 2.4.0: a POST, because what it needs (a bot token) must stay out of addresses and logs.
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/accounts/connect/choices',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'choices' ),
+				'permission_callback' => array( $this, 'can_manage' ),
+				'args'                => array(
+					'platform' => array( 'type' => 'string' ),
+					'field'    => array( 'type' => 'string' ),
+					'fields'   => array( 'type' => 'object' ),
+				),
+			)
+		);
 	}
 
 	/**
@@ -195,6 +210,35 @@ final class ConnectController extends Controller {
 	}
 
 	/**
+	 * Lists what a connect form's field may be set to, such as the Discord channels a bot can post in.
+	 *
+	 * Counts against the same limit as connecting, because each call makes
+	 * requests to the platform with what was typed. Nothing is stored and no
+	 * credential is returned.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error `choices` (each a `value`, `label` and `group`) and `more` when some were left out.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function choices( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$user_id  = get_current_user_id();
+		$platform = sanitize_key( self::string_param( $request, 'platform' ) );
+		if ( ! $this->limiter->allow( RateLimiter::CONNECT, $user_id ) ) {
+			$this->audit->log( 'account.choices', 'denied', $user_id, null, null, null, array( 'reason' => 'rate_limited' ) );
+			return self::too_many();
+		}
+		try {
+			$found = $this->connect->choices( $platform, sanitize_key( self::string_param( $request, 'field' ) ), self::fields( $request ) );
+		} catch ( ConnectException $e ) {
+			return new WP_Error( 'socdis_choices_failed', $e->getMessage(), array( 'status' => 422 ) );
+		}
+		return new WP_REST_Response( $found );
+	}
+
+	/**
 	 * Connects accounts from a form, or starts an OAuth flow.
 	 *
 	 * @since 0.2.0
@@ -212,17 +256,8 @@ final class ConnectController extends Controller {
 			return self::too_many();
 		}
 
-		$fields = array();
-		$raw    = $request->get_param( 'fields' );
-		foreach ( is_array( $raw ) ? $raw : array() as $name => $value ) {
-			// Credentials are passed on as typed; only their size is limited here. Each strategy validates its own.
-			if ( is_string( $value ) && strlen( $value ) <= 2048 && count( $fields ) < 10 ) {
-				$fields[ sanitize_key( (string) $name ) ] = $value;
-			}
-		}
-
 		try {
-			$result = $this->connect->start( $platform, $user_id, $fields, self::int_param( $request, 'account_id' ) );
+			$result = $this->connect->start( $platform, $user_id, self::fields( $request ), self::int_param( $request, 'account_id' ) );
 		} catch ( ConnectException $e ) {
 			$this->audit->log( 'account.connect', 'error', $user_id, null, null, null, array( 'platform' => $platform ) );
 			return new WP_Error( 'socdis_connect_failed', $e->getMessage(), array( 'status' => 422 ) );
@@ -242,6 +277,28 @@ final class ConnectController extends Controller {
 				'redirect' => $result['redirect'],
 			)
 		);
+	}
+
+	/**
+	 * The form fields of a request, as typed.
+	 *
+	 * @since 2.4.0 Was part of `connect()`.
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return array<string, string> At most 10 fields of at most 2,048 bytes each.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	private static function fields( WP_REST_Request $request ): array {
+		$fields = array();
+		$raw    = $request->get_param( 'fields' );
+		foreach ( is_array( $raw ) ? $raw : array() as $name => $value ) {
+			// Credentials are passed on as typed; only their size is limited here. Each strategy validates its own.
+			if ( is_string( $value ) && strlen( $value ) <= 2048 && count( $fields ) < 10 ) {
+				$fields[ sanitize_key( (string) $name ) ] = $value;
+			}
+		}
+		return $fields;
 	}
 
 	/**
