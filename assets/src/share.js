@@ -126,13 +126,20 @@ export function allows( row, action ) {
  * A row keeps its key when its account is ticked or unticked, so the tick box
  * the user is on stays where it is.
  *
- * @param {Object}  item      The item, as the API returned it.
- * @param {Object}  edits     What the user chose for each target so far, by target ID.
- * @param {?string} itemText  The item's text as typed so far, when it is edited on the same screen; otherwise null.
- * @param {Object}  mediaInfo What is known about attachments, by ID.
+ * @param {Object}    item      The item, as the API returned it.
+ * @param {Object}    edits     What the user chose for each target so far, by target ID.
+ * @param {?string}   itemText  The item's text as typed so far, when it is edited on the same screen; otherwise null.
+ * @param {Object}    mediaInfo What is known about attachments, by ID.
+ * @param {?number[]} itemMedia The item's shared media as chosen so far, when it is edited on the same screen; otherwise null (since 2.3.0).
  * @return {Object[]} The rows: those on their way or out in the item's order, then those that can be ticked in the order of their accounts. Each has `key`, `target` (null when not shared), `account` (null when shared), `accountId`, `platform`, `name`, `state` ("none" when not shared), `custom` and `needsMedia`.
  */
-export function rowsOf( item, edits = {}, itemText = null, mediaInfo = {} ) {
+export function rowsOf(
+	item,
+	edits = {},
+	itemText = null,
+	mediaInfo = {},
+	itemMedia = null
+) {
 	const rows = item.targets.map( ( target, index ) => {
 		const row = {
 			key: `partial-${ index }`,
@@ -158,8 +165,8 @@ export function rowsOf( item, edits = {}, itemText = null, mediaInfo = {} ) {
 			needsMedia:
 				target.state === 'draft' &&
 				!! facts.requires_media &&
-				contentOf( target, edit, itemText, mediaInfo ).media.length ===
-					0,
+				contentOf( target, edit, itemText, mediaInfo, itemMedia ).media
+					.length === 0,
 		};
 	} );
 	( item.available_accounts || [] ).forEach( ( account ) =>

@@ -37,6 +37,15 @@ import { useShare } from './useShare';
 import { WhenRow } from './WhenRow';
 
 /**
+ * The key under which the composer shows what the post gives every account, instead of one account.
+ *
+ * @since 2.3.0
+ *
+ * @type {string}
+ */
+const POST = 'post';
+
+/**
  * The bar with the time and the one button, or, for someone the post waits
  * for, the buttons that approve and reject it.
  *
@@ -192,7 +201,7 @@ function Hidden( { share } ) {
  */
 function columnsFor( { share, row, level } ) {
 	if ( ! row ) {
-		if ( share.editsText ) {
+		if ( share.editsText || share.editsMedia ) {
 			return {
 				main: <PostFields share={ share } />,
 				preview: <PostPreview share={ share } />,
@@ -270,12 +279,14 @@ function columnsFor( { share, row, level } ) {
  */
 export function Composer( { share, inModal = false } ) {
 	const { rows, selected, setSelected } = share;
-	// A post written for social accounts has a text of its own, which every account takes.
-	const hasPost = share.editsText;
+	// A post written for social accounts has a text of its own, which every account takes; since 2.3.0 every post its user may edit has media for every account too.
+	const hasPost = share.editsText || share.editsMedia;
 	const chosen = rows.find( ( row ) => row.key === selected ) || null;
-	// Without a choice, the first account the post is shared to; where it is shared to none yet, the first that can be ticked.
+	// Without a choice, a social post opens on its own text; a shared post on the first account it is shared to, or where it is shared to none yet, the first that can be ticked.
 	const first = rows.find( ( row ) => !! row.target ) || rows[ 0 ] || null;
-	const shown = chosen || ( hasPost ? null : first );
+	const onPost =
+		hasPost && ( selected === POST || ( ! chosen && share.editsText ) );
+	const shown = onPost ? null : chosen || first;
 	const { main, preview } = columnsFor( {
 		share,
 		row: shown,
@@ -299,7 +310,7 @@ export function Composer( { share, inModal = false } ) {
 							<li className="socdis-dest">
 								<Button
 									className="socdis-dest__open"
-									onClick={ () => setSelected( null ) }
+									onClick={ () => setSelected( POST ) }
 									aria-current={ shown ? undefined : 'true' }
 								>
 									<Icon icon="edit" size={ 24 } />
@@ -311,10 +322,15 @@ export function Composer( { share, inModal = false } ) {
 											) }
 										</span>
 										<span className="socdis-dest__status is-plain">
-											{ __(
-												'Text for every account',
-												'social-dispatch'
-											) }
+											{ share.editsText
+												? __(
+														'Text and media for every account',
+														'social-dispatch'
+													)
+												: __(
+														'Media for every account',
+														'social-dispatch'
+													) }
 										</span>
 									</span>
 								</Button>
