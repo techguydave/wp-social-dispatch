@@ -4,7 +4,7 @@ A WordPress plugin that shares your content to Facebook Pages, Instagram,
 Threads, Bluesky and Discord, and makes your events on Discord and Ride with
 GPS, through each platform's official API.
 
-![The Social Dispatch sidebar in the block editor: the accounts a post is shared to, each with where it stands, a When row and a Share now button](docs/images/editor-sidebar.png)
+![The Social Dispatch sidebar in the block editor: the accounts a post is shared to, each with where it stands, a When row and a Share now button](docs/images/editor-sidebar.webp)
 
 - **Permissions per account.** Create, Send, Approve, Manage and Delete are given to roles or single users, separately for every connected account.
 - **Approvals and scheduling.** Posts wait for an approver where the author may not send, go out at the time you set, and are retried when a platform is briefly unavailable.

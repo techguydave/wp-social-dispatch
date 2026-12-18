@@ -28,7 +28,7 @@ Discord is connected through a bot that you create yourself and invite to your s
 3. In Social Dispatch, choose **Discord**, paste the token and choose **List servers**, then pick the server. Its channels are listed next, grouped by category: the text and announcement channels and the open public threads the bot can post in. Pick the channel to post in. If a channel is missing, give the bot access to it (a private channel needs the bot added to it), or type its ID instead: turn on Developer Mode in Discord (**User Settings → Advanced**), right-click the channel and choose **Copy Channel ID**. For a forum, use one of its threads.
 4. Connect. To post in more channels, connect an account for each with the same token.
 
-![The connect form for Discord: the steps, the bot token, the server picked from a list, then the channel picked from that server's channels](images/connect-discord.png)
+![The connect form for Discord: the steps, the bot token, the server picked from a list, then the channel picked from that server's channels](images/connect-discord.webp)
 
 **Changing the channel.** An account's card in **Settings** shows its server, which stays as it is, and its channel. Choose **Change** beside the channel, pick another channel of the same server (or type its ID) and choose **Post here instead**. The account keeps its permissions, queued posts and history; posts already live stay where they were. To post in another server, connect a new account. **Reconnect** keeps the server too: only a channel of the account's own server can be picked there.
 
