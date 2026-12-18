@@ -106,6 +106,13 @@ enum TargetAbility: string {
 	case DeleteAndRepost = 'delete_and_repost';
 
 	/**
+	 * Take a draft off its item again, with what was written for it (T20).
+	 *
+	 * @since 2.2.0
+	 */
+	case Remove = 'remove';
+
+	/**
 	 * Returns the meta capability name used with current_user_can().
 	 *
 	 * For example `current_user_can( 'socdis_approve_target', $target_id )`.

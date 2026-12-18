@@ -39,7 +39,7 @@ final class TruthTableTest extends TestCase {
 	}
 
 	/**
-	 * Every row of the printed table: grant letters and the 29 cells.
+	 * Every row of the printed table: grant letters and the 30 cells.
 	 *
 	 * @since 0.2.0
 	 *
@@ -123,8 +123,8 @@ final class TruthTableTest extends TestCase {
 	public function test_columns_match_the_legend(): void {
 		preg_match_all( '/^- \*\*(\d+)\*\* `([a-z_]+)` in `([a-z_]+)`$/m', self::document(), $matches, PREG_SET_ORDER );
 		$columns = TruthTable::columns();
-		$this->assertCount( 29, $matches );
-		$this->assertCount( 29, $columns );
+		$this->assertCount( 30, $matches );
+		$this->assertCount( 30, $columns );
 		foreach ( $matches as $i => $match ) {
 			$this->assertSame( (string) ( $i + 1 ), $match[1] );
 			$this->assertSame( $match[2], $columns[ $i ][0]->value );
@@ -139,12 +139,12 @@ final class TruthTableTest extends TestCase {
 	 * @dataProvider document_rows
 	 *
 	 * @param string $letters Grant letters such as "CS", or "none".
-	 * @param bool[] $cells   The 29 printed cells.
+	 * @param bool[] $cells   The 30 printed cells.
 	 * @return void
 	 */
 	public function test_cells_match_the_document( string $letters, array $cells ): void {
 		$grants = self::grants( $letters );
-		$this->assertCount( 29, $cells );
+		$this->assertCount( 30, $cells );
 		foreach ( TruthTable::columns() as $i => $column ) {
 			$this->assertSame( $cells[ $i ], TruthTable::allows( $grants, $column[0], $column[1], true ), $letters . ' column ' . ( $i + 1 ) );
 		}
@@ -210,12 +210,13 @@ final class TruthTableTest extends TestCase {
 	 * Rule list shape: every column appears once, with the paths that open it.
 	 *
 	 * @since 0.2.0
+	 * @since 2.2.0 The last column is `remove` in `draft`.
 	 *
 	 * @return void
 	 */
 	public function test_rules_list_paths_per_column(): void {
 		$rules = TruthTable::rules();
-		$this->assertCount( 29, $rules );
+		$this->assertCount( 30, $rules );
 
 		$this->assertSame( TargetAbility::ViewContent, $rules[0]['ability'] );
 		$this->assertSame( State::Draft, $rules[0]['state'] );
@@ -254,8 +255,41 @@ final class TruthTableTest extends TestCase {
 			$last['paths']
 		);
 
+		$removal = $rules[29];
+		$this->assertSame( TargetAbility::Remove, $removal['ability'] );
+		$this->assertSame( State::Draft, $removal['state'] );
+		$this->assertSame(
+			array(
+				array(
+					'actions'         => array( Action::Create ),
+					'needs_item_edit' => true,
+				),
+			),
+			$removal['paths'],
+			'Since 2.2.0: only Create, on the user\'s own item, takes a draft off again.'
+		);
+
 		foreach ( $rules as $rule ) {
 			$this->assertNotSame( array(), $rule['paths'], $rule['ability']->value );
+		}
+	}
+
+	/**
+	 * Rule (T20, since 2.2.0): a draft is taken off its item by whoever could have added it, and by nobody else; nothing but a draft can go.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @return void
+	 */
+	public function test_only_create_on_the_own_item_removes_a_draft(): void {
+		$this->assertTrue( TruthTable::allows( new GrantSet( Action::Create ), TargetAbility::Remove, State::Draft, true ) );
+		$this->assertTrue( TruthTable::allows( new GrantSet( Action::Send ), TargetAbility::Remove, State::Draft, true ), 'Send includes Create.' );
+		$this->assertFalse( TruthTable::allows( new GrantSet( Action::Create ), TargetAbility::Remove, State::Draft, false ), 'A colleague\'s draft is not theirs to remove.' );
+		$this->assertFalse( TruthTable::allows( new GrantSet( Action::View, Action::Approve, Action::Manage, Action::Delete ), TargetAbility::Remove, State::Draft, true ), 'No other right removes a draft.' );
+
+		$all = new GrantSet( ...Action::cases() );
+		foreach ( State::cases() as $state ) {
+			$this->assertSame( State::Draft === $state, TruthTable::allows( $all, TargetAbility::Remove, $state, true ), $state->value );
 		}
 	}
 

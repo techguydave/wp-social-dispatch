@@ -25,7 +25,7 @@ use SocialDispatch\Workflow\Transition;
 final class TransitionTest extends TestCase {
 
 	/**
-	 * The document's rows T2 to T19, keyed by number.
+	 * The document's rows T1 to T20, keyed by number.
 	 *
 	 * @since 0.2.0
 	 *
@@ -46,12 +46,13 @@ final class TransitionTest extends TestCase {
 	 * Section 3: every transition matches its row in the document.
 	 *
 	 * @since 0.2.0
+	 * @since 2.2.0 The document also lists T20, the removal of a draft.
 	 *
 	 * @return void
 	 */
 	public function test_matches_the_document(): void {
 		$rows = self::document_rows();
-		$this->assertCount( 20, $rows, 'T1 to T19 plus T9a.' );
+		$this->assertCount( 21, $rows, 'T1 to T20 plus T9a.' );
 
 		$seen = array();
 		foreach ( Transition::cases() as $transition ) {
@@ -73,7 +74,10 @@ final class TransitionTest extends TestCase {
 			$expected_to = Transition::DeleteAndRepost === $transition ? '`deleting` then `scheduled`' : '`' . $transition->to()->value . '`';
 			$this->assertSame( $expected_to, $rows[ $number ][1], $number );
 		}
-		unset( $rows['T1'] );
+		// T1 and T20 make and remove the row itself, so they are no change of state: Workflow::create() and Workflow::remove().
+		$this->assertSame( array( array(), '`draft`' ), $rows['T1'] );
+		$this->assertSame( array( array( 'draft' ), '(none)' ), $rows['T20'], 'Since 2.2.0: only a draft is removed.' );
+		unset( $rows['T1'], $rows['T20'] );
 		$this->assertSame( array_keys( $rows ), array_keys( $seen ) );
 	}
 

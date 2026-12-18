@@ -62,6 +62,20 @@ interface TargetStore {
 	public function update_if_state( int $target_id, State $expected, array $changes ): bool;
 
 	/**
+	 * Deletes a target only if it is still in the expected state.
+	 *
+	 * The same conditional claim as update_if_state(): when another request
+	 * changed the target first, nothing is deleted.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @param int   $target_id The target.
+	 * @param State $expected  The state the caller saw.
+	 * @return bool True when the row was deleted.
+	 */
+	public function delete_if_state( int $target_id, State $expected ): bool;
+
+	/**
 	 * Runs work in one database transaction.
 	 *
 	 * @since 0.2.0

@@ -73,6 +73,29 @@ add_action( 'socdis_target_content_edited', static function ( $after, $before, i
 }, 10, 4 );
 ```
 
+### `socdis_target_removed`
+
+Fires after a draft was taken off its post again: the account's box was
+cleared before anything was sent or submitted, and the target's row is gone
+with what was written for the account. Only a draft can be removed, and only
+while nothing it made is on its platform, so nothing on a platform changes.
+Fires after the database transaction; listeners cannot veto it. A target that
+is further along is never removed: it is withdrawn or deleted from its
+platform, which are transitions (`socdis_target_transitioned`).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `$target` | `SocialDispatch\Targets\Target` | The target as it was just before it was removed. Its ID no longer names a row. |
+| `$actor_id` | `int` | The user who removed it. |
+
+Fired in: `src/Targets/TransitionHooks.php`. Since: 2.2.0.
+
+```php
+add_action( 'socdis_target_removed', static function ( $target, int $actor_id ): void {
+	// Drop what an extension kept for this target.
+}, 10, 2 );
+```
+
 ### `socdis_account_needs_reconnect`
 
 Fires when a platform has refused an account's credentials and the account

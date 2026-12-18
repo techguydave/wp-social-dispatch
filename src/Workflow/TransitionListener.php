@@ -20,6 +20,7 @@ use SocialDispatch\Targets\Target;
  * Told about every committed transition, for notifications and hooks.
  *
  * @since 0.2.0
+ * @since 2.2.0 Also told when a draft is removed.
  */
 interface TransitionListener {
 
@@ -35,4 +36,15 @@ interface TransitionListener {
 	 * @return void
 	 */
 	public function transitioned( Target $before, Target $after, Transition $transition, int $actor_id ): void;
+
+	/**
+	 * Called after a draft was taken off its item (T20) and its row is gone.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @param Target $target   The target as it was.
+	 * @param int    $actor_id The user who removed it.
+	 * @return void
+	 */
+	public function removed( Target $target, int $actor_id ): void;
 }
