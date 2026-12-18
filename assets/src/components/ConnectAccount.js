@@ -300,24 +300,13 @@ export function ConnectField( {
 }
 
 /**
- * Names a place for reading: its name and ID, or its ID alone while the name is not known.
+ * Names a place for reading: by its name, as Discord gives it (Dave's ask 2026-12-18), never by its ID.
  *
- * @param {Object} place The account's place: `id` and `name`.
+ * @param {Object} place The account's place: `name`, empty while it has not been read.
  * @return {string} The words.
  */
 export function placeName( place ) {
-	return place.name
-		? sprintf(
-				/* translators: 1: server name, 2: server ID. */
-				__( '%1$s (ID %2$s)', 'social-dispatch' ),
-				place.name,
-				place.id
-			)
-		: sprintf(
-				/* translators: %s: server ID. */
-				__( 'ID %s', 'social-dispatch' ),
-				place.id
-			);
+	return place.name || __( 'name not read yet', 'social-dispatch' );
 }
 
 /**

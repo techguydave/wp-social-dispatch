@@ -273,7 +273,7 @@ final class ConnectController extends Controller {
 	 * @since 2.4.0
 	 *
 	 * @param WP_REST_Request $request The request.
-	 * @return WP_REST_Response|WP_Error `choices` and `more`, as the connect form's lists have them; 422 with the reason when the account cannot move.
+	 * @return WP_REST_Response|WP_Error `choices` and `more`, as the connect form's lists have them, and the fixed place's `name`; 422 with the reason when the account cannot move.
 	 *
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 */

@@ -412,6 +412,7 @@ final class ConnectTest extends IntegrationTestCase {
 					),
 				),
 				'more'    => false,
+				'name'    => 'Wheelers Club',
 			),
 			$listed->get_data()
 		);

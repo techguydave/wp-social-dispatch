@@ -12,7 +12,7 @@
  * WordPress dependencies
  */
 import { Button, Notice } from '@wordpress/components';
-import { useState } from '@wordpress/element';
+import { useEffect, useState } from '@wordpress/element';
 import { __, sprintf } from '@wordpress/i18n';
 
 /**
@@ -37,10 +37,25 @@ export function AccountPlace( { account, request, busy } ) {
 	const [ chosen, setChosen ] = useState( '' );
 	const [ reading, setReading ] = useState( false );
 	const [ error, setError ] = useState( '' );
-	const place = account.place;
-	if ( ! place ) {
+	const [ named, setNamed ] = useState( '' );
+	const known = account.place ? account.place.name : '';
+	const id = account.id;
+	const nameless = !! account.place && ! known;
+
+	// An account connected before the server's name was kept reads it once: the server stores it for the next visit.
+	useEffect( () => {
+		if ( ! nameless ) {
+			return;
+		}
+		get( `/accounts/${ id }/places` )
+			.then( ( found ) => setNamed( found.name || '' ) )
+			.catch( () => {} );
+	}, [ id, nameless ] );
+
+	if ( ! account.place ) {
 		return null;
 	}
+	const place = { ...account.place, name: known || named };
 
 	/**
 	 * Reads the channels the account may move to.
@@ -51,7 +66,9 @@ export function AccountPlace( { account, request, busy } ) {
 		setReading( true );
 		setError( '' );
 		try {
-			setList( await get( `/accounts/${ account.id }/places` ) );
+			const found = await get( `/accounts/${ account.id }/places` );
+			setList( found );
+			setNamed( found.name || '' );
 			setTyping( false );
 		} catch ( e ) {
 			setError(

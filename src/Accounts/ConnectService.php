@@ -202,7 +202,7 @@ final class ConnectService {
 	 * @since 2.4.0
 	 *
 	 * @param int $account_id The account.
-	 * @return array{choices: list<array{value: string, label: string, group: string}>, more: bool} The choices.
+	 * @return array{choices: list<array{value: string, label: string, group: string}>, more: bool, name: string} The choices, and the fixed place's name (empty when it cannot be read).
 	 *
 	 * @throws ConnectException When the account cannot move, or the list cannot be read.
 	 */
@@ -216,6 +216,7 @@ final class ConnectService {
 		return array(
 			'choices' => $found['choices'],
 			'more'    => $found['more'],
+			'name'    => '' === $found['name'] ? ( is_string( $name ) ? $name : '' ) : $found['name'],
 		);
 	}
 
