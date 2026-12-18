@@ -11,7 +11,10 @@
 # writes a CycloneDX SBOM and SHA-256 checksums, attests provenance (public
 # repositories), and publishes a GitHub Release whose notes are the tag's
 # CHANGELOG.md section. A pre-release gets the same checks and assets, is
-# marked as a pre-release and never becomes "Latest".
+# marked as a pre-release and never becomes "Latest". When the repository has
+# the DDUP_SIGNING_KEY secret, the ZIP is also signed for Dispatch Dev Uploader
+# (a .sig asset), and when it has the DDUP_SITE_* secrets the signed ZIP is
+# then sent to that site and activated there (docs/CI.md).
 name: Release
 
 on:
@@ -225,11 +228,56 @@ jobs:
         with:
           subject-path: dist/social-dispatch-${{ needs.build.outputs.version }}.zip
 
+  sign:
+    name: Sign the ZIP for Dispatch Dev Uploader
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      signature: ${{ steps.sign.outputs.signature }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      # The secret key reaches this job only: it installs and runs nothing
+      # from the repository or a package registry. The signature covers the
+      # plugin's slug and the ZIP's SHA-256, the statement Dispatch Dev
+      # Uploader checks against the public key set on the site.
+      - name: Sign
+        id: sign
+        env:
+          DDUP_SIGNING_KEY: ${{ secrets.DDUP_SIGNING_KEY }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if [[ -z "${DDUP_SIGNING_KEY}" ]]; then
+            echo "No DDUP_SIGNING_KEY secret: the release is not signed for Dispatch Dev Uploader."
+            exit 0
+          fi
+          signature="$(php -- social-dispatch "dist/social-dispatch-${VERSION}.zip" <<'PHP'
+          <?php
+          $key = base64_decode( trim( (string) getenv( 'DDUP_SIGNING_KEY' ) ), true );
+          if ( false === $key || SODIUM_CRYPTO_SIGN_SECRETKEYBYTES !== strlen( $key ) ) {
+              fwrite( STDERR, "DDUP_SIGNING_KEY is not a base64 Ed25519 secret key from keygen.php\n" );
+              exit( 1 );
+          }
+          $statement = "dispatch-dev-uploader/v1\n" . $argv[1] . "\n" . hash_file( 'sha256', $argv[2] ) . "\n";
+          echo base64_encode( sodium_crypto_sign_detached( $statement, $key ) );
+          PHP
+          )"
+          echo "signature=${signature}" >> "${GITHUB_OUTPUT}"
+          echo "Signed social-dispatch-${VERSION}.zip for Dispatch Dev Uploader."
+
   publish:
     name: Publish GitHub Release
-    needs: [build, attest]
+    needs: [build, attest, sign]
     # Runs when attestation succeeded or was skipped on a private repository.
-    if: ${{ !failure() && !cancelled() && needs.build.result == 'success' }}
+    # A failed signature does not hold the release back: it only means the
+    # release has no .sig asset and is not sent to the site.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.attest.result != 'failure' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -250,7 +298,17 @@ jobs:
           TAG: ${{ needs.build.outputs.tag }}
           VERSION: ${{ needs.build.outputs.version }}
           PRERELEASE: ${{ needs.build.outputs.prerelease }}
+          SIGNATURE: ${{ needs.sign.outputs.signature }}
         run: |
+          assets=(
+            "dist/social-dispatch-${VERSION}.zip"
+            "dist/social-dispatch-${VERSION}.cdx.json"
+            "dist/social-dispatch-${VERSION}.sha256"
+          )
+          if [[ -n "${SIGNATURE}" ]]; then
+            printf '%s' "${SIGNATURE}" > "dist/social-dispatch-${VERSION}.zip.sig"
+            assets+=("dist/social-dispatch-${VERSION}.zip.sig")
+          fi
           flags=()
           if [[ "${PRERELEASE}" == "true" ]]; then flags+=(--prerelease); else flags+=(--latest); fi
           if [[ "${REF}" != refs/tags/* ]]; then
@@ -263,6 +321,52 @@ jobs:
             --title "Social Dispatch ${VERSION}" \
             --notes-file dist/release-notes.md \
             "${flags[@]}" \
-            "dist/social-dispatch-${VERSION}.zip" \
-            "dist/social-dispatch-${VERSION}.cdx.json" \
-            "dist/social-dispatch-${VERSION}.sha256"
+            "${assets[@]}"
+
+  deploy:
+    name: Send the release to the site
+    needs: [build, sign, publish]
+    # Only a signed release that was published goes out. Set the repository
+    # variable DDUP_DEPLOY to `stable` to keep betas and release candidates off
+    # the site.
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.sign.outputs.signature != '' && (needs.build.outputs.prerelease != 'true' || vars.DDUP_DEPLOY != 'stable') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Install and activate through Dispatch Dev Uploader
+        env:
+          SITE_URL: ${{ secrets.DDUP_SITE_URL }}
+          SITE_USER: ${{ secrets.DDUP_SITE_USER }}
+          SITE_PASSWORD: ${{ secrets.DDUP_SITE_PASSWORD }}
+          SIGNATURE: ${{ needs.sign.outputs.signature }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if [[ -z "${SITE_URL}" || -z "${SITE_USER}" || -z "${SITE_PASSWORD}" ]]; then
+            echo "DDUP_SITE_URL, DDUP_SITE_USER and DDUP_SITE_PASSWORD are not all set: the release is not sent to a site."
+            exit 0
+          fi
+          # An Application Password must never travel in clear text.
+          [[ "${SITE_URL}" == https://* ]] || { echo "::error::DDUP_SITE_URL must start with https://"; exit 1; }
+          rm -f dist/answer.json
+          printf '%s' "${SIGNATURE}" > dist/package.sig
+          # The login goes to curl through standard input, so it is never on a command line.
+          code="$(printf 'user = "%s:%s"\n' "${SITE_USER}" "${SITE_PASSWORD}" | curl --silent --show-error --config - \
+            --max-time 300 --output dist/answer.json --write-out '%{http_code}' \
+            --form-string slug=social-dispatch \
+            --form "signature=<dist/package.sig" \
+            --form "package=@dist/social-dispatch-${VERSION}.zip;type=application/zip" \
+            "${SITE_URL%/}/?rest_route=/dispatch-dev-uploader/v1/install")" || code="no answer"
+          cat dist/answer.json 2> /dev/null || true
+          echo
+          if [[ "${code}" != "200" ]]; then
+            echo "::error::The site answered ${code}. The release itself is published; fix the cause and re-run this job."
+            exit 1
+          fi
+          echo "Social Dispatch ${VERSION} is installed and active on the site."
