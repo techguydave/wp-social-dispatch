@@ -4,6 +4,7 @@ Part of the [Social Dispatch documentation](../README.md#documentation). How to 
 
 - [Who may do what](#who-may-do-what)
 - [Writing, approving and sending](#writing-approving-and-sending)
+- [Following your posts](#following-your-posts)
 - [Settings](#settings)
 - [The encryption key](#the-encryption-key)
 - [Removing the plugin](#removing-the-plugin)
@@ -28,6 +29,8 @@ Permissions are given per connected account, to roles or to single users. A pers
 - Connecting accounts, permissions and settings are for users who can manage the plugin's settings (the `socdis_manage_settings` capability, given to administrators on activation). By default they also hold every right on every account; that can be turned off under [Settings](#settings).
 - The **Audit log** records who did what, including refused attempts. Only the Administrator role can read it.
 
+![An account unfolded under Settings: its server and channel, the different-approver switch, and a table of roles and people with a tick box for each right](images/account-rights.webp)
+
 The full rules, with a table of every state and right, are in [docs/ARCHITECTURE.md](ARCHITECTURE.md), section 4.
 
 ## Writing, approving and sending
@@ -35,6 +38,8 @@ The full rules, with a table of every state and right, are in [docs/ARCHITECTURE
 ### Sharing a post
 
 A post is shared from where it is written: in the block editor from the **Social Dispatch** sidebar (the share icon in the top bar, or the **Social** row in the post's summary), on a classic edit screen from the **Social Dispatch** box. A post written for social accounts only starts under **Social Dispatch → Add Social Post**. Every one of them shows the same three things:
+
+![The Social Dispatch sidebar in the block editor, with a failed account and one waiting for approval at the top, the accounts the post is on, one more ticked under Also share to, and the Share now button](images/editor-sidebar.webp)
 
 - **Share to**: the accounts you may share to, each with a tick box. Ticking an account adds it to the post as a draft; nothing goes out yet. Unticking it takes the draft off again, after asking when you had written something for that account. Accounts the post is already on its way to, or out on, are listed first, each with a sign and where it stands (scheduled for when, waiting for approval, sent, failed).
 - **When**: **Immediately**, or a date and time from WordPress's own picker, in the site's time zone. One time serves every account you share together.
@@ -48,10 +53,16 @@ Problems are shown as notices above the list, each with a link to the account: a
 
 A click on an account opens the composer: in a pop-up over the post you are editing, or as the post's page when you open it from **Social Posts**. The accounts are on the left, what the chosen account posts is in the middle, and how it will look there is on the right. A bar at the bottom holds **When**, **Save** and the one button.
 
+![The composer in a pop-up over a blog post: the accounts on the left, a Bluesky account with its own text on, and a preview of the post on the right](images/composer-dialog.webp)
+
 - An account posts what the post gives it (its title or text and its link) until you switch on **Customise for this account**. Then it has a text and a link of its own, with a counter against that platform's limit, and each of them can be put back to follow the post. Switching it off again takes the account back to the post in everything. A text that is too long for the platform is named even while the switch is off.
 - A post written for social accounts has a text of its own, under **The post** at the top of the list: every account posts it unless it is customised. Such a post is saved once it has an account, and keeps at least one; to drop it altogether, move it to the trash from **Social Posts**.
 - **Media is shared.** **The post** holds the images every account posts, in order: drag them, or use the arrows on an image. For a blog post or an event they start as its featured image, and **Use the featured image again** goes back to following it. The count beside **Media** is against the platform among your ticked accounts that takes the fewest images, and the screen warns when there are more.
+![A social post's own page: every account ticked, the post's text with the counter for the platform with the shortest limit, three shared images in order, and a preview](images/social-post.webp)
+
 - Each account shows the shared images and its own, marked **Only here**, in the order it will post them. **Arrange for this account** opens a pop-up where you add images for that account only (up to what its platform takes, at most 10), leave a shared image out for it or put it back, and order all of them. Shared images you add later reach every account that has not left them out. To take an image off every account, remove it under **The post**.
+
+  ![The Arrange pop-up for an Instagram account: two shared images and one more, each with its number, and a button to add images for Instagram only](images/arrange-media.webp)
 - Changing the images after a post is approved asks for approval again, as a changed text does. A post that is already live keeps the images it went out with.
 - Media comes from the Media Library; the picker opens on a **Social Dispatch** collection of files chosen before (also a filter in the Media Library's list view). Someone who may not upload files in WordPress (a contributor, unless you changed that) has no Media Library to pick from: their social posts go out with the images the shared post already has.
 - On Discord, **Send as an embed** turns the post into a card with a title, a description, a colour, the link and the first image. Title and description follow the post's title and excerpt until you change them for that account. What the card takes from the post is approved with it: if the post's title or excerpt (or, without an excerpt, its text) changes after approval, the card needs approval again. Where there is no such title or excerpt (a social post written in the plugin, or a link to another site), turning the switch on fills the card from the text you already typed: the first line becomes the title, which opens the link, and the rest the description.
@@ -61,11 +72,33 @@ A click on an account opens the composer: in a pop-up over the post you are edit
 
 ### Approving, and after sending
 
+![A post waiting for approval, seen by an approver: Approve and Reject… beside the account, which posts the blog post's title, link and image](images/approve.webp)
+
 - Approvers find waiting posts in **Social Posts** (the menu shows how many) and get an email. On the post's page the bar at the bottom is then about what waits for them: **Approve** or **Approve all**, and **Reject…** or **Reject all…**. Rejecting needs a comment, which the author receives; rejecting on every account at once sends the one reason for each of them, and the same can be done with **Reject** under the post's title in the list. Accounts where you may not reject are left as they are, and the notice says how many.
 - **Approve**, **Share now**, **Schedule**, a change to a live post and **Delete and repost** apply to the content on your screen. If someone changed it after you opened it, nothing is approved or sent: you are told so, the screen shows the content as it is now, and you decide again.
 - A post that failed for a temporary reason is retried after 1, 5, 15, 60 and 180 minutes. If the platform refuses the login, the account is marked "needs reconnecting" and the people who manage settings are told.
 - A live post can be edited on Facebook Pages and Discord (text and link only): choose **Edit the live post** from the account's **⋯** menu, then **Save and update the live post**. On Instagram, Threads and Bluesky, which cannot edit, use **Delete and repost**. A change to a live post reaches the platform a moment later, as you made it or not at all: if the content changed again in the meantime, nothing is sent and you are asked to look at it once more.
 - Moving a WordPress post to the trash never removes anything from a platform. Its social posts stay in **Social Posts**, with a warning, so that a live post is deleted only on purpose. The same goes for moving a social post itself to the trash.
+
+### Following your posts
+
+- **Social Posts** lists every post with its accounts, where each stands and what you may do next on it, with filters by state, type and account.
+
+  ![The Social Posts list: an event, a social post and a blog post, each with its accounts, their states (draft, sent, scheduled, waiting for approval, failed) and links such as Approve, Retry and Unschedule](images/social-posts.webp)
+
+- The **Dashboard**, where the menu opens, counts posts by state and lists what waits for approval, what goes out next, what failed, accounts that need attention and the latest activity. WordPress's own Dashboard gets a smaller **Social Dispatch** box with the counts, the next posts and the failures.
+
+  ![The Social Dispatch dashboard: counts of draft, waiting, scheduled, sent and failed posts, and boxes for each list](images/dashboard.webp)
+
+  ![The Social Dispatch box on WordPress's Dashboard](images/wp-dashboard-widget.webp)
+
+- The **Calendar** shows each post that is scheduled, or was sent at a chosen time, on its day, in the site's time zone. An event made as an event, with no message beside it, is left out ([Sharing events](EVENTS.md)).
+
+  ![The calendar for a month, with a scheduled Instagram post on one day](images/calendar.webp)
+
+- The **Audit log**, for the Administrator role only, lists who did what and when, refused attempts included, with filters by result, account, user, platform and event.
+
+  ![The audit log: a table of times, users, events, results, accounts and details](images/audit-log.webp)
 
 ## Settings
 

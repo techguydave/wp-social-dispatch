@@ -13,3 +13,5 @@ Part of the [Social Dispatch documentation](../README.md#documentation).
 - **Instagram or Threads cannot fetch the media**: the site must be on public HTTPS and the file reachable without a login.
 - **Facebook or Instagram login errors**: see the notes under each platform in [Connecting accounts](CONNECTING-ACCOUNTS.md).
 - **Something else**: the reason a post failed is shown on the post and in the audit log. To report a security problem, see [SECURITY.md](../SECURITY.md).
+
+![A failed Discord account on a post's page: the platform's reason in red and a Retry button](images/failed.webp)

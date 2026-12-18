@@ -6,7 +6,13 @@ Social Dispatch has no events of its own. It reads the events of an events plugi
 
 1. Under **Social Dispatch → Settings → Content that can be shared**, tick the events plugin's content type (it is marked "events of …") and save.
 2. Edit the event in WordPress and save it. The **Social Dispatch** box on its edit screen lists the accounts: tick the ones to share to. (In the block editor the **Social Dispatch** sidebar holds the same list.)
+
+   ![The Social Dispatch box on an Events Manager event's edit screen, with a Discord account ticked](images/event-box.webp)
+
 3. A click on an account opens the composer in a pop-up over the event; closing it leaves you on the event. It shows the event as the platform will show it, with its dates and place. The account takes the event's name, description, link and picture until you switch on **Customise for this account**, which gives it a name, a description, a cover image and, for Ride with GPS, routes of its own. When and where always come from the event in WordPress.
+
+   ![The composer over an event: on Discord, the choice of an event, a message or both, the event's image, its date and time, and a preview of the Discord event](images/event-composer.webp)
+
 4. **Share now**, **Schedule** or **Submit for approval** shares it, exactly as for a post ([User guide](USER-GUIDE.md#sharing-a-post)).
 
 - **Repeating events** are made as one event per date. The next 4 dates are kept on the platform (change the number under Settings), and each day a new one is made as dates pass. Approving a repeating event once covers all its dates; changing its rule, time, place or description needs approval again.
