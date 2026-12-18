@@ -91,8 +91,9 @@ final class TargetPresenter {
 			return $partial;
 		}
 
-		$content = $this->content->resolve( $target );
-		$actions = array();
+		$content   = $this->content->resolve( $target );
+		$inherited = $this->content->inherited( $target->item_id );
+		$actions   = array();
 		foreach ( TargetAbility::cases() as $ability ) {
 			if ( TargetAbility::ViewContent !== $ability && $this->authorizer->can( $user_id, $ability, $target ) ) {
 				$actions[] = $ability->value;
@@ -113,8 +114,9 @@ final class TargetPresenter {
 			// Since 2.0.0: names this content when the user approves or sends it, so that what is authorised is what they were shown (threat 6). Only for those who see the content: to anyone else it would confirm a guess at it.
 			'content_hash'      => EffectiveContent::hash_of( $content ),
 			// What the item itself gives, so the screen can tell inherited content from content changed for this account.
-			'inherited'         => $this->content->inherited( $target->item_id ),
-			'media_preview'     => self::media_preview( $content['media'] ),
+			'inherited'         => $inherited,
+			// Since 2.3.0 also the shared media the account leaves out, so the screen can offer to put it back.
+			'media_preview'     => self::media_preview( array_values( array_unique( array_merge( $content['media'], $inherited['media'] ) ) ) ),
 			'scheduled_at'      => self::date( $target->scheduled_at ),
 			'authorized_by'     => $target->authorized_by,
 			'authorized_via'    => $target->authorized_via,

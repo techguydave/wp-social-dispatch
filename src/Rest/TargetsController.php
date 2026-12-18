@@ -389,8 +389,8 @@ final class TargetsController extends Controller {
 		// Media the user could not see otherwise is not taken on their word (threat 2); a live post keeps the media it was sent with in any case.
 		$override = OverrideInput::usable_media( $override, $this->presenter->known_media( $target ), $user_id, Records::content_post( $target->item_id ) );
 		if ( State::Sent === $target->state ) {
-			// A live post's files cannot be swapped, so its media and how each image was prepared stay as sent; its text, link, embed (since 1.5.0) and event details (since 2.0.0) can change.
-			$override = array_intersect_key( $override, array_flip( array( 'text', 'link', 'embed', 'event' ) ) ) + array_intersect_key( $target->override ?? array(), array_flip( array( 'media', 'alt', 'edits' ) ) );
+			// A live post's files cannot be swapped, so its media (since 2.3.0 also how it arranges the shared media) and how each image was prepared stay as sent; its text, link, embed (since 1.5.0) and event details (since 2.0.0) can change.
+			$override = array_intersect_key( $override, array_flip( array( 'text', 'link', 'embed', 'event' ) ) ) + array_intersect_key( $target->override ?? array(), array_flip( array( 'media', 'extra_media', 'hidden_media', 'media_order', 'alt', 'edits' ) ) );
 			// What an event went out as (an event, a message or both) stays as sent too: it is what is live on the platform.
 			$event = is_array( $override['event'] ?? null ) ? $override['event'] : array();
 			$sent  = EventContent::settings( ( $target->override ?? array() )['event'] ?? null )['as'] ?? null;

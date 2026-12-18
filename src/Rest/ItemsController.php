@@ -25,12 +25,15 @@ use SocialDispatch\Access\MetaCapabilities;
 use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Events\EventContent;
+use SocialDispatch\Media\SharedMedia;
 use SocialDispatch\Permissions\Action;
 use SocialDispatch\Permissions\TargetAbility;
 use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Settings;
+use SocialDispatch\Targets\EffectiveContent;
 use SocialDispatch\Targets\ItemState;
+use SocialDispatch\Targets\OverrideInput;
 use SocialDispatch\Targets\TargetRepository;
 use SocialDispatch\Workflow\State;
 use SocialDispatch\Workflow\Transition;
@@ -102,10 +105,13 @@ final class ItemsController extends Controller {
 					'callback'            => array( $this, 'update' ),
 					'permission_callback' => array( $this, 'can_use' ),
 					'args'                => array(
-						'text' => array(
-							'type'     => 'string',
-							'required' => true,
+						'text'        => array( 'type' => 'string' ),
+						// Since 2.3.0: the media every account posts, in order; or, with `media_reset`, back to the featured image. At least one of the three is needed.
+						'media'       => array(
+							'type'  => 'array',
+							'items' => array( 'type' => 'integer' ),
 						),
+						'media_reset' => array( 'type' => 'boolean' ),
 					),
 				),
 			)
@@ -228,14 +234,21 @@ final class ItemsController extends Controller {
 	}
 
 	/**
-	 * Changes a social post's text. Posts of other types are edited in their own editor.
+	 * Changes an item's shared media, and a social post's text. A shared post's own content is edited in its own editor.
 	 *
-	 * Changing the text of an item with authorised targets is allowed: each
+	 * Changing the content of an item with authorised targets is allowed: each
 	 * send job compares the content with what was authorised and sends the
 	 * target back for approval when they differ (T9a).
 	 *
+	 * The shared media is kept with the item's record, which a shared post
+	 * has once it is shared to an account: whoever may edit the post may set
+	 * it (since 2.3.0). Media is taken only where the user could see the file
+	 * anyway, by the rule for an account's own media (`OverrideInput::usable()`,
+	 * threat 2).
+	 *
 	 * @since 0.2.0
 	 * @since 2.0.0 The response also holds `previous_content_hashes`.
+	 * @since 2.3.0 Takes `media` and `media_reset`, also for a shared post, and `text` may be left out.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response|WP_Error The item, or the uniform denial.
@@ -243,30 +256,52 @@ final class ItemsController extends Controller {
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 */
 	public function update( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$post = self::item( self::int_param( $request, 'id' ) );
-		// An attached record takes its text from the post it announces, so only a standalone record has text of its own.
-		if ( null === $post || SocialPost::TYPE !== $post->post_type || Records::ATTACHED === Records::kind( $post->ID ) || ! current_user_can( 'edit_post', $post->ID ) ) {
+		$post   = self::item( self::int_param( $request, 'id' ) );
+		$record = null === $post ? 0 : Records::item_for( $post->ID );
+		// The record's rights are its source's for a shared post (Records::map_meta_cap()).
+		if ( null === $post || $record <= 0 || ! current_user_can( 'edit_post', $record ) ) {
 			return self::denied();
 		}
-		// Saving the text of a post begun on the "Add Social Post" screen is what creates it, so it needs the same right as POST /items.
+		$text  = $request->get_param( 'text' );
+		$media = $request->get_param( 'media' );
+		$reset = true === $request->get_param( 'media_reset' );
+		// An attached record takes its text from the post it announces, so only a standalone record has text of its own.
+		$standalone = SocialPost::TYPE === $post->post_type && Records::STANDALONE === Records::kind( $post->ID );
+		if ( is_string( $text ) && ! $standalone ) {
+			return self::denied();
+		}
+		// Saving a post begun on the "Add Social Post" screen is what creates it, so it needs the same right as POST /items.
 		if ( 'auto-draft' === $post->post_status && ! current_user_can( MetaCapabilities::COMPOSE ) ) {
 			return self::denied();
+		}
+		if ( ! is_string( $text ) && ! is_array( $media ) && ! $reset ) {
+			return new WP_Error( 'socdis_nothing_to_save', __( 'Send the text, the media or both.', 'social-dispatch' ), array( 'status' => 400 ) );
 		}
 		// What each target's content was just before this change, for those who see it. A screen that saves and then sends in one go compares it with what it showed (threat 6).
 		$before  = array();
 		$user_id = get_current_user_id();
-		foreach ( $this->targets_of( $post->ID ) as $target ) {
+		foreach ( $this->targets->for_item( $record ) as $target ) {
 			if ( $this->presenter->can_view( $target, $user_id ) ) {
 				$before[ $target->id ] = $this->presenter->content_hash( $target );
 			}
 		}
-		wp_update_post(
-			array(
-				'ID'           => $post->ID,
-				'post_status'  => self::kept_status( $post ),
-				'post_content' => wp_slash( sanitize_textarea_field( self::string_param( $request, 'text' ) ) ),
-			)
-		);
+		if ( $standalone ) {
+			$changes = array(
+				'ID'          => $post->ID,
+				'post_status' => self::kept_status( $post ),
+			);
+			if ( is_string( $text ) ) {
+				$changes['post_content'] = wp_slash( sanitize_textarea_field( $text ) );
+			}
+			wp_update_post( $changes );
+		}
+		if ( $reset ) {
+			SharedMedia::forget( $record );
+		} elseif ( is_array( $media ) ) {
+			$shared = ( new EffectiveContent() )->inherited( $record )['media'];
+			$chosen = array_values( array_filter( SharedMedia::ids( $media, SharedMedia::MAX ), static fn( int $id ): bool => 'attachment' === get_post_type( $id ) ) );
+			SharedMedia::store( $record, OverrideInput::usable( $chosen, $shared, $user_id, Records::content_post( $record ) ) );
+		}
 		$response = $this->respond( $post->ID );
 		if ( $response instanceof WP_REST_Response ) {
 			$data = $response->get_data();
@@ -579,6 +614,7 @@ final class ItemsController extends Controller {
 	 *
 	 * @since 0.2.0
 	 * @since 2.2.0 The item also holds `source_public`.
+	 * @since 2.3.0 The item also holds `media`, `media_preview` and `media_own`.
 	 *
 	 * @param int  $item_id The item.
 	 * @param bool $created Whether to answer 201 Created instead of 200.
@@ -603,6 +639,7 @@ final class ItemsController extends Controller {
 		$kind     = SocialPost::TYPE === $post->post_type ? Records::kind( $post->ID ) : Records::ATTACHED;
 		$social   = Records::STANDALONE === $kind;
 		$source   = SocialPost::TYPE === $post->post_type ? Records::source( $post->ID ) : $post->ID;
+		$shared   = $can_edit ? ( new EffectiveContent() )->inherited( $record > 0 ? $record : $post->ID )['media'] : array();
 		$targets  = array();
 		$used     = array();
 		foreach ( $this->targets_of( $post->ID ) as $target ) {
@@ -638,6 +675,10 @@ final class ItemsController extends Controller {
 				'title'              => TargetPresenter::item_title( $record > 0 ? $record : $post->ID ),
 				// The text of someone else's draft is content: only its editors and those who may view a target's content get it, and the latter read it from the target.
 				'text'               => $social && $can_edit ? $post->post_content : null,
+				// Since 2.3.0, for the post's editors: the media every account posts, in order, what the screens need to show it, and whether it is the post's own choice or its featured image.
+				'media'              => $can_edit ? $shared : null,
+				'media_preview'      => $can_edit ? TargetPresenter::media_preview( $shared ) : array(),
+				'media_own'          => $can_edit && $record > 0 && null !== SharedMedia::of( $record ),
 				'can_edit'           => $can_edit,
 				'status'             => $record > 0 ? ItemState::of( $record ) : ItemState::PRESENT,
 				'targets'            => $targets,
@@ -688,6 +729,9 @@ final class ItemsController extends Controller {
 				'is_event'           => false,
 				'title'              => TargetPresenter::item_title( $record ),
 				'text'               => null,
+				'media'              => null,
+				'media_preview'      => array(),
+				'media_own'          => false,
 				'can_edit'           => false,
 				'status'             => ItemState::of( $record ),
 				'targets'            => $targets,
