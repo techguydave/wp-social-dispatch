@@ -15,7 +15,9 @@ use SocialDispatch\Adapters\AuthStrategy;
 use SocialDispatch\Adapters\ConnectedAccount;
 use SocialDispatch\Adapters\ConnectException;
 use SocialDispatch\Adapters\ConnectRequest;
+use SocialDispatch\Adapters\Connection;
 use SocialDispatch\Adapters\ListsChoices;
+use SocialDispatch\Adapters\MovesWithin;
 use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\CryptoException;
@@ -161,6 +163,135 @@ final class ConnectService {
 	}
 
 	/**
+	 * Refuses a reconnect that would take an account out of its fixed place, such as a Discord account to another server (since 2.4.0).
+	 *
+	 * An account that has no fixed place yet (a Discord account still on a
+	 * webhook) may be reconnected anywhere, which is how it gets one.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param Adapter            $adapter   The platform's adapter.
+	 * @param Account            $existing  The account being reconnected.
+	 * @param ConnectedAccount[] $connected What the platform gave access to.
+	 * @return void
+	 *
+	 * @throws ConnectException When the place differs.
+	 */
+	private static function keeps_place( Adapter $adapter, Account $existing, array $connected ): void {
+		if ( ! $adapter instanceof MovesWithin ) {
+			return;
+		}
+		$place = $adapter->place( $existing );
+		if ( null === $place ) {
+			return;
+		}
+		$key = $adapter->fixed_setting();
+		foreach ( $connected as $account ) {
+			if ( ( $account->settings[ $key ] ?? '' ) !== $place['id'] ) {
+				throw new ConnectException( esc_html__( 'A reconnected account stays where it was: pick a channel of the account\'s own server. To post in another server, connect a new account.', 'social-dispatch' ) );
+			}
+		}
+	}
+
+	/**
+	 * Lists where an account may move to inside its fixed place, such as the channels of a Discord account's server (since 2.4.0).
+	 *
+	 * The place's name the platform gives is stored, so the Settings screen
+	 * can show it to accounts connected before it was kept.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param int $account_id The account.
+	 * @return array{choices: list<array{value: string, label: string, group: string}>, more: bool} The choices.
+	 *
+	 * @throws ConnectException When the account cannot move, or the list cannot be read.
+	 */
+	public function places( int $account_id ): array {
+		list( $adapter, $connection ) = $this->movable( $account_id );
+		$found                        = $adapter->places( $connection );
+		$name                         = $connection->account->settings['guild_name'] ?? '';
+		if ( '' !== $found['name'] && $found['name'] !== $name && 'guild_id' === $adapter->fixed_setting() ) {
+			$this->accounts->update( $account_id, null, array( 'guild_name' => $found['name'] ) );
+		}
+		return array(
+			'choices' => $found['choices'],
+			'more'    => $found['more'],
+		);
+	}
+
+	/**
+	 * Moves an account to another place inside its fixed one, such as a Discord account to another channel of its server (since 2.4.0).
+	 *
+	 * The account keeps its ID, grants, targets and credentials. A label
+	 * that was the old place's name becomes the new one's; a label someone
+	 * chose stays. Posts already live stay where they are: the platform finds
+	 * each by its own address.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param int    $account_id The account.
+	 * @param int    $user_id    Who moves it.
+	 * @param string $remote_id  Where to.
+	 * @return void
+	 *
+	 * @throws ConnectException When the account cannot move there.
+	 */
+	public function move( int $account_id, int $user_id, string $remote_id ): void {
+		list( $adapter, $connection ) = $this->movable( $account_id );
+		$account                      = $connection->account;
+		$moved                        = $adapter->move( $connection, $remote_id );
+		self::keeps_place( $adapter, $account, array( $moved ) );
+		$json   = wp_json_encode( $moved->credentials );
+		$secret = new Secret( false === $json ? '{}' : $json );
+		$name   = mb_substr( sanitize_text_field( $moved->remote_name ), 0, 190 );
+		try {
+			if ( ! $this->accounts->reconnect( $account_id, $moved->remote_id, $name, $secret, $account->token_expires_at, $moved->settings ) ) {
+				throw new ConnectException( esc_html__( 'Another connected account already posts there.', 'social-dispatch' ) );
+			}
+		} catch ( CryptoException $e ) {
+			throw new ConnectException( esc_html__( 'Social Dispatch has no usable encryption key, so accounts cannot be changed. See the notice at the top of the Social Dispatch screen.', 'social-dispatch' ) );
+		}
+		if ( $account->label === $account->remote_name ) {
+			$this->accounts->update( $account_id, $name, array() );
+		}
+		$this->audit->log(
+			'account.move',
+			'ok',
+			$user_id,
+			$account_id,
+			null,
+			null,
+			array(
+				'from' => $account->remote_id,
+				'to'   => $moved->remote_id,
+			)
+		);
+	}
+
+	/**
+	 * The adapter and stored connection of an account that can move.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param int $account_id The account.
+	 * @return array{0: Adapter&MovesWithin, 1: Connection} The two.
+	 *
+	 * @throws ConnectException When the account is missing, not active, of a platform where accounts do not move, or its credentials cannot be read.
+	 */
+	private function movable( int $account_id ): array {
+		$account = $this->accounts->find( $account_id );
+		$adapter = null === $account ? null : $this->registry->get( $account->platform );
+		if ( null === $account || ! $account->is_active() || ! $adapter instanceof MovesWithin ) {
+			throw new ConnectException( esc_html__( 'This account cannot change where it posts. Reconnect it if it needs reconnecting.', 'social-dispatch' ) );
+		}
+		$connection = $this->accounts->connection( $account_id );
+		if ( null === $connection ) {
+			throw new ConnectException( esc_html__( 'The stored credentials of this account cannot be read. Reconnect the account.', 'social-dispatch' ) );
+		}
+		return array( $adapter, $connection );
+	}
+
+	/**
 	 * Starts connecting: finishes at once for a form, or returns where to send the user for OAuth.
 	 *
 	 * @since 0.2.0
@@ -182,8 +313,12 @@ final class ConnectService {
 		}
 
 		if ( AuthStrategy::FORM === $strategy->type() ) {
+			$connected = $strategy->complete( new ConnectRequest( $input ) );
+			if ( null !== $existing ) {
+				self::keeps_place( $adapter, $existing, $connected );
+			}
 			return array(
-				'accounts' => $this->store( $adapter, $strategy->complete( new ConnectRequest( $input ) ), $user_id, $account_id ),
+				'accounts' => $this->store( $adapter, $connected, $user_id, $account_id ),
 				'redirect' => '',
 			);
 		}

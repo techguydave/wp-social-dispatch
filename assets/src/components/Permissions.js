@@ -40,6 +40,7 @@ import { addQueryArgs } from '@wordpress/url';
 import { errorMessage, get, platformFacts, send } from '../api';
 import { grantLabel } from '../labels';
 import { AccountHealth } from './AccountHealth';
+import { AccountPlace } from './AccountPlace';
 import { Confirm } from './Confirm';
 import { ConnectAccount } from './ConnectAccount';
 import { useFeedback } from './Feedback';
@@ -383,6 +384,11 @@ export function AccountCard( {
 				) }
 				{ active && (
 					<>
+						<AccountPlace
+							account={ account }
+							request={ request }
+							busy={ busy }
+						/>
 						<div className="socdis-row">
 							<TextControl
 								__next40pxDefaultSize

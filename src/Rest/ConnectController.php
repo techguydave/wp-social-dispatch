@@ -15,6 +15,7 @@ use SocialDispatch\Accounts\ConnectService;
 use SocialDispatch\Adapters\AppCredentials;
 use SocialDispatch\Adapters\AuthStrategy;
 use SocialDispatch\Adapters\ConnectException;
+use SocialDispatch\Adapters\MovesWithin;
 use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\CryptoException;
@@ -122,6 +123,28 @@ final class ConnectController extends Controller {
 				),
 			)
 		);
+		// Since 2.4.0: an account changes where it posts inside its fixed place (a Discord channel in the same server).
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/accounts/(?P<id>\d+)/places',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'places' ),
+				'permission_callback' => array( $this, 'can_manage' ),
+			)
+		);
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/accounts/(?P<id>\d+)/move',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'move' ),
+				'permission_callback' => array( $this, 'can_manage' ),
+				'args'                => array(
+					'remote_id' => array( 'type' => 'string' ),
+				),
+			)
+		);
 	}
 
 	/**
@@ -152,6 +175,8 @@ final class ConnectController extends Controller {
 				),
 				'redirect_uri' => AuthStrategy::OAUTH === $strategy->type() ? ConnectService::redirect_uri( $slug ) : '',
 				'capabilities' => $adapter->capabilities()->to_array(),
+				// Since 2.4.0: the field a reconnect keeps as it is, such as a Discord account's server.
+				'fixed'        => $adapter instanceof MovesWithin ? $adapter->fixed_setting() : '',
 			);
 		}
 		return new WP_REST_Response( $out );
@@ -236,6 +261,81 @@ final class ConnectController extends Controller {
 			return new WP_Error( 'socdis_choices_failed', $e->getMessage(), array( 'status' => 422 ) );
 		}
 		return new WP_REST_Response( $found );
+	}
+
+	/**
+	 * Lists where an account may move to inside its fixed place, such as the channels of a Discord account's server.
+	 *
+	 * Counts against the same limit as connecting, because each call makes
+	 * requests to the platform with the account's credentials, which are never
+	 * returned.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error `choices` and `more`, as the connect form's lists have them; 422 with the reason when the account cannot move.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function places( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$user_id = get_current_user_id();
+		$id      = self::int_param( $request, 'id' );
+		if ( null === $this->accounts->find( $id ) ) {
+			return self::denied();
+		}
+		if ( ! $this->limiter->allow( RateLimiter::CONNECT, $user_id ) ) {
+			$this->audit->log( 'account.places', 'denied', $user_id, $id, null, null, array( 'reason' => 'rate_limited' ) );
+			return self::too_many();
+		}
+		try {
+			$found = $this->connect->places( $id );
+		} catch ( ConnectException $e ) {
+			return new WP_Error( 'socdis_places_failed', $e->getMessage(), array( 'status' => 422 ) );
+		}
+		return new WP_REST_Response( $found );
+	}
+
+	/**
+	 * Moves an account inside its fixed place, such as a Discord account to another channel of its server.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error The account as it is now; 422 with the reason when it cannot move there.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function move( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$user_id = get_current_user_id();
+		$id      = self::int_param( $request, 'id' );
+		if ( null === $this->accounts->find( $id ) ) {
+			return self::denied();
+		}
+		if ( ! $this->limiter->allow( RateLimiter::CONNECT, $user_id ) ) {
+			$this->audit->log( 'account.move', 'denied', $user_id, $id, null, null, array( 'reason' => 'rate_limited' ) );
+			return self::too_many();
+		}
+		try {
+			$this->connect->move( $id, $user_id, trim( self::string_param( $request, 'remote_id' ) ) );
+		} catch ( ConnectException $e ) {
+			$this->audit->log( 'account.move', 'error', $user_id, $id, null, null );
+			return new WP_Error( 'socdis_move_failed', $e->getMessage(), array( 'status' => 422 ) );
+		}
+		$this->resolver->flush();
+		return $this->moved( $id );
+	}
+
+	/**
+	 * Responds with an account as it is after a move, read again from storage.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param int $account_id The account.
+	 * @return WP_REST_Response|WP_Error The account and its fixed place; the uniform denial when it is gone.
+	 */
+	private function moved( int $account_id ): WP_REST_Response|WP_Error {
+		$account = $this->accounts->find( $account_id );
+		return null === $account ? self::denied() : new WP_REST_Response( $account->to_public_array() + AccountsController::place( $account, $this->registry ) );
 	}
 
 	/**

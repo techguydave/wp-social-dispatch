@@ -300,6 +300,27 @@ export function ConnectField( {
 }
 
 /**
+ * Names a place for reading: its name and ID, or its ID alone while the name is not known.
+ *
+ * @param {Object} place The account's place: `id` and `name`.
+ * @return {string} The words.
+ */
+export function placeName( place ) {
+	return place.name
+		? sprintf(
+				/* translators: 1: server name, 2: server ID. */
+				__( '%1$s (ID %2$s)', 'social-dispatch' ),
+				place.name,
+				place.id
+			)
+		: sprintf(
+				/* translators: %s: server ID. */
+				__( 'ID %s', 'social-dispatch' ),
+				place.id
+			);
+}
+
+/**
  * Shows the connect card.
  *
  * @param {Object}     props           Component props.
@@ -347,7 +368,12 @@ export function ConnectAccount( { reconnect, onDone } ) {
 	useEffect( () => {
 		if ( reconnect ) {
 			setSlug( reconnect.platform );
-			setFields( {} );
+			// A reconnect keeps the account's fixed place (a Discord account's server), so it is filled in and not offered.
+			setFields(
+				reconnect.place
+					? { [ reconnect.place.setting ]: reconnect.place.id }
+					: {}
+			);
 			setLists( {} );
 			setTyping( {} );
 			setDone( '' );
@@ -361,6 +387,13 @@ export function ConnectAccount( { reconnect, onDone } ) {
 	const platform =
 		platforms.find( ( candidate ) => candidate.slug === slug ) || null;
 	const needsApp = platform && platform.app && ! platform.app.configured;
+	const fixed =
+		reconnect &&
+		reconnect.place &&
+		platform &&
+		platform.fixed === reconnect.place.setting
+			? reconnect.place
+			: null;
 
 	/**
 	 * Runs a request, showing its error if it fails.
@@ -571,32 +604,53 @@ export function ConnectAccount( { reconnect, onDone } ) {
 				) }
 				{ platform && ! needsApp && (
 					<>
-						{ platform.fields.map( ( field ) => (
-							<ConnectField
-								key={ field.name }
-								field={ field }
-								value={ fields[ field.name ] || '' }
-								onChange={ ( value, picked ) =>
-									change( field.name, value, picked )
-								}
-								list={ lists[ field.name ] || null }
-								typing={ !! typing[ field.name ] }
-								onTyping={ ( on ) =>
-									setTyping( {
-										...typing,
-										[ field.name ]: on,
-									} )
-								}
-								canList={
-									!! field.choices &&
-									field.choices.needs.every( ( name ) =>
-										( fields[ name ] || '' ).trim()
-									)
-								}
-								busy={ busy }
-								onList={ () => readList( field ) }
-							/>
-						) ) }
+						{ platform.fields.map( ( field ) =>
+							fixed && fixed.setting === field.name ? (
+								<p
+									key={ field.name }
+									className="socdis-connect-fixed"
+								>
+									{ sprintf(
+										/* translators: 1: what the place is ("Server"), 2: its name and ID. */
+										__( '%1$s: %2$s', 'social-dispatch' ),
+										fixed.label,
+										placeName( fixed )
+									) }
+									<br />
+									<span className="socdis-muted">
+										{ __(
+											'A reconnected account stays where it is. To post somewhere else, connect a new account.',
+											'social-dispatch'
+										) }
+									</span>
+								</p>
+							) : (
+								<ConnectField
+									key={ field.name }
+									field={ field }
+									value={ fields[ field.name ] || '' }
+									onChange={ ( value, picked ) =>
+										change( field.name, value, picked )
+									}
+									list={ lists[ field.name ] || null }
+									typing={ !! typing[ field.name ] }
+									onTyping={ ( on ) =>
+										setTyping( {
+											...typing,
+											[ field.name ]: on,
+										} )
+									}
+									canList={
+										!! field.choices &&
+										field.choices.needs.every( ( name ) =>
+											( fields[ name ] || '' ).trim()
+										)
+									}
+									busy={ busy }
+									onList={ () => readList( field ) }
+								/>
+							)
+						) }
 						{ platform.auth === 'oauth2' && (
 							<p className="socdis-muted">
 								{ sprintf(
