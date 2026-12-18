@@ -50,7 +50,7 @@ use SocialDispatch\Targets\Target;
  *
  * @since 0.2.0
  * @since 2.0.0 Connects with a bot instead of a webhook, and makes events.
- * @since 2.4.0 Lists the channels the bot can post in, to pick one when connecting.
+ * @since 2.4.0 Lists the bot's servers, then a server's channels it can post in, to pick one when connecting.
  */
 final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents, ListsChoices {
 
@@ -282,13 +282,24 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents, Li
 				'required' => true,
 			),
 			array(
+				'name'     => 'guild_id',
+				'label'    => __( 'Server', 'social-dispatch' ),
+				'type'     => 'text',
+				'help'     => __( 'The server to post in, where events are made too. Choose "List servers" to pick from the servers the bot is in.', 'social-dispatch' ),
+				'required' => false,
+				'choices'  => array(
+					'needs'  => array( 'bot_token' ),
+					'button' => __( 'List servers', 'social-dispatch' ),
+				),
+			),
+			array(
 				'name'     => 'channel_id',
 				'label'    => __( 'Channel', 'social-dispatch' ),
 				'type'     => 'text',
-				'help'     => __( 'The channel messages are posted in; events are made in its server. Choose "List channels" to pick from the channels and threads the bot can post in, or type a channel ID: turn on Developer Mode in Discord (User Settings, Advanced), then right-click the channel and choose Copy Channel ID.', 'social-dispatch' ),
+				'help'     => __( 'The channel messages are posted in. Once a server is chosen, pick from its channels and threads the bot can post in, or type a channel ID: turn on Developer Mode in Discord (User Settings, Advanced), then right-click the channel and choose Copy Channel ID.', 'social-dispatch' ),
 				'required' => true,
 				'choices'  => array(
-					'needs'  => array( 'bot_token' ),
+					'needs'  => array( 'bot_token', 'guild_id' ),
 					'button' => __( 'List channels', 'social-dispatch' ),
 				),
 			),
@@ -308,7 +319,7 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents, Li
 			'steps' => array(
 				__( 'In the Discord Developer Portal, choose New Application and give it a name. Open Bot, choose Reset Token and copy the token.', 'social-dispatch' ),
 				__( 'Open OAuth2, URL Generator. Tick the "bot" scope, then the permissions View Channels, Send Messages, Send Messages in Threads, Embed Links, Attach Files, Create Events and Manage Events. Open the generated URL and add the bot to your server (you need the Manage Server permission there).', 'social-dispatch' ),
-				__( 'Paste the token below and choose "List channels", then pick the channel to post in. The list shows the text and announcement channels and the open public threads the bot can post in, on up to 10 of its servers. If a channel is missing, give the bot access to it (a private channel needs the bot added), or type its ID instead: turn on Developer Mode in Discord (User Settings, Advanced), right-click the channel and choose Copy Channel ID.', 'social-dispatch' ),
+				__( 'Paste the token below and choose "List servers", then pick the server. Its channels are listed next: the text and announcement channels and the open public threads the bot can post in. Pick the channel to post in. If a channel is missing, give the bot access to it (a private channel needs the bot added), or type its ID instead: turn on Developer Mode in Discord (User Settings, Advanced), right-click the channel and choose Copy Channel ID.', 'social-dispatch' ),
 				__( 'Connect. To post in more channels, connect an account for each with the same token.', 'social-dispatch' ),
 			),
 			'notes' => array(
@@ -358,18 +369,18 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents, Li
 	}
 
 	/**
-	 * Lists the channels and active threads the bot can post in, for the channel field.
+	 * Lists the servers the bot is in, for the server field, or one server's channels and active threads the bot can post in, for the channel field.
 	 *
 	 * @since 2.4.0
 	 *
-	 * @param string         $field   The field: only `channel_id` has a list.
-	 * @param ConnectRequest $request What was typed: the bot token.
-	 * @return array{choices: list<array{value: string, label: string, group: string}>, more: bool} The channels, under their server's name.
+	 * @param string         $field   The field: `guild_id` or `channel_id`.
+	 * @param ConnectRequest $request What was typed: the bot token, and for channels the server.
+	 * @return array{choices: list<array{value: string, label: string, group: string}>, more: bool} The servers, or the channels under their category's name.
 	 *
 	 * @throws ConnectException With a message for the user.
 	 */
 	public function choices( string $field, ConnectRequest $request ): array {
-		if ( 'channel_id' !== $field ) {
+		if ( 'guild_id' !== $field && 'channel_id' !== $field ) {
 			throw new ConnectException( esc_html__( 'That field has no list to choose from.', 'social-dispatch' ) );
 		}
 		$token = $request->input( 'bot_token' );
@@ -377,7 +388,15 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents, Li
 		if ( 1 !== preg_match( self::TOKEN, $token ) ) {
 			throw new ConnectException( esc_html__( 'That is not a Discord bot token. Copy it again from the Bot page of your application: it is a long line of letters and digits with two dots in it.', 'social-dispatch' ) );
 		}
-		return ( new ChannelList( $this->api ) )->for_bot( $token );
+		$list = new ChannelList( $this->api );
+		if ( 'guild_id' === $field ) {
+			return $list->servers( $token );
+		}
+		$server = $request->input( 'guild_id' );
+		if ( 1 !== preg_match( self::ID, $server ) ) {
+			throw new ConnectException( esc_html__( 'Choose the server first.', 'social-dispatch' ) );
+		}
+		return $list->channels( $token, $server );
 	}
 
 	/**
@@ -415,6 +434,10 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents, Li
 		$guild = Data::str( $found, 'guild_id' );
 		if ( ! $response->ok() || Data::str( $found, 'id' ) !== $channel || 1 !== preg_match( self::ID, $guild ) ) {
 			throw new ConnectException( esc_html__( 'The bot cannot see that channel. Invite the bot to the server, add it to the channel if the channel is private, and check the channel ID.', 'social-dispatch' ) );
+		}
+		$chosen = $request->input( 'guild_id' );
+		if ( '' !== $chosen && $chosen !== $guild ) {
+			throw new ConnectException( esc_html__( 'That channel is not in the chosen server. Pick the channel again from the list, or clear the server.', 'social-dispatch' ) );
 		}
 		$type = Data::int( $found, 'type' );
 		if ( in_array( $type, self::THREADS_ONLY, true ) ) {

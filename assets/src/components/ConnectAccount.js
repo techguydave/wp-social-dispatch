@@ -167,20 +167,20 @@ export function AppForm( { platform, busy, onSave } ) {
 
 /**
  * Shows one field of the connect form: a text box, or, for a field the
- * platform can list (a Discord channel, since 2.4.0), a button that reads the
+ * platform can list (a Discord server or channel, since 2.4.0), a button that reads the
  * list with what was typed, then a list to pick from. The field can always
  * be typed instead.
  *
- * @param {Object}                  props          Component props.
- * @param {Object}                  props.field    The field, as `GET /platforms` lists it.
- * @param {string}                  props.value    What the field holds.
- * @param {(value: string) => void} props.onChange Called with the new value.
- * @param {?Object}                 props.list     The list read for it: `choices` and `more`; null before one was read.
- * @param {boolean}                 props.typing   Whether the user chose to type it instead of picking.
- * @param {(on: boolean) => void}   props.onTyping Called to switch between typing and picking.
- * @param {boolean}                 props.canList  Whether the fields the list needs are filled in.
- * @param {boolean}                 props.busy     Whether a request is running.
- * @param {() => void}              props.onList   Called to read the list.
+ * @param {Object}                                   props          Component props.
+ * @param {Object}                                   props.field    The field, as `GET /platforms` lists it.
+ * @param {string}                                   props.value    What the field holds.
+ * @param {(value: string, picked: boolean) => void} props.onChange Called with the new value, and `true` when it was picked from the list.
+ * @param {?Object}                                  props.list     The list read for it: `choices` and `more`; null before one was read.
+ * @param {boolean}                                  props.typing   Whether the user chose to type it instead of picking.
+ * @param {(on: boolean) => void}                    props.onTyping Called to switch between typing and picking.
+ * @param {boolean}                                  props.canList  Whether the fields the list needs are filled in.
+ * @param {boolean}                                  props.busy     Whether a request is running.
+ * @param {() => void}                               props.onList   Called to read the list.
  * @return {Element} The field.
  */
 export function ConnectField( {
@@ -198,10 +198,21 @@ export function ConnectField( {
 	if ( picking && ! typing ) {
 		const groups = [];
 		list.choices.forEach( ( choice ) => {
-			if ( ! groups.includes( choice.group ) ) {
+			if ( choice.group && ! groups.includes( choice.group ) ) {
 				groups.push( choice.group );
 			}
 		} );
+		/**
+		 * Draws one entry of the list.
+		 *
+		 * @param {Object} choice The entry: `value` and `label`.
+		 * @return {Element} The option.
+		 */
+		const option = ( choice ) => (
+			<option key={ choice.value } value={ choice.value }>
+				{ choice.label }
+			</option>
+		);
 		return (
 			<div className="socdis-connect-choices">
 				<SelectControl
@@ -209,23 +220,19 @@ export function ConnectField( {
 					__nextHasNoMarginBottom
 					label={ field.label }
 					value={ value }
-					onChange={ onChange }
+					onChange={ ( chosen ) => onChange( chosen, true ) }
 				>
 					<option value="">
 						{ __( 'Choose from the list', 'social-dispatch' ) }
 					</option>
+					{ list.choices
+						.filter( ( choice ) => ! choice.group )
+						.map( option ) }
 					{ groups.map( ( group ) => (
 						<optgroup key={ group } label={ group }>
 							{ list.choices
 								.filter( ( choice ) => choice.group === group )
-								.map( ( choice ) => (
-									<option
-										key={ choice.value }
-										value={ choice.value }
-									>
-										{ choice.label }
-									</option>
-								) ) }
+								.map( option ) }
 						</optgroup>
 					) ) }
 				</SelectControl>
@@ -412,36 +419,56 @@ export function ConnectAccount( { reconnect, onDone } ) {
 	/**
 	 * Reads the list a field can be picked from, with what was typed.
 	 *
-	 * @param {Object} field The field, as `GET /platforms` lists it.
+	 * @param {Object} field  The field, as `GET /platforms` lists it.
+	 * @param {Object} values What was typed, when it is newer than what is shown.
 	 * @return {Promise<void>} Settles when it has finished.
 	 */
-	const readList = ( field ) =>
+	const readList = ( field, values = fields ) =>
 		run( async () => {
 			const result = await send( '/accounts/connect/choices', {
 				platform: platform.slug,
 				field: field.name,
-				fields,
+				fields: values,
 			} );
-			setLists( { ...lists, [ field.name ]: result } );
-			setTyping( { ...typing, [ field.name ]: false } );
+			setLists( ( shown ) => ( { ...shown, [ field.name ]: result } ) );
+			setTyping( ( shown ) => ( { ...shown, [ field.name ]: false } ) );
 		} );
 
 	/**
-	 * Changes a field, and forgets every list read with its old value.
+	 * Changes a field, and forgets every list read with its old value and
+	 * what was picked from it. A value picked from a list (a Discord server)
+	 * reads at once the list that needs it (that server's channels).
 	 *
-	 * @param {string} name  The field's name.
-	 * @param {string} value Its new value.
+	 * @param {string}  name   The field's name.
+	 * @param {string}  value  Its new value.
+	 * @param {boolean} picked Whether it was picked from a list.
 	 * @return {void}
 	 */
-	const change = ( name, value ) => {
-		setFields( { ...fields, [ name ]: value } );
+	const change = ( name, value, picked ) => {
 		const stale = platform.fields.filter(
 			( field ) => field.choices && field.choices.needs.includes( name )
 		);
-		if ( stale.length > 0 ) {
-			const kept = { ...lists };
-			stale.forEach( ( field ) => delete kept[ field.name ] );
-			setLists( kept );
+		const next = { ...fields, [ name ]: value };
+		stale.forEach( ( field ) => {
+			if ( lists[ field.name ] ) {
+				next[ field.name ] = '';
+			}
+		} );
+		setFields( next );
+		if ( stale.length === 0 ) {
+			return;
+		}
+		const kept = { ...lists };
+		stale.forEach( ( field ) => delete kept[ field.name ] );
+		setLists( kept );
+		if ( picked && value ) {
+			stale
+				.filter( ( field ) =>
+					field.choices.needs.every( ( need ) =>
+						( next[ need ] || '' ).trim()
+					)
+				)
+				.forEach( ( field ) => readList( field, next ) );
 		}
 	};
 
@@ -549,8 +576,8 @@ export function ConnectAccount( { reconnect, onDone } ) {
 								key={ field.name }
 								field={ field }
 								value={ fields[ field.name ] || '' }
-								onChange={ ( value ) =>
-									change( field.name, value )
+								onChange={ ( value, picked ) =>
+									change( field.name, value, picked )
 								}
 								list={ lists[ field.name ] || null }
 								typing={ !! typing[ field.name ] }

@@ -222,7 +222,7 @@ final class ConnectTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Threat 15 and backlog B1: the Discord channel list is read only for someone who manages settings, through a POST that stores nothing and never returns the token, and only for a field that has a list.
+	 * Threat 15 and backlog B1: the Discord server and channel lists are read only for someone who manages settings, through a POST that stores nothing and never returns the token, and only for a field that has a list.
 	 *
 	 * @since 2.4.0
 	 *
@@ -231,7 +231,6 @@ final class ConnectTest extends IntegrationTestCase {
 	public function test_listing_channels_returns_names_and_never_the_token(): void {
 		$wpdb = Schema::db();
 		self::$http
-			->answer( 200, array( 'id' => '111111111111111111' ) )
 			->answer(
 				200,
 				array(
@@ -241,6 +240,7 @@ final class ConnectTest extends IntegrationTestCase {
 					),
 				)
 			)
+			->answer( 200, array( 'id' => '111111111111111111' ) )
 			->answer(
 				200,
 				array(
@@ -265,7 +265,7 @@ final class ConnectTest extends IntegrationTestCase {
 			->answer( 200, array( 'threads' => array() ) );
 		$params = array(
 			'platform' => 'discord',
-			'field'    => 'channel_id',
+			'field'    => 'guild_id',
 			'fields'   => array( 'bot_token' => self::token() ),
 		);
 		$author = self::factory()->user->create( array( 'role' => 'author' ) );
@@ -279,9 +279,32 @@ final class ConnectTest extends IntegrationTestCase {
 			array(
 				'choices' => array(
 					array(
+						'value' => '222222222222222222',
+						'label' => 'Wheelers',
+						'group' => '',
+					),
+				),
+				'more'    => false,
+			),
+			$response->get_data()
+		);
+
+		$params   = array(
+			'field'  => 'channel_id',
+			'fields' => array(
+				'bot_token' => self::token(),
+				'guild_id'  => '222222222222222222',
+			),
+		) + $params;
+		$response = $this->rest( $this->admin, 'POST', '/accounts/connect/choices', $params );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				'choices' => array(
+					array(
 						'value' => '123456789012345678',
 						'label' => '#news',
-						'group' => 'Wheelers',
+						'group' => '',
 					),
 				),
 				'more'    => false,
@@ -312,7 +335,7 @@ final class ConnectTest extends IntegrationTestCase {
 		}
 		$this->assertSame( 'form', $platforms['discord']['auth'] );
 		$this->assertNull( $platforms['discord']['app'] );
-		$this->assertSame( array( 'bot_token', 'channel_id' ), array_column( self::rows( $platforms['discord']['fields'] ), 'name' ) );
+		$this->assertSame( array( 'bot_token', 'guild_id', 'channel_id' ), array_column( self::rows( $platforms['discord']['fields'] ), 'name' ) );
 		$this->assertSame( 'password', self::rows( $platforms['discord']['fields'] )[0]['type'] );
 		$this->assertSame( 2000, self::body_of( $platforms['discord']['capabilities'] )['text_limit'] );
 		$this->assertSame( 'oauth2', $platforms['fakeoauth']['auth'] );

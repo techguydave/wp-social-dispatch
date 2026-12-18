@@ -227,6 +227,37 @@ final class DiscordAdapterTest extends AdapterTestCase {
 	}
 
 	/**
+	 * Rule: a channel typed or kept from another server is refused when a server was chosen (backlog B1), and the chosen server is not needed.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @return void
+	 */
+	public function test_the_channel_must_be_in_the_chosen_server(): void {
+		$channel = array(
+			'id'       => self::CHANNEL,
+			'type'     => 0,
+			'name'     => 'news',
+			'guild_id' => self::SERVER,
+		);
+		$request = static fn ( string $server ): ConnectRequest => new ConnectRequest(
+			array(
+				'bot_token'  => self::token(),
+				'guild_id'   => $server,
+				'channel_id' => self::CHANNEL,
+			)
+		);
+		try {
+			( new DiscordAdapter( ( new FakeRequester() )->answer( 200, $channel ) ) )->complete( $request( '999999999999999999' ) );
+			$this->fail( 'A channel of another server was connected.' );
+		} catch ( ConnectException $e ) {
+			$this->assertStringContainsString( 'not in the chosen server', $e->getMessage() );
+		}
+		$http = ( new FakeRequester() )->answer( 200, $channel )->answer( 200, array( 'name' => 'Wheelers' ) );
+		$this->assertCount( 1, ( new DiscordAdapter( $http ) )->complete( $request( self::SERVER ) ) );
+	}
+
+	/**
 	 * Rule: a token Discord refuses, a channel the bot cannot see, an answer about another channel, and a channel no message can be posted in each get their own message; nothing is connected and the token is never repeated. A server whose name cannot be read still connects.
 	 *
 	 * @since 2.0.0
@@ -566,7 +597,7 @@ final class DiscordAdapterTest extends AdapterTestCase {
 		$this->assertSame( 1000, $caps->for_event()->event_description );
 		$this->assertSame( 1, $caps->for_event()->max_media );
 		$this->assertFalse( $caps->for_event()->embeds );
-		$this->assertSame( array( 'bot_token', 'channel_id' ), array_column( $adapter->fields(), 'name' ) );
+		$this->assertSame( array( 'bot_token', 'guild_id', 'channel_id' ), array_column( $adapter->fields(), 'name' ) );
 	}
 
 	/**

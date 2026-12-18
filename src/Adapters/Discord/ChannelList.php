@@ -17,7 +17,7 @@ use SocialDispatch\Adapters\Failure;
 use SocialDispatch\Http\Response;
 
 /**
- * Lists, server by server, the channels and active threads a bot may post in (backlog B1).
+ * Lists the servers a bot is in, and in one of them the channels and active threads it may post in (backlog B1).
  *
  * Discord has no call that answers "where may this bot post", so the list is
  * worked out as Discord's documentation describes ("Permissions", "Permission
@@ -42,12 +42,12 @@ final class ChannelList {
 	private const API = 'https://discord.com/api/v10/';
 
 	/**
-	 * The most servers whose channels are read, so the list stays quick.
+	 * The most servers Discord lists in one answer, which is all that is read.
 	 *
 	 * @since 2.4.0
 	 * @var int
 	 */
-	public const MAX_SERVERS = 10;
+	public const MAX_SERVERS = 200;
 
 	/**
 	 * Permission bit: everything.
@@ -116,36 +116,56 @@ final class ChannelList {
 	}
 
 	/**
-	 * Lists the channels and threads the bot may post in.
+	 * Lists the servers the bot is in, to choose one before its channels.
 	 *
 	 * @since 2.4.0
 	 *
 	 * @param string $token The bot token, already checked for its shape.
-	 * @return array{choices: list<array{value: string, label: string, group: string}>, more: bool} Channel IDs with their names, under their server's name; `more` when the bot is in more servers than are read.
+	 * @return array{choices: list<array{value: string, label: string, group: string}>, more: bool} Server IDs with their names; `more` when Discord has more than one answer holds.
 	 *
 	 * @throws ConnectException When the token is refused or Discord cannot be reached.
 	 */
-	public function for_bot( #[\SensitiveParameter] string $token ): array {
-		$headers = ServerEvents::headers( $token );
-		$me      = $this->read( 'users/@me', $headers );
-		$bot     = Data::str( $me, 'id' );
-		$servers = $this->read( 'users/@me/guilds?limit=200', $headers );
-		if ( 1 !== preg_match( self::ID, $bot ) || null === $servers ) {
+	public function servers( #[\SensitiveParameter] string $token ): array {
+		$servers = $this->read( 'users/@me/guilds?limit=' . self::MAX_SERVERS, ServerEvents::headers( $token ) );
+		if ( null === $servers ) {
 			throw new ConnectException( esc_html__( 'Discord did not say which servers the bot is in. Try again in a moment.', 'social-dispatch' ) );
 		}
-
 		$choices = array();
 		$servers = Data::rows( $servers );
-		foreach ( array_slice( $servers, 0, self::MAX_SERVERS ) as $server ) {
-			$id = Data::str( $server, 'id' );
+		foreach ( $servers as $server ) {
+			$id   = Data::str( $server, 'id' );
+			$name = Data::str( $server, 'name' );
 			if ( 1 === preg_match( self::ID, $id ) ) {
-				$name    = Data::str( $server, 'name' );
-				$choices = array_merge( $choices, $this->in_server( $id, '' === $name ? $id : $name, $bot, $headers ) );
+				$choices[] = self::choice( $id, '' === $name ? $id : $name, '' );
 			}
 		}
 		return array(
 			'choices' => $choices,
-			'more'    => count( $servers ) > self::MAX_SERVERS,
+			'more'    => count( $servers ) >= self::MAX_SERVERS,
+		);
+	}
+
+	/**
+	 * Lists the channels and threads the bot may post in on one server.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param string $token  The bot token, already checked for its shape.
+	 * @param string $server The server's ID, already checked for its shape.
+	 * @return array{choices: list<array{value: string, label: string, group: string}>, more: bool} Channel IDs with their names, under their category's name, in Discord's order; `more` is always false.
+	 *
+	 * @throws ConnectException When the token is refused, Discord cannot be reached, or the server's rights cannot be read.
+	 */
+	public function channels( #[\SensitiveParameter] string $token, string $server ): array {
+		$headers = ServerEvents::headers( $token );
+		$bot     = Data::str( $this->read( 'users/@me', $headers ), 'id' );
+		$found   = 1 === preg_match( self::ID, $bot ) ? $this->in_server( $server, $bot, $headers ) : null;
+		if ( null === $found ) {
+			throw new ConnectException( esc_html__( 'The bot\'s rights on that server could not be read. Check that the bot is still in the server, then list the channels again.', 'social-dispatch' ) );
+		}
+		return array(
+			'choices' => $found,
+			'more'    => false,
 		);
 	}
 
@@ -155,18 +175,17 @@ final class ChannelList {
 	 * @since 2.4.0
 	 *
 	 * @param string                $server  The server's ID.
-	 * @param string                $name    The server's name, the heading of its channels.
 	 * @param string                $bot     The bot's user ID.
 	 * @param array<string, string> $headers The bot's headers.
-	 * @return list<array{value: string, label: string, group: string}> The channels, in Discord's order, each followed by its threads.
+	 * @return list<array{value: string, label: string, group: string}>|null The channels, in Discord's order, each followed by its threads and under its category's name; null when the server's rights cannot be read.
 	 */
-	private function in_server( string $server, string $name, string $bot, array $headers ): array {
+	private function in_server( string $server, string $bot, array $headers ): ?array {
 		$roles    = $this->read( 'guilds/' . $server . '/roles', $headers );
 		$member   = $this->read( 'guilds/' . $server . '/members/' . $bot, $headers );
 		$channels = $this->read( 'guilds/' . $server . '/channels', $headers );
-		// A server whose rights cannot be read is left out rather than guessed at.
+		// Rights that cannot be read are not guessed at.
 		if ( null === $roles || null === $member || null === $channels ) {
-			return array();
+			return null;
 		}
 		$mine = array();
 		foreach ( Data::arr( $member, 'roles' ) as $role ) {
@@ -186,8 +205,10 @@ final class ChannelList {
 		$all = Data::rows( $channels );
 		// Categories first by their place, then channels by theirs inside them, as Discord shows them.
 		$place = array();
+		$names = array();
 		foreach ( $all as $channel ) {
 			$place[ Data::str( $channel, 'id' ) ] = Data::int( $channel, 'position' );
+			$names[ Data::str( $channel, 'id' ) ] = Data::str( $channel, 'name' );
 		}
 		usort(
 			$all,
@@ -202,8 +223,10 @@ final class ChannelList {
 				continue;
 			}
 			$title = Data::str( $channel, 'name' );
+			// Channels go under their category's name, as Discord shows them; one without a category goes under none.
+			$group = $names[ Data::str( $channel, 'parent_id' ) ] ?? '';
 			if ( in_array( Data::int( $channel, 'type' ), self::CHANNELS, true ) && 0 !== ( $rights & self::SEND_MESSAGES ) ) {
-				$out[] = self::choice( $id, '#' . $title, $name );
+				$out[] = self::choice( $id, '#' . $title, $group );
 			}
 			if ( 0 === ( $rights & self::SEND_IN_THREADS ) ) {
 				continue;
@@ -212,7 +235,7 @@ final class ChannelList {
 				$thread_id = Data::str( $thread, 'id' );
 				if ( 1 === preg_match( self::ID, $thread_id ) ) {
 					/* translators: 1: channel name, 2: thread name. */
-					$out[] = self::choice( $thread_id, sprintf( __( '#%1$s, thread "%2$s"', 'social-dispatch' ), $title, Data::str( $thread, 'name' ) ), $name );
+					$out[] = self::choice( $thread_id, sprintf( __( '#%1$s, thread "%2$s"', 'social-dispatch' ), $title, Data::str( $thread, 'name' ) ), $group );
 				}
 			}
 		}
@@ -304,7 +327,7 @@ final class ChannelList {
 	 *
 	 * @param string $id    The channel's ID.
 	 * @param string $label What to show.
-	 * @param string $group The server's name.
+	 * @param string $group The heading it goes under; empty for none.
 	 * @return array{value: string, label: string, group: string} The entry.
 	 */
 	private static function choice( string $id, string $label, string $group ): array {

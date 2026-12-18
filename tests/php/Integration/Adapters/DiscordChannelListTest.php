@@ -16,7 +16,7 @@ use SocialDispatch\Adapters\Discord\ChannelList;
 use SocialDispatch\Adapters\Discord\DiscordAdapter;
 
 /**
- * Protects backlog B1 (docs/CONNECTING-ACCOUNTS.md, "Discord", step 3): the connect form lists, server by server, the channels and open public threads the bot may post in, worked out from roles and overwrites as Discord documents them.
+ * Protects backlog B1 (docs/CONNECTING-ACCOUNTS.md, "Discord", step 3): the connect form lists the bot's servers, then in the chosen one the channels and open public threads the bot may post in, worked out from roles and overwrites as Discord documents them.
  *
  * @since 2.4.0
  * @covers \SocialDispatch\Adapters\Discord\ChannelList
@@ -129,7 +129,7 @@ final class DiscordChannelListTest extends AdapterTestCase {
 	}
 
 	/**
-	 * Queues the answers for the bot and one server.
+	 * Queues the answers for the bot's rights and channels on one server.
 	 *
 	 * @since 2.4.0
 	 *
@@ -143,15 +143,6 @@ final class DiscordChannelListTest extends AdapterTestCase {
 	private static function server( FakeRequester $http, int $everyone, int $mine, array $channels, array $threads = array() ): FakeRequester {
 		return $http
 			->answer( 200, array( 'id' => self::BOT ) )
-			->answer(
-				200,
-				array(
-					array(
-						'id'   => self::SERVER,
-						'name' => 'Wheelers',
-					),
-				)
-			)
 			->answer(
 				200,
 				array(
@@ -175,7 +166,7 @@ final class DiscordChannelListTest extends AdapterTestCase {
 	}
 
 	/**
-	 * Reads the list through the adapter, as the connect form does.
+	 * Reads a server's channels through the adapter, as the connect form does once the server is chosen.
 	 *
 	 * @since 2.4.0
 	 *
@@ -183,11 +174,19 @@ final class DiscordChannelListTest extends AdapterTestCase {
 	 * @return array{choices: list<array{value: string, label: string, group: string}>, more: bool} The list.
 	 */
 	private static function listed( FakeRequester $http ): array {
-		return ( new DiscordAdapter( $http ) )->choices( 'channel_id', new ConnectRequest( array( 'bot_token' => self::token() ) ) );
+		return ( new DiscordAdapter( $http ) )->choices(
+			'channel_id',
+			new ConnectRequest(
+				array(
+					'bot_token' => self::token(),
+					'guild_id'  => self::SERVER,
+				)
+			)
+		);
 	}
 
 	/**
-	 * Rule: only text and announcement channels the bot may view and send in are listed, with the threads it may send in under their channel, in Discord's order; overwrites apply for everyone, then the bot's roles, then the bot.
+	 * Rule: only text and announcement channels the bot may view and send in are listed, with the threads it may send in after their channel, under their category's name and in Discord's order; overwrites apply for everyone, then the bot's roles, then the bot.
 	 *
 	 * @since 2.4.0
 	 *
@@ -247,11 +246,12 @@ final class DiscordChannelListTest extends AdapterTestCase {
 			),
 			array_map( static fn ( array $choice ): array => array( $choice['value'], $choice['label'] ), $list['choices'] )
 		);
-		$this->assertSame( array( 'Wheelers' ), array_values( array_unique( array_column( $list['choices'], 'group' ) ) ) );
+		$this->assertSame( array( '', 'Club', 'Club', 'Club', 'Club' ), array_column( $list['choices'], 'group' ), 'A channel goes under its category; one without goes under none.' );
 		$this->assertSame( 'GET https://discord.com/api/v10/users/@me', $http->line( 0 ) );
-		$this->assertSame( 'GET https://discord.com/api/v10/users/@me/guilds?limit=200', $http->line( 1 ) );
-		$this->assertSame( 'GET https://discord.com/api/v10/guilds/' . self::SERVER . '/members/' . self::BOT, $http->line( 3 ) );
-		$this->assertSame( 'Bot ' . self::token(), $http->header( 5, 'Authorization' ) );
+		$this->assertSame( 'GET https://discord.com/api/v10/guilds/' . self::SERVER . '/roles', $http->line( 1 ) );
+		$this->assertSame( 'GET https://discord.com/api/v10/guilds/' . self::SERVER . '/members/' . self::BOT, $http->line( 2 ) );
+		$this->assertSame( 'Bot ' . self::token(), $http->header( 4, 'Authorization' ) );
+		$this->assertCount( 5, $http->requests, 'Only the chosen server is read.' );
 	}
 
 	/**
@@ -273,30 +273,82 @@ final class DiscordChannelListTest extends AdapterTestCase {
 	}
 
 	/**
-	 * Rule: a server whose rights cannot be read is left out rather than guessed at, and only the first servers are read, saying so.
+	 * Rule: the server list names every server the bot is in, from one request and with no heading, and says when Discord had more than one answer holds.
 	 *
 	 * @since 2.4.0
 	 *
 	 * @return void
 	 */
-	public function test_unreadable_servers_are_left_out_and_the_list_says_when_it_stopped(): void {
-		$servers = array();
-		for ( $index = 0; $index <= ChannelList::MAX_SERVERS; $index++ ) {
-			$servers[] = array(
-				'id'   => self::id( 7, $index ),
+	public function test_the_servers_are_listed_first(): void {
+		$http = ( new FakeRequester() )->answer(
+			200,
+			array(
+				array(
+					'id'   => self::SERVER,
+					'name' => 'Wheelers',
+				),
+				array(
+					'id'   => self::id( 7 ),
+					'name' => '',
+				),
+				array(
+					'id'   => 'not-an-id',
+					'name' => 'Odd',
+				),
+			)
+		);
+
+		$list = ( new DiscordAdapter( $http ) )->choices( 'guild_id', new ConnectRequest( array( 'bot_token' => self::token() ) ) );
+
+		$this->assertSame(
+			array(
+				'choices' => array(
+					array(
+						'value' => self::SERVER,
+						'label' => 'Wheelers',
+						'group' => '',
+					),
+					array(
+						'value' => self::id( 7 ),
+						'label' => self::id( 7 ),
+						'group' => '',
+					),
+				),
+				'more'    => false,
+			),
+			$list
+		);
+		$this->assertSame( array( 'GET https://discord.com/api/v10/users/@me/guilds?limit=200' ), array( $http->line( 0 ) ) );
+		$this->assertCount( 1, $http->requests );
+
+		$many = array();
+		for ( $index = 0; $index < ChannelList::MAX_SERVERS; $index++ ) {
+			$many[] = array(
+				'id'   => self::id( 8, $index % 100 ) . $index,
 				'name' => 'Server ' . $index,
 			);
 		}
-		$http = ( new FakeRequester() )->answer( 200, array( 'id' => self::BOT ) )->answer( 200, $servers );
-		for ( $index = 0; $index < ChannelList::MAX_SERVERS; $index++ ) {
-			$http->answer( 403, array( 'code' => 50001 ) )->answer( 200, array( 'roles' => array() ) )->answer( 200, array() );
-		}
-
-		$list = self::listed( $http );
-
-		$this->assertSame( array(), $list['choices'] );
+		$list = ( new DiscordAdapter( ( new FakeRequester() )->answer( 200, $many ) ) )->choices( 'guild_id', new ConnectRequest( array( 'bot_token' => self::token() ) ) );
 		$this->assertTrue( $list['more'] );
-		$this->assertCount( 2 + 3 * ChannelList::MAX_SERVERS, $http->requests, 'The server past the limit is never asked.' );
+	}
+
+	/**
+	 * Rule: a server whose rights cannot be read gets a message rather than a guess.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @return void
+	 */
+	public function test_a_server_whose_rights_cannot_be_read_says_so(): void {
+		$http = ( new FakeRequester() )
+			->answer( 200, array( 'id' => self::BOT ) )
+			->answer( 403, array( 'code' => 50001 ) )
+			->answer( 200, array( 'roles' => array() ) )
+			->answer( 200, array() );
+
+		$this->expectException( ConnectException::class );
+		$this->expectExceptionMessage( 'could not be read' );
+		self::listed( $http );
 	}
 
 	/**
@@ -311,18 +363,19 @@ final class DiscordChannelListTest extends AdapterTestCase {
 			'not a token'   => array( new FakeRequester(), 'channel_id', 'not-a-token', 'not a Discord bot token' ),
 			'another field' => array( new FakeRequester(), 'bot_token', self::token(), 'no list' ),
 			'refused'       => array( ( new FakeRequester() )->answer( 401, array( 'code' => 0 ) ), 'channel_id', self::token(), 'does not accept that bot token' ),
-			'no servers'    => array( ( new FakeRequester() )->answer( 200, array( 'id' => self::BOT ) )->answer( 500, 'oops' ), 'channel_id', self::token(), 'did not say which servers' ),
+			'no servers'    => array( ( new FakeRequester() )->answer( 500, 'oops' ), 'guild_id', self::token(), 'did not say which servers' ),
+			'no server'     => array( new FakeRequester(), 'channel_id', self::token(), 'Choose the server first' ),
 			'unreachable'   => array( ( new FakeRequester() )->fail(), 'channel_id', self::token(), '' ),
 		);
 		foreach ( $cases as $name => list( $http, $field, $token, $says ) ) {
 			try {
-				( new DiscordAdapter( $http ) )->choices( $field, new ConnectRequest( array( 'bot_token' => $token ) ) );
+				( new DiscordAdapter( $http ) )->choices( $field, new ConnectRequest( array( 'bot_token' => $token ) + ( 'no server' === $name ? array() : array( 'guild_id' => self::SERVER ) ) ) );
 				$this->fail( "$name: no exception." );
 			} catch ( ConnectException $e ) {
 				$this->assertStringContainsString( $says, $e->getMessage(), $name );
 				$this->assertStringNotContainsString( self::token(), $e->getMessage(), $name );
 			}
-			if ( in_array( $name, array( 'not a token', 'another field' ), true ) ) {
+			if ( in_array( $name, array( 'not a token', 'another field', 'no server' ), true ) ) {
 				$this->assertSame( array(), $http->requests, "$name: nothing is requested." );
 			}
 		}
