@@ -18,7 +18,8 @@ use SocialDispatch\Workflow\State;
 use SocialDispatch\Workflow\TargetStore;
 
 /**
- * Target storage. Only the Workflow changes `state`, through update_if_state().
+ * Target storage. Only the Workflow changes `state`, through update_if_state(),
+ * and only the Workflow deletes a row, through delete_if_state() (since 2.2.0).
  *
  * @since 0.2.0
  */
@@ -252,6 +253,28 @@ final class TargetRepository implements TargetStore {
 			)
 		);
 		return 1 === $updated;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 2.2.0
+	 *
+	 * @param int   $target_id The target.
+	 * @param State $expected  The state the caller saw.
+	 * @return bool Whether exactly this row was deleted.
+	 */
+	public function delete_if_state( int $target_id, State $expected ): bool {
+		$wpdb    = Schema::db();
+		$deleted = $wpdb->delete( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the WHERE on state is the atomic claim (section 5), as for an update.
+			Schema::targets(),
+			array(
+				'id'    => $target_id,
+				'state' => $expected->value,
+			),
+			array( '%d', '%s' )
+		);
+		return 1 === $deleted;
 	}
 
 	/**

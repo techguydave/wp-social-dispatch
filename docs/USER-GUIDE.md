@@ -32,14 +32,36 @@ The full rules, with a table of every state and right, are in [docs/ARCHITECTURE
 
 ## Writing, approving and sending
 
-- A post has one text, link and set of media, which every account inherits. Each account's card can override them, shows a counter against that platform's limit, and can be reset to the shared content. Media comes from the Media Library; the picker opens on a **Social Dispatch** collection of files chosen before (also a filter in the Media Library's list view). Someone who may not upload files in WordPress (a contributor, unless you changed that) has no Media Library to pick from: their social posts go out with the images the shared post already has.
+### Sharing a post
+
+A post is shared from where it is written: in the block editor from the **Social Dispatch** sidebar (the share icon in the top bar, or the **Social** row in the post's summary), on a classic edit screen from the **Social Dispatch** box. A post written for social accounts only starts under **Social Dispatch → Add Social Post**. Every one of them shows the same three things:
+
+- **Share to**: the accounts you may share to, each with a tick box. Ticking an account adds it to the post as a draft; nothing goes out yet. Unticking it takes the draft off again, after asking when you had written something for that account. Accounts the post is already on its way to, or out on, are listed first, each with a sign and where it stands (scheduled for when, waiting for approval, sent, failed).
+- **When**: **Immediately**, or a date and time from WordPress's own picker, in the site's time zone. One time serves every account you share together.
+- **One button**, which says what pressing it does: **Share now** or **Schedule** on accounts where you hold Send, **Submit for approval** where you hold only Create. With both kinds ticked, a line under it says how many go to approval first. The time you chose goes with a post that is submitted: approving it schedules it for that time. The answer says what happened on each account.
+
+Publishing a post in WordPress shares nothing by itself. The check before publishing says where the post stands with its accounts, and the step right after publishing offers the same list and button. A post can be shared before it is published; a notice then says that its link does not open for visitors yet.
+
+Problems are shown as notices above the list, each with a link to the account: an account that failed (with **Retry** where you may), a rejection with its reason, accounts that wait for your approval.
+
+### The composer
+
+A click on an account opens the composer: in a pop-up over the post you are editing, or as the post's page when you open it from **Social Posts**. The accounts are on the left, what the chosen account posts is in the middle, and how it will look there is on the right. A bar at the bottom holds **When**, **Save** and the one button.
+
+- An account posts what the post gives it (its title or text, its link and its media) until you switch on **Customise for this account**. Then it has a text, a link and media of its own, with a counter against that platform's limit, and each of them can be put back to follow the post. Switching it off again takes the account back to the post in everything. A text that is too long for the platform is named even while the switch is off.
+- A post written for social accounts has a text of its own, under **The post** at the top of the list: every account posts it unless it is customised. Such a post is saved once it has an account, and keeps at least one; to drop it altogether, move it to the trash from **Social Posts**.
+- Media comes from the Media Library; the picker opens on a **Social Dispatch** collection of files chosen before (also a filter in the Media Library's list view). Someone who may not upload files in WordPress (a contributor, unless you changed that) has no Media Library to pick from: their social posts go out with the images the shared post already has.
 - On Discord, **Send as an embed** turns the post into a card with a title, a description, a colour, the link and the first image. Title and description follow the post's title and excerpt until you change them for that account. What the card takes from the post is approved with it: if the post's title or excerpt (or, without an excerpt, its text) changes after approval, the card needs approval again. Where there is no such title or excerpt (a social post written in the plugin, or a link to another site), turning the switch on fills the card from the text you already typed: the first line becomes the title, which opens the link, and the rest the description.
-- When a platform does not take an image as it is (its type, size or shape), the account's card says so and offers **Convert**, **Make smaller** or **Crop** (preset shapes or free). The original stays untouched: a prepared copy is sent, and the card says what will be sent. A changed crop after approval needs approval again.
-- **Publish** sends, or schedules, on accounts where you hold Send, and submits for approval on accounts where you hold only Create. The answer says what happened on each account.
-- Approvers find waiting posts in **Social Posts** (the menu shows how many) and get an email. Rejecting needs a comment, which the author receives. To reject a post on every account where it waits for you at once, use **Reject the whole post** on the post's page, or **Reject** under its title in the list: one reason goes to the author for each account. Accounts where you may not reject are left as they are, and the notice says how many.
-- **Approve**, **Send**, **Publish**, a change to a live post and **Delete and repost** apply to the content on your screen. If someone changed it after you opened it, nothing is approved or sent: you are told so, the screen shows the content as it is now, and you decide again.
+- When a platform does not take an image as it is (its type, size or shape), the account says so and offers **Convert**, **Make smaller** or **Crop** (preset shapes or free), whether or not anything else is customised for it. The original stays untouched: a prepared copy is sent, and the account says what will be sent. A changed crop after approval needs approval again.
+- What you type is stored by **Save**, and by the one button before it shares. Closing the pop-up, or going back to the list, with something unsaved asks first.
+- What else can be done with an account is in its heading: the likely next step as a button (**Approve**, **Reject…**, **Reschedule…**, **Retry**, **View on** the platform), the rest under the **⋯** menu (share this account only, remove it from the post, withdraw to draft, unschedule, edit the live post, delete, delete and repost). You only see what you may do.
+
+### Approving, and after sending
+
+- Approvers find waiting posts in **Social Posts** (the menu shows how many) and get an email. On the post's page the bar at the bottom is then about what waits for them: **Approve** or **Approve all**, and **Reject…** or **Reject all…**. Rejecting needs a comment, which the author receives; rejecting on every account at once sends the one reason for each of them, and the same can be done with **Reject** under the post's title in the list. Accounts where you may not reject are left as they are, and the notice says how many.
+- **Approve**, **Share now**, **Schedule**, a change to a live post and **Delete and repost** apply to the content on your screen. If someone changed it after you opened it, nothing is approved or sent: you are told so, the screen shows the content as it is now, and you decide again.
 - A post that failed for a temporary reason is retried after 1, 5, 15, 60 and 180 minutes. If the platform refuses the login, the account is marked "needs reconnecting" and the people who manage settings are told.
-- A live post can be edited on Facebook Pages and Discord (text and link only). On Instagram, Threads and Bluesky, which cannot edit, use **Delete and repost**. A change to a live post reaches the platform a moment later, as you made it or not at all: if the content changed again in the meantime, nothing is sent and you are asked to look at it once more.
+- A live post can be edited on Facebook Pages and Discord (text and link only): choose **Edit the live post** from the account's **⋯** menu, then **Save and update the live post**. On Instagram, Threads and Bluesky, which cannot edit, use **Delete and repost**. A change to a live post reaches the platform a moment later, as you made it or not at all: if the content changed again in the meantime, nothing is sent and you are asked to look at it once more.
 - Moving a WordPress post to the trash never removes anything from a platform. Its social posts stay in **Social Posts**, with a warning, so that a live post is deleted only on purpose. The same goes for moving a social post itself to the trash.
 
 ## Settings
@@ -48,7 +70,7 @@ Under **Social Dispatch → Settings → General settings**. Like the account ch
 
 | Setting | Default | What it does |
 |---|---|---|
-| Content that can be shared | Posts | The content types whose editor gets the Social Dispatch panel. Social posts can always be shared. The content types of an events plugin are marked "events of …" ([Sharing events](EVENTS.md)). |
+| Content that can be shared | Posts | The content types whose editor gets the Social Dispatch sidebar, or on a classic edit screen the Social Dispatch box. Social posts can always be shared. The content types of an events plugin are marked "events of …" ([Sharing events](EVENTS.md)). |
 | Dates of a repeating event to keep on a platform | 4 | Between 1 and 12. Shown when an events plugin is active. |
 | Admins have full rights on all accounts | On | "Admins" are everyone who can manage these settings: the Administrator role, and super admins on a multisite network. When off, they need rights like everyone else (and can give them to themselves). |
 | Also send notifications by email | On | Notices inside WordPress are always left. |

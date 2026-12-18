@@ -159,7 +159,7 @@ final class Notifier {
 	 *
 	 * Someone who may not manage the account changed an event that is live
 	 * there. The update is theirs to approve: they send it from the event's
-	 * share screen, which the notice links to.
+	 * page on Social Posts, which the notice links to.
 	 *
 	 * @since 2.0.0
 	 *

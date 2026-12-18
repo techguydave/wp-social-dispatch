@@ -88,6 +88,9 @@ final class RestSecurityTest extends IntegrationTestCase {
 			$path = (string) preg_replace( '#^/social-dispatch/v1#', '', $route );
 			$path = str_replace( '(?P<transition>[a-z_]+)', 'approve', $path );
 			$path = str_replace( '(?P<id>\d+)', str_contains( $path, '/items/' ) ? (string) $item : (string) $target, $path );
+			// Since 2.2.0 a route can name an item and one of its targets.
+			$path = str_replace( '(?P<target>\d+)', (string) $target, $path );
+			$this->assertStringNotContainsString( '(?P<', $path, 'A new kind of address needs a value here.' );
 			foreach ( $handlers as $handler ) {
 				$this->assertIsCallable( $handler['permission_callback'] ?? null, $route . ' has no permission callback.' );
 				foreach ( array_keys( $handler['methods'] ) as $method ) {

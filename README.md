@@ -33,7 +33,7 @@ Updating from a version before 2.0.0: Discord accounts connected with a webhook 
 
 1. Open **Social Dispatch → Settings** and connect an account. Each platform's steps are in [Connecting accounts](docs/CONNECTING-ACCOUNTS.md), and the connect form shows them too.
 2. On the same screen, unfold the account and tick who may do what on it, then **Save changes**. A new account has no permissions, so nobody but people who manage the settings can use it yet.
-3. Write a post: either **Social Dispatch → Social Posts → Add Social Post** for a post that exists only on social platforms, or the **Social Dispatch** panel in the editor of a blog post.
+3. Share a post: open the **Social Dispatch** sidebar in the editor of a blog post, tick the accounts and press **Share now**. For a post that exists only on social platforms, use **Social Dispatch → Social Posts → Add Social Post**.
 4. Follow it in **Social Dispatch → Social Posts** or on the **Calendar**.
 
 The Dashboard, where the menu opens, shows a checklist of these steps until they are done. WordPress's own Dashboard also gets a **Social Dispatch** box with the same counts, the next posts to go out and anything that failed.

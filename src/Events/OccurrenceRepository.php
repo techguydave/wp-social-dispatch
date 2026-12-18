@@ -11,13 +11,48 @@ declare( strict_types = 1 );
 namespace SocialDispatch\Events;
 
 use SocialDispatch\Database\Schema;
+use SocialDispatch\Workflow\PlatformRecord;
 
 /**
  * Reads and writes `socdis_event_occurrences`.
  *
+ * Since 2.2.0 it is also what the Workflow asks before a draft is taken off
+ * its post: the rows are the plugin's only record of the events a target made.
+ *
  * @since 2.0.0
  */
-final class OccurrenceRepository {
+final class OccurrenceRepository implements PlatformRecord {
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * An event or the message beside it counts while its row names what the
+	 * platform made and does not say it was deleted there, whether it is
+	 * live or was left behind when its date went from WordPress.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @param int $target_id The target.
+	 * @return bool True while such a row exists.
+	 */
+	public function holds( int $target_id ): bool {
+		$wpdb  = Schema::db();
+		$count = $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE target_id = %d AND status <> %s AND remote_id IS NOT NULL AND remote_id <> ''", Schema::occurrences(), $target_id, OccurrenceRow::DELETED ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; asked right before a delete, so never cached.
+		return Schema::int( $count ) > 0;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 2.2.0
+	 *
+	 * @param int $target_id The target.
+	 * @return void
+	 */
+	public function forget( int $target_id ): void {
+		$wpdb = Schema::db();
+		$wpdb->delete( Schema::occurrences(), array( 'target_id' => $target_id ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+	}
 
 	/**
 	 * Every date recorded for a target.

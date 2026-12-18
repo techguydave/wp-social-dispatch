@@ -100,7 +100,7 @@ final class WorkflowTest extends TestCase {
 		$this->store    = new InMemoryTargetStore();
 		$this->auth     = new FakeAuthorizer();
 		$this->rec      = new Recorder();
-		$this->workflow = new Workflow( $this->store, $this->auth, $this->rec, $this->rec, $this->rec, $this->rec, $this->rec );
+		$this->workflow = new Workflow( $this->store, $this->auth, $this->rec, $this->rec, $this->rec, $this->rec, $this->rec, $this->rec );
 	}
 
 	/**
@@ -199,6 +199,154 @@ final class WorkflowTest extends TestCase {
 	}
 
 	/**
+	 * Rule T20 (since 2.2.0): whoever may remove a draft takes it off its item; the row and its record go, it is audited, and listeners are told.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @return void
+	 */
+	public function test_remove_takes_a_draft_off_its_item(): void {
+		$target = $this->target( State::Draft );
+		$this->auth->allow( self::AUTHOR, TargetAbility::Remove );
+
+		$outcome = $this->workflow->remove( 1, self::AUTHOR );
+
+		$this->assertTrue( $outcome->is_ok() );
+		$this->assertSame( $target, $outcome->target, 'The answer is the target as it was.' );
+		$this->assertNull( $this->store->find( 1 ) );
+		$this->assertSame( array( 1 ), $this->rec->forgotten );
+		$this->assertSame( array( array( 'target.remove', 'ok', self::AUTHOR, 1, array() ) ), $this->rec->audit );
+		$this->assertSame( array( '1:7' ), $this->rec->removals );
+		$this->assertSame( array(), $this->rec->transitions, 'A removal is no state change.' );
+		$this->assertSame( array(), $this->rec->jobs );
+	}
+
+	/**
+	 * Rule T20: a missing draft and a forbidden one get the same answer, and the refusal is audited.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @return void
+	 */
+	public function test_remove_denied_is_audited(): void {
+		$missing = $this->workflow->remove( 99, self::AUTHOR );
+		$this->assertSame( array(), $this->rec->audit );
+
+		$this->target( State::Draft );
+		// Someone who may do everything else with the draft still may not remove it.
+		$this->auth->allow( self::AUTHOR, ...array_filter( TargetAbility::cases(), static fn ( TargetAbility $ability ): bool => TargetAbility::Remove !== $ability ) );
+		// Nor does the reason for a refusal leak to them.
+		$this->rec->on_platform[1] = true;
+		$forbidden                 = $this->workflow->remove( 1, self::AUTHOR );
+
+		$this->assertEquals( $missing, $forbidden );
+		$this->assertSame( Outcome::DENIED, $forbidden->status );
+		$this->assertNull( $forbidden->reason );
+		$this->assertSame( State::Draft, $this->stored()->state );
+		$this->assertSame( array( array( 'target.remove', 'denied', self::AUTHOR, 1, array() ) ), $this->rec->audit );
+		$this->assertSame( array(), $this->rec->forgotten );
+		$this->assertSame( array(), $this->rec->removals );
+	}
+
+	/**
+	 * Rule T20: only a draft can be removed. Anything further along is withdrawn or deleted from its platform first, and "wrong state" is said only to someone who can view the target.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @return void
+	 */
+	public function test_remove_leaves_everything_but_a_draft(): void {
+		$this->auth->allow( self::AUTHOR, TargetAbility::Remove );
+		foreach ( State::cases() as $state ) {
+			if ( State::Draft === $state ) {
+				continue;
+			}
+			$this->target( $state );
+			$this->assertSame( Outcome::DENIED, $this->workflow->remove( 1, self::AUTHOR )->status, $state->value );
+			$this->assertSame( $state, $this->stored()->state );
+		}
+
+		$this->auth->allow( self::AUTHOR, TargetAbility::ViewContent );
+		foreach ( State::cases() as $state ) {
+			if ( State::Draft === $state ) {
+				continue;
+			}
+			$this->target( $state );
+			$this->assertSame( Outcome::INVALID_STATE, $this->workflow->remove( 1, self::AUTHOR )->status, $state->value );
+			$this->assertSame( $state, $this->stored()->state );
+		}
+		$this->assertSame( array(), $this->rec->audit );
+		$this->assertSame( array(), $this->rec->forgotten );
+		$this->assertSame( array(), $this->rec->removals );
+	}
+
+	/**
+	 * Rule T20 guard (threat 23): a draft whose events are still on the platform stays, so they can still be deleted from here.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @return void
+	 */
+	public function test_remove_keeps_a_draft_that_is_still_on_its_platform(): void {
+		$this->target( State::Draft );
+		$this->auth->allow( self::AUTHOR, TargetAbility::Remove );
+		$this->rec->on_platform[1] = true;
+
+		$outcome = $this->workflow->remove( 1, self::AUTHOR );
+
+		$this->assertSame( Outcome::GUARD_FAILED, $outcome->status );
+		$this->assertSame( 'still_on_platform', $outcome->reason );
+		$this->assertNull( $outcome->target );
+		$this->assertSame( State::Draft, $this->stored()->state );
+		$this->assertSame( array(), $this->rec->forgotten );
+		$this->assertSame( array(), $this->rec->removals );
+
+		// Another target's events do not hold this one.
+		$this->rec->on_platform = array( 2 => true );
+		$this->assertTrue( $this->workflow->remove( 1, self::AUTHOR )->is_ok() );
+	}
+
+	/**
+	 * Rule T20 and threat 8: a draft that another request sent or submitted first stays, and nothing is recorded or announced.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @return void
+	 */
+	public function test_remove_that_loses_the_race_changes_nothing(): void {
+		$this->target( State::Draft );
+		$this->auth->allow( self::AUTHOR, TargetAbility::Remove );
+		$this->store->lose_race = true;
+
+		$outcome = $this->workflow->remove( 1, self::AUTHOR );
+
+		$this->assertSame( Outcome::CONFLICT, $outcome->status );
+		$this->assertNull( $outcome->target );
+		$this->assertSame( State::Draft, $this->stored()->state );
+		$this->assertSame( array(), $this->rec->forgotten );
+		$this->assertSame( array(), $this->rec->audit );
+		$this->assertSame( array(), $this->rec->removals );
+	}
+
+	/**
+	 * Rule T20: the row and its record go in one transaction; when the record cannot be dropped, the draft stays.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @return void
+	 */
+	public function test_remove_rolls_back_when_the_record_stays(): void {
+		$this->target( State::Draft );
+		$this->auth->allow( self::AUTHOR, TargetAbility::Remove );
+		$this->rec->forget_throws = true;
+
+		$this->assertSame( Outcome::CONFLICT, $this->workflow->remove( 1, self::AUTHOR )->status );
+		$this->assertSame( State::Draft, $this->stored()->state );
+		$this->assertSame( array(), $this->rec->audit );
+		$this->assertSame( array(), $this->rec->removals );
+	}
+
+	/**
 	 * Rule: a missing target and a forbidden one get the same answer (uniform denial).
 	 *
 	 * @since 0.2.0
@@ -249,9 +397,10 @@ final class WorkflowTest extends TestCase {
 	}
 
 	/**
-	 * Rule T2: submitting a valid draft moves it to pending, clears an old rejection, and is audited.
+	 * Rule T2: submitting a valid draft moves it to pending, clears an old rejection and a time an earlier round left behind, and is audited.
 	 *
 	 * @since 0.2.0
+	 * @since 2.2.0 Without a wanted time, the time the target still held is cleared.
 	 *
 	 * @return void
 	 */
@@ -263,9 +412,11 @@ final class WorkflowTest extends TestCase {
 
 		$this->assertTrue( $outcome->is_ok() );
 		$this->assertSame( State::PendingApproval, $this->stored()->state );
+		$this->assertNull( $this->stored()->scheduled_at, 'Since 2.2.0: no time asked for means as soon as it is approved.' );
 		$this->assertSame(
 			array(
 				'rejection_comment' => null,
+				'scheduled_at'      => null,
 				'state'             => State::PendingApproval,
 			),
 			$this->store->last_changes
@@ -285,6 +436,46 @@ final class WorkflowTest extends TestCase {
 		);
 		$this->assertSame( array( 'submit:draft>pending_approval:7' ), $this->rec->transitions );
 		$this->assertSame( array(), $this->rec->jobs );
+	}
+
+	/**
+	 * Rule T2 (since 2.2.0): the author says when the post should go out, the time waits with the target, and the approval schedules it for then.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @return void
+	 */
+	public function test_submit_keeps_the_time_the_author_wants(): void {
+		$this->auth->allow( self::AUTHOR, TargetAbility::Submit );
+		$this->auth->allow( self::APPROVER, TargetAbility::Approve );
+		$now = $this->rec->now;
+
+		$this->target( State::Draft );
+		$this->assertTrue( $this->workflow->apply( 1, Transition::Submit, self::AUTHOR, array( 'scheduled_at' => $now + 7200 ) )->is_ok() );
+		$this->assertSame( State::PendingApproval, $this->stored()->state );
+		$this->assertSame( $now + 7200, $this->stored()->scheduled_at );
+		$this->assertSame( array(), $this->rec->jobs, 'Nothing is queued before the approval.' );
+
+		$this->assertTrue( $this->workflow->apply( 1, Transition::Approve, self::APPROVER )->is_ok() );
+		$this->assertSame( $now + 7200, $this->stored()->scheduled_at );
+		$this->assertSame( array( 'send:1:8:' . ( $now + 7200 ) ), $this->rec->jobs );
+
+		// A moment ago still counts, as for a send: a form sent right after its time is not refused.
+		$this->target( State::Draft );
+		$this->assertTrue( $this->workflow->apply( 1, Transition::Submit, self::AUTHOR, array( 'scheduled_at' => $now - Workflow::PAST_GRACE ) )->is_ok() );
+		$this->assertSame( $now - Workflow::PAST_GRACE, $this->stored()->scheduled_at );
+
+		$this->target( State::Draft );
+		$late = $this->workflow->apply( 1, Transition::Submit, self::AUTHOR, array( 'scheduled_at' => $now - Workflow::PAST_GRACE - 1 ) );
+		$this->assertSame( Outcome::GUARD_FAILED, $late->status );
+		$this->assertSame( 'time_in_past', $late->reason );
+		$this->assertSame( State::Draft, $this->stored()->state );
+		$this->assertSame( 2000000, $this->stored()->scheduled_at, 'A refused submit changes nothing.' );
+
+		// A time that is no number is no time.
+		$this->target( State::Draft );
+		$this->assertTrue( $this->workflow->apply( 1, Transition::Submit, self::AUTHOR, array( 'scheduled_at' => 'tomorrow' ) )->is_ok() );
+		$this->assertNull( $this->stored()->scheduled_at );
 	}
 
 	/**

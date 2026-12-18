@@ -7,6 +7,11 @@
  * lists the dates kept on the platform. Sending and updating run through the
  * queue and are covered by tests/php/Integration/Events.
  *
+ * Since 2.2.0 the wording of an account is behind "Customise for this
+ * account": while it is off the account takes everything from the event, and
+ * the dates, the place and what the event goes out as are shown all the
+ * same.
+ *
  * The test site has a made-up events plugin and a made-up events platform
  * (tests/e2e/mu-plugins/socdis-e2e-events.php): every "E2E events" post is an
  * event at Town Hall on 1 January 2100, weekly when its title says so.
@@ -18,8 +23,10 @@
  *
  * Events plugins mostly keep the classic edit screen, so the test site has a
  * second events type that is edited there. Rule protected: its "Social
- * Dispatch" box opens the share screen in a dialog over the event being
- * edited, never leads away from it, and shows afterwards what was shared.
+ * Dispatch" box holds the same short list as the block editor's sidebar (the
+ * accounts with a tick box each, when, and one button, since 2.2.0), opens
+ * the composer in a dialog over the event being edited, never leads away
+ * from it, and shows afterwards what was shared.
  *
  * @since 2.0.0
  */
@@ -70,6 +77,16 @@ test.describe( 'Events', () => {
 	 * @type {number}
 	 */
 	let classicId = 0;
+
+	/**
+	 * Finds an account's row in the account list.
+	 *
+	 * @param {import('@playwright/test').Page|import('@playwright/test').Locator} scope Where to look: the page, the box or a dialog.
+	 * @param {string}                                                             name  The account's label.
+	 * @return {import('@playwright/test').Locator} The row: its tick box or sign, and the button that opens its details.
+	 */
+	const rowOf = ( scope, name ) =>
+		scope.locator( '.socdis-dest' ).filter( { hasText: name } );
 
 	test.beforeAll( async ( { requestUtils } ) => {
 		await requestUtils.activatePlugin( 'social-dispatch' );
@@ -173,10 +190,32 @@ test.describe( 'Events', () => {
 			'admin.php',
 			`page=social-dispatch-posts&socdis_item=${ seriesId }`
 		);
-		await page.getByRole( 'tab', { name: label } ).click();
-		const card = page.locator( '.socdis-target' );
+		// The composer opens on the account the event is shared to: its fields in the middle, the event as the platform will show it beside them.
+		const card = page.locator( '.socdis-composer__main' );
+		const shown = page.locator(
+			'.socdis-composer__preview .socdis-event-card'
+		);
+		await expect(
+			card.getByRole( 'heading', { name: label } )
+		).toBeVisible();
 
-		// The event's own name and description are filled in; when and where come from the event.
+		// Rule: the account takes everything from the event until "Customise for this account" is switched on. When and where show all the same.
+		const custom = card.getByLabel( 'Customise for this account' );
+		await expect( custom ).not.toBeChecked();
+		await expect( card ).toContainText(
+			'gets the name, description, link and picture of the event.'
+		);
+		await expect( card.getByLabel( 'Event name' ) ).toHaveCount( 0 );
+		const dates = card.locator( '.socdis-event-dates__list li' );
+		await expect( dates ).toHaveCount( 4 );
+		await expect( dates.first() ).toContainText( 'Not made yet' );
+		await expect( card.locator( '.socdis-event-dates' ) ).toContainText(
+			'Place: Town Hall, Main Street'
+		);
+		await expect( shown ).toContainText( 'Town Hall, Main Street' );
+
+		// Switched on, the event's own name and description are filled in.
+		await custom.check();
 		await expect( card.getByLabel( 'Event name' ) ).toHaveValue(
 			/^Weekly spin/
 		);
@@ -185,30 +224,24 @@ test.describe( 'Events', () => {
 			'Sixty easy kilometres with a coffee stop.'
 		);
 		await expect( card.getByLabel( 'Routes' ) ).toBeVisible();
-		const dates = card.locator( '.socdis-event-dates__list li' );
-		await expect( dates ).toHaveCount( 4 );
-		await expect( dates.first() ).toContainText( 'Not made yet' );
-		await expect( card.locator( '.socdis-event-dates' ) ).toContainText(
-			'Place: Town Hall, Main Street'
-		);
-		await expect( card.locator( '.socdis-event-card' ) ).toContainText(
-			'Town Hall, Main Street'
-		);
 
-		// A description and routes of the account's own are stored by Save changes.
+		// A description and routes of the account's own are stored by Save.
 		await description.fill( 'Bring lights and a spare tube.' );
 		await card
 			.getByLabel( 'Routes' )
 			.fill( 'https://ridewithgps.com/routes/123 456' );
-		await expect( card.locator( '.socdis-event-card' ) ).toContainText(
-			'Bring lights and a spare tube.'
-		);
-		await page.getByRole( 'button', { name: 'Save changes' } ).click();
-		await expect( page.locator( '.components-notice' ) ).toContainText(
+		await expect( shown ).toContainText( 'Bring lights and a spare tube.' );
+		await page
+			.locator( '.socdis-bar' )
+			.getByRole( 'button', { name: 'Save', exact: true } )
+			.click();
+		await expect( page.locator( '.socdis-said' ) ).toContainText(
 			'Saved.'
 		);
+		// What is the account's own is never hidden: after a reload the switch is on and the fields are open.
 		await page.reload();
-		await page.getByRole( 'tab', { name: label } ).click();
+		await expect( custom ).toBeChecked();
+		await expect( rowOf( page, label ) ).toContainText( 'Customised' );
 		await expect( card.getByLabel( 'Event description' ) ).toHaveValue(
 			'Bring lights and a spare tube.'
 		);
@@ -228,8 +261,12 @@ test.describe( 'Events', () => {
 			'admin.php',
 			`page=social-dispatch-posts&socdis_item=${ singleId }`
 		);
-		await page.getByRole( 'tab', { name: dualLabel } ).click();
-		const card = page.locator( '.socdis-target' );
+		const card = page.locator( '.socdis-composer__main' );
+		const preview = page.locator( '.socdis-composer__preview' );
+		await expect(
+			card.getByRole( 'heading', { name: dualLabel } )
+		).toBeVisible();
+		// What the event goes out as is a setting of the account, offered whether or not anything is customised for it.
 		const choice = card.getByRole( 'radiogroup', {
 			name: 'Share this event on Fake dual as',
 		} );
@@ -238,12 +275,13 @@ test.describe( 'Events', () => {
 		await expect(
 			choice.getByRole( 'radio', { name: 'An event', exact: true } )
 		).toBeChecked();
+		await card.getByLabel( 'Customise for this account' ).check();
 		await expect( card.getByLabel( 'Event name' ) ).toHaveValue(
 			/^Club night/
 		);
 		await expect( card.getByLabel( 'Event description' ) ).toBeVisible();
 		await expect( card.getByLabel( 'Send as an embed' ) ).toHaveCount( 0 );
-		await expect( card.locator( '.socdis-event-card' ) ).toBeVisible();
+		await expect( preview.locator( '.socdis-event-card' ) ).toBeVisible();
 
 		// A message: the fields of an ordinary post, and no event.
 		await choice
@@ -254,7 +292,9 @@ test.describe( 'Events', () => {
 		);
 		await expect( card.getByLabel( 'Event description' ) ).toHaveCount( 0 );
 		await expect( card.getByLabel( 'Send as an embed' ) ).toBeVisible();
-		await expect( card.locator( '.socdis-event-card' ) ).toHaveCount( 0 );
+		await expect( preview.locator( '.socdis-event-card' ) ).toHaveCount(
+			0
+		);
 
 		// Both: the event's fields, and a text for the message beside it.
 		await choice
@@ -267,17 +307,19 @@ test.describe( 'Events', () => {
 		await card
 			.getByLabel( 'Message text' )
 			.fill( 'Join us on Thursday. Details below.' );
-		await expect( card.locator( '.socdis-event-card' ) ).toBeVisible();
-		await expect( card.locator( '.socdis-target__preview' ) ).toContainText(
+		await expect( preview.locator( '.socdis-event-card' ) ).toBeVisible();
+		await expect( preview ).toContainText(
 			'Join us on Thursday. Details below.'
 		);
 
-		await page.getByRole( 'button', { name: 'Save changes' } ).click();
-		await expect( page.locator( '.components-notice' ) ).toContainText(
+		await page
+			.locator( '.socdis-bar' )
+			.getByRole( 'button', { name: 'Save', exact: true } )
+			.click();
+		await expect( page.locator( '.socdis-said' ) ).toContainText(
 			'Saved.'
 		);
 		await page.reload();
-		await page.getByRole( 'tab', { name: dualLabel } ).click();
 		await expect(
 			choice.getByRole( 'radio', { name: 'An event and a message' } )
 		).toBeChecked();
@@ -296,44 +338,56 @@ test.describe( 'Events', () => {
 		);
 		const editing = page.url();
 		const box = page.locator( '#socdis-share' );
-		await expect( box ).toContainText( 'Not shared to any account yet.' );
+		// The box holds the short list: every account with a tick box, when, and the one button, which waits for a tick.
+		const tick = box.getByLabel( `Share to ${ label }` );
+		await expect( tick ).not.toBeChecked();
+		await expect( box ).toContainText( 'Tick the accounts to share to.' );
+		await expect(
+			box.getByRole( 'button', { name: 'Share now' } )
+		).toBeDisabled();
+		await expect( box ).toContainText(
+			'What is shared is the event as last saved.'
+		);
 
-		await box.getByRole( 'button', { name: 'Share this event' } ).click();
-		const dialog = page.getByRole( 'dialog', { name: 'Share this event' } );
+		// Ticking the account adds it as a draft, and a click on it opens the composer over the event.
+		await tick.check();
+		await expect(
+			box.getByRole( 'button', { name: 'Share now' } )
+		).toBeEnabled();
+		await rowOf( box, label )
+			.getByRole( 'button', { name: label } )
+			.click();
+		const dialog = page.getByRole( 'dialog', {
+			name: /^Share “Night ride/,
+		} );
 		await expect( dialog ).toBeVisible();
 
-		// The whole share screen is in the dialog: add the account, and its card shows the event.
-		await dialog
-			.getByLabel( 'Add an account' )
-			.selectOption( String( accountId ) );
-		await dialog
-			.getByRole( 'button', { name: 'Add', exact: true } )
-			.click();
-		const card = dialog.locator( '.socdis-target' );
-		await expect( card.getByLabel( 'Event name' ) ).toHaveValue(
+		// The account's fields are in the dialog, with the event.
+		await dialog.getByLabel( 'Customise for this account' ).check();
+		await expect( dialog.getByLabel( 'Event name' ) ).toHaveValue(
 			/^Night ride/
 		);
-		await card
+		await dialog
 			.getByLabel( 'Event description' )
 			.fill( 'Bring a rain jacket.' );
-		await dialog.getByRole( 'button', { name: 'Save changes' } ).click();
-		await expect( dialog.locator( '.components-notice' ) ).toContainText(
+		await dialog
+			.locator( '.socdis-bar' )
+			.getByRole( 'button', { name: 'Save', exact: true } )
+			.click();
+		await expect( dialog.locator( '.socdis-said' ) ).toContainText(
 			'Saved.'
 		);
 
-		// Closing leaves the person where they were, and the box now lists the account.
+		// Closing leaves the person where they were, and the box shows what was written for the account.
 		await dialog
-			.locator( '.components-modal__header' )
-			.getByRole( 'button', { name: 'Close' } )
+			.getByRole( 'button', { name: 'Close', exact: true } )
+			.first()
 			.click();
 		await expect( dialog ).toHaveCount( 0 );
 		expect( page.url() ).toBe( editing );
 		await expect( page.locator( '#title' ) ).toHaveValue( /^Night ride/ );
-		await expect( box ).toContainText( label );
-		await expect( box ).toContainText( 'Draft' );
-		await expect( box ).not.toContainText(
-			'Not shared to any account yet.'
-		);
+		await expect( tick ).toBeChecked();
+		await expect( rowOf( box, label ) ).toContainText( 'Customised' );
 	} );
 
 	test( 'saving a live event warns once about wording written for one account', async ( {
@@ -356,7 +410,11 @@ test.describe( 'Events', () => {
 			`post=${ classicId }&action=edit`
 		);
 		const box = page.locator( '#socdis-share' );
-		await expect( box ).toContainText( 'Sent' );
+		// Live, the account has a sign instead of a tick box, and its row says where it stands.
+		await expect( rowOf( box, label ) ).toContainText( 'Sent' );
+		await expect( rowOf( box, label ).getByRole( 'checkbox' ) ).toHaveCount(
+			0
+		);
 		const toast = page.locator( '.socdis-toast' );
 		await expect( toast ).toHaveCount( 0 );
 
@@ -374,17 +432,27 @@ test.describe( 'Events', () => {
 			'Your latest changes are on their way to the platform.'
 		);
 
-		// The toast leads to the wording, in the dialog over the event.
+		// The toast leads to the wording: the composer opens over the event on that account, with the fields of the live event open.
 		await toast
 			.getByRole( 'button', { name: 'Review the wording' } )
 			.click();
-		const dialog = page.getByRole( 'dialog', { name: 'Share this event' } );
-		await expect( dialog.locator( '.socdis-target' ) ).toContainText(
-			'The new details are on their way to the platform'
+		const dialog = page.getByRole( 'dialog', {
+			name: /^Share “Night ride, new start/,
+		} );
+		await expect(
+			dialog.getByRole( 'heading', { name: label } )
+		).toBeVisible();
+		await expect(
+			dialog.locator( '.socdis-composer__main' )
+		).toContainText( 'The new details are on their way to the platform' );
+		await expect( dialog.getByLabel( 'Event description' ) ).toHaveValue(
+			'Bring a rain jacket.'
 		);
 		await expect(
-			dialog.locator( '.socdis-target' ).getByLabel( 'Event description' )
-		).toHaveValue( 'Bring a rain jacket.' );
+			dialog.getByRole( 'button', {
+				name: 'Save and update the live event',
+			} )
+		).toBeVisible();
 		await expect( toast ).toHaveCount( 0 );
 
 		// It belongs to that save: looking at the event again does not bring it back.
@@ -431,15 +499,19 @@ test.describe( 'Events', () => {
 			`The wording written for ${ label } was kept as it is: update it with the new details.`
 		);
 
-		// It leads to the sidebar, where that wording is.
+		// It leads to that wording: the composer opens over the editor on the account, with the fields of the live event open.
 		await toast
 			.getByRole( 'button', { name: 'Review the wording' } )
 			.click();
+		const dialog = page.getByRole( 'dialog', {
+			name: /^Share “Weekly spin, new route/,
+		} );
 		await expect(
-			page
-				.locator( '.socdis-sidebar .socdis-target' )
-				.getByLabel( 'Event description' )
-		).toHaveValue( 'Bring lights and a spare tube.' );
+			dialog.getByRole( 'heading', { name: label } )
+		).toBeVisible();
+		await expect( dialog.getByLabel( 'Event description' ) ).toHaveValue(
+			'Bring lights and a spare tube.'
+		);
 	} );
 
 	test( 'a change by someone who may not manage the account waits for approval', async ( {
@@ -478,7 +550,7 @@ test.describe( 'Events', () => {
 			data: { post: ride.id, title: 'Sunday social ride, now at ten' },
 		} );
 
-		// The platform is not touched: the box says the change waits, and the card says who made it.
+		// The platform is not touched: the box says the change waits, and the account's details say who made it.
 		await admin.visitAdminPage(
 			'post.php',
 			`post=${ ride.id }&action=edit`
@@ -487,9 +559,18 @@ test.describe( 'Events', () => {
 		await expect( box ).toContainText(
 			'The latest changes are waiting for approval before they go to the platform.'
 		);
-		await box.getByRole( 'button', { name: 'Share this event' } ).click();
-		const dialog = page.getByRole( 'dialog', { name: 'Share this event' } );
-		const card = dialog.locator( '.socdis-target' );
+		await expect( rowOf( box, label ) ).toContainText(
+			'Sent, an update is waiting'
+		);
+		// The notice leads to the account, in the composer over the event.
+		await box
+			.locator( '.socdis-attention' )
+			.getByRole( 'button', { name: 'Open' } )
+			.click();
+		const dialog = page.getByRole( 'dialog', {
+			name: 'Share “Sunday social ride, now at ten”',
+		} );
+		const card = dialog.locator( '.socdis-composer__main' );
 		await expect( card ).toContainText(
 			'Erin Editor made the change and may not update the platform. The update is waiting for your approval.'
 		);
@@ -498,7 +579,7 @@ test.describe( 'Events', () => {
 		await card
 			.getByRole( 'button', { name: 'Approve the update' } )
 			.click();
-		await expect( dialog.locator( '.components-notice' ) ).toContainText(
+		await expect( dialog.locator( '.socdis-said' ) ).toContainText(
 			'The live post is being updated.'
 		);
 		await requestUtils.rest( {
@@ -506,7 +587,8 @@ test.describe( 'Events', () => {
 			path: '/socdis-e2e/v1/queue',
 		} );
 		await page.reload();
-		await expect( box ).toContainText( 'Sent' );
+		await expect( rowOf( box, label ) ).toContainText( 'Sent' );
 		await expect( box ).not.toContainText( 'waiting for approval' );
+		await expect( box ).not.toContainText( 'an update is waiting' );
 	} );
 } );

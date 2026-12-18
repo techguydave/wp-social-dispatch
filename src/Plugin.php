@@ -1217,7 +1217,8 @@ final class Plugin {
 				new ActionSchedulerQueue(),
 				new ContentValidator( $this->effective(), $this->content_builder(), $this->accounts(), $this->registry() ),
 				new SystemClock(),
-				new TransitionHooks()
+				new TransitionHooks(),
+				new OccurrenceRepository()
 			)
 		);
 	}

@@ -33,6 +33,7 @@ final class TruthTable {
 	 * The table's columns, in the order the document numbers them.
 	 *
 	 * @since 0.2.0
+	 * @since 2.2.0 Column 30, `remove` in `draft`.
 	 *
 	 * @return list<array{0: TargetAbility, 1: State}> Ability and state pairs.
 	 */
@@ -59,6 +60,8 @@ final class TruthTable {
 		$columns[] = array( TargetAbility::Delete, State::Sent );
 		$columns[] = array( TargetAbility::Delete, State::DeleteFailed );
 		$columns[] = array( TargetAbility::DeleteAndRepost, State::Sent );
+		// Since 2.2.0. Last, so the columns before it keep their numbers.
+		$columns[] = array( TargetAbility::Remove, State::Draft );
 		return $columns;
 	}
 
@@ -122,6 +125,7 @@ final class TruthTable {
 	 *
 	 * @since 0.2.0
 	 * @since 2.1.0 The View path, which holds the view cells Approve, Manage and Delete had of their own.
+	 * @since 2.2.0 Create also takes a draft off its item again.
 	 *
 	 * @return list<array{actions: list<Action>, needs_item_edit: bool, cells: list<string>}> The paths.
 	 */
@@ -162,6 +166,8 @@ final class TruthTable {
 					self::key( TargetAbility::Withdraw, State::Approved ),
 					self::key( TargetAbility::Withdraw, State::Scheduled ),
 					self::key( TargetAbility::Withdraw, State::Failed ),
+					// Since 2.2.0: whoever may add an account to their post may take it off again while it is still a draft (T20).
+					self::key( TargetAbility::Remove, State::Draft ),
 				),
 			),
 			// Sending a draft is a Create-style action on the item (T3 guard).

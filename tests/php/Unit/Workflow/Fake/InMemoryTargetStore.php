@@ -38,7 +38,7 @@ final class InMemoryTargetStore implements TargetStore {
 	public array $last_changes = array();
 
 	/**
-	 * When set, update_if_state() fails as if another worker won the race.
+	 * When set, update_if_state() and delete_if_state() fail as if another worker won the race.
 	 *
 	 * @since 0.2.0
 	 * @var bool
@@ -124,6 +124,24 @@ final class InMemoryTargetStore implements TargetStore {
 		// The constructor still type-checks every column at run time.
 		$this->rows[ $target_id ] = ( new \ReflectionClass( Target::class ) )->newInstanceArgs( array_values( $values ) );
 		$this->last_changes       = $changes;
+		return true;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 2.2.0
+	 *
+	 * @param int   $target_id Target.
+	 * @param State $expected  Expected state.
+	 * @return bool Whether it was deleted.
+	 */
+	public function delete_if_state( int $target_id, State $expected ): bool {
+		$row = $this->rows[ $target_id ] ?? null;
+		if ( $this->lose_race || null === $row || $row->state !== $expected ) {
+			return false;
+		}
+		unset( $this->rows[ $target_id ] );
 		return true;
 	}
 

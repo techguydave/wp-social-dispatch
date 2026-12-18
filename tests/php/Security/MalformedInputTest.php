@@ -351,7 +351,7 @@ final class MalformedInputTest extends IntegrationTestCase {
 				} elseif ( str_contains( $pattern, '/users/' ) ) {
 					$id = $admin;
 				}
-				$path = str_replace( array( '(?P<id>\d+)', '(?P<transition>[a-z_]+)' ), array( (string) $id, $transition ), $pattern );
+				$path = str_replace( array( '(?P<id>\d+)', '(?P<transition>[a-z_]+)', '(?P<target>\d+)' ), array( (string) $id, $transition, (string) $target ), $pattern );
 				$this->assertStringNotContainsString( '(?P<', $path, 'A new kind of address needs a value here.' );
 
 				$usual = array(

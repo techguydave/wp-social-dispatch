@@ -10,7 +10,8 @@
  * Since 2.0.0 "publish" takes the `content_hash` of each draft the user was
  * shown (`content_hashes`) and sends only those, and a save of the item's
  * text says what each target's content was just before it
- * (`previous_content_hashes`); see threat 6 and section 10.
+ * (`previous_content_hashes`); see threat 6 and section 10. Since 2.2.0 an
+ * account can be taken off an item again while its target is a draft (T20).
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -122,6 +123,16 @@ final class ItemsController extends Controller {
 						'required' => true,
 					),
 				),
+			)
+		);
+		// Since 2.2.0: takes an account off the item again while its target is still a draft (T20).
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/items/(?P<id>\d+)/targets/(?P<target>\d+)/remove',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'remove_target' ),
+				'permission_callback' => array( $this, 'can_use' ),
 			)
 		);
 		register_rest_route(
@@ -314,6 +325,37 @@ final class ItemsController extends Controller {
 			);
 		}
 		return $this->respond( $post->ID, true );
+	}
+
+	/**
+	 * T20: takes an account off an item again, removing its draft target.
+	 *
+	 * The opposite of add_target(), for the tick boxes of the account list:
+	 * clearing a box removes the draft with what was written for the account.
+	 * The Workflow decides: only a draft goes, only for someone who could
+	 * have added it, and never while something it made is on its platform.
+	 * The target has to be one of this item's, so the answer never tells
+	 * about a target of another item.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error The item without the target, or why not.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function remove_target( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$post   = self::item( self::int_param( $request, 'id' ) );
+		$target = $this->targets->find( self::int_param( $request, 'target' ) );
+		// Like adding an account, nothing is taken off a record that is in the trash until it is restored (threat 23).
+		if ( null === $post || null === $target || Records::item_for( $post->ID ) !== $target->item_id || null === self::item( $target->item_id ) ) {
+			return self::denied();
+		}
+		$outcome = $this->workflow->remove( $target->id, get_current_user_id() );
+		if ( ! $outcome->is_ok() ) {
+			return self::refusal( $outcome );
+		}
+		return $this->respond( $post->ID );
 	}
 
 	/**
@@ -536,6 +578,7 @@ final class ItemsController extends Controller {
 	 * Responds with an item, or the uniform denial.
 	 *
 	 * @since 0.2.0
+	 * @since 2.2.0 The item also holds `source_public`.
 	 *
 	 * @param int  $item_id The item.
 	 * @param bool $created Whether to answer 201 Created instead of 200.
@@ -587,6 +630,8 @@ final class ItemsController extends Controller {
 				'kind'               => $kind,
 				'source_id'          => $source,
 				'source_edit_url'    => $source > 0 && $can_edit ? (string) get_edit_post_link( $source, 'raw' ) : '',
+				// Since 2.2.0: whether the shared post opens for visitors, so the screens can say that its link leads nowhere yet. A social post has no page of its own to open.
+				'source_public'      => $social || $source <= 0 || is_post_publicly_viewable( $source ),
 				'is_social_post'     => $social,
 				// Since 2.0.0: whether the shared post is an event of an events plugin.
 				'is_event'           => $is_event,
@@ -637,6 +682,8 @@ final class ItemsController extends Controller {
 				'kind'               => Records::kind( $record ),
 				'source_id'          => Records::source( $record ),
 				'source_edit_url'    => '',
+				// Whatever was shared is in the trash or gone; `status` says which.
+				'source_public'      => false,
 				'is_social_post'     => false,
 				'is_event'           => false,
 				'title'              => TargetPresenter::item_title( $record ),
