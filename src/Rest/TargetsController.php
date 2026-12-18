@@ -170,6 +170,11 @@ final class TargetsController extends Controller {
 						'enum'    => array( 'target', 'post' ),
 						'default' => 'target',
 					),
+					// Since 2.4.0: leave out events that go out as events alone, as the calendar does (backlog B8).
+					'messages' => array(
+						'type'    => 'boolean',
+						'default' => false,
+					),
 					'from'     => array(
 						'type'   => 'string',
 						'format' => 'date-time',
@@ -520,6 +525,7 @@ final class TargetsController extends Controller {
 	 * @since 0.2.0
 	 * @since 1.2.0 `kind` and `group`; `item` also takes the post an attached record announces.
 	 * @since 2.0.0 A page past the last one is empty, however large its number.
+	 * @since 2.4.0 `messages`: only targets that post a message, leaving out events kept in step on a platform with no message beside them.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response `targets` (or `posts`), `total`, `pages`, `counts` by state, `all`, and `capped` when older rows were left out.
@@ -534,6 +540,7 @@ final class TargetsController extends Controller {
 		$accounts = $this->account_ids( $user_id, self::int_param( $request, 'account' ) );
 		$search   = sanitize_text_field( self::string_param( $request, 'search' ) );
 		$by_post  = 'post' === self::string_param( $request, 'group' );
+		$messages = true === $request->get_param( 'messages' );
 		$item     = self::int_param( $request, 'item' );
 		$item     = $item > 0 ? Records::item_for( $item ) : 0;
 		if ( self::int_param( $request, 'item' ) > 0 && 0 === $item ) {
@@ -553,7 +560,7 @@ final class TargetsController extends Controller {
 			$scanned += count( $batch );
 			foreach ( $batch as $target ) {
 				$before = $target->id;
-				if ( ! $this->presenter->can_view( $target, $user_id ) ) {
+				if ( ! $this->presenter->can_view( $target, $user_id ) || ( $messages && ! $this->presenter->posts_message( $target ) ) ) {
 					continue;
 				}
 				if ( $by_post ) {

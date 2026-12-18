@@ -162,6 +162,23 @@
 		}
 	}
 
+	.socdis-connect-choices {
+		margin: 0 0 16px;
+
+		.socdis-row {
+			margin-top: 8px;
+		}
+	}
+
+	.socdis-connect-fixed {
+		margin: 0 0 16px;
+	}
+
+	.socdis-place-picker {
+		margin: 0 0 16px;
+		max-width: 480px;
+	}
+
 	.socdis-connect-uri {
 		user-select: all;
 		word-break: break-all;

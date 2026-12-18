@@ -25,8 +25,10 @@ Discord is connected through a bot that you create yourself and invite to your s
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), choose **New Application** and give it a name. Open **Bot**, choose **Reset Token** and copy the token.
 2. Open **OAuth2 → URL Generator**. Tick the **bot** scope, then the permissions **View Channels**, **Send Messages**, **Send Messages in Threads**, **Embed Links**, **Attach Files**, **Create Events** and **Manage Events**. Open the generated URL and add the bot to your server (you need the Manage Server permission there).
-3. In Discord, turn on Developer Mode (**User Settings → Advanced**), right-click the channel to post in and choose **Copy Channel ID**. If the channel is private, add the bot to it first. For a forum, use the ID of one of its threads.
-4. In Social Dispatch, choose **Discord**, paste the token and the channel ID, and connect. To post in more channels, connect an account for each with the same token.
+3. In Social Dispatch, choose **Discord**, paste the token and choose **List servers**, then pick the server. Its channels are listed next, grouped by category: the text and announcement channels and the open public threads the bot can post in. Pick the channel to post in. If a channel is missing, give the bot access to it (a private channel needs the bot added to it), or type its ID instead: turn on Developer Mode in Discord (**User Settings → Advanced**), right-click the channel and choose **Copy Channel ID**. For a forum, use one of its threads.
+4. Connect. To post in more channels, connect an account for each with the same token.
+
+**Changing the channel.** An account's card in **Settings** shows its server, which stays as it is, and its channel. Choose **Change** beside the channel, pick another channel of the same server (or type its ID) and choose **Post here instead**. The account keeps its permissions, queued posts and history; posts already live stay where they were. To post in another server, connect a new account. **Reconnect** keeps the server too: only a channel of the account's own server can be picked there.
 
 Messages: 2,000 characters; up to 10 files of at most 20 MiB each, images or video; alt text up to 1,024 characters. Mentions in the text (`@everyone`, roles, users) are never triggered.
 
@@ -34,7 +36,7 @@ Events: name up to 100 characters, description up to 1,000, place up to 100; one
 
 To disconnect for good, also remove the bot from the server or reset its token.
 
-**Updating from a version before 2.0.0.** Discord accounts used to be connected with a webhook URL. Webhooks are no longer used: after the update such an account stops posting and is marked "needs reconnecting". Create the bot as above, then choose **Reconnect** on the account's row and enter the bot's token and the channel's ID. The account keeps its permissions, queued posts and history. The bot cannot change messages the webhook posted, and can delete them only if its role also has the **Manage Messages** permission. Once every account is reconnected you can delete the webhooks in Discord.
+**Updating from a version before 2.0.0.** Discord accounts used to be connected with a webhook URL. Webhooks are no longer used: after the update such an account stops posting and is marked "needs reconnecting". Create the bot as above, then choose **Reconnect** on the account's row, enter the bot's token and pick the channel. The account keeps its permissions, queued posts and history. The bot cannot change messages the webhook posted, and can delete them only if its role also has the **Manage Messages** permission. Once every account is reconnected you can delete the webhooks in Discord.
 
 ## Ride with GPS
 

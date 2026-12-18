@@ -609,10 +609,10 @@ final class Plugin {
 		$presenter = new TargetPresenter( $this->authorizer(), $this->accounts(), $this->effective(), $this->registry(), $this->event_sync() );
 
 		$controllers = array(
-			new AccountsController( $this->accounts(), $this->resolver(), $this->audit(), $this->monitor(), $limiter ),
+			new AccountsController( $this->accounts(), $this->resolver(), $this->audit(), $this->monitor(), $limiter, $this->registry() ),
 			new AuditController( $this->audit() ),
 			new ConnectController( $this->registry(), $this->connect_service(), $this->app_credentials(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
-			new GrantsController( $this->grant_service(), $this->grants(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
+			new GrantsController( $this->grant_service(), $this->grants(), $this->accounts(), $this->resolver(), $this->audit(), $limiter, $this->registry() ),
 			new SettingsController( $this->rotator(), $this->audit(), $limiter ),
 			new ItemsController( $this->workflow(), $this->targets(), $this->accounts(), $this->authorizer(), $presenter, $this->event_content() ),
 			new TargetsController( $this->workflow(), $this->targets(), $this->accounts(), $this->resolver(), $presenter, $this->audit(), $limiter, $this->notifier(), $this->authorizer() ),

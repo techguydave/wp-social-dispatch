@@ -361,6 +361,18 @@ final class EventSync {
 	}
 
 	/**
+	 * Tells whether a target posts a message, and so is more than an event kept in step.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param Target $target The target.
+	 * @return bool False only for an event that goes out as an event alone (`EventContent::posts_message()`).
+	 */
+	public function posts_message( Target $target ): bool {
+		return $this->events->posts_message( $target );
+	}
+
+	/**
 	 * What a screen shows about a target's event: its dates, and whether the platform is behind.
 	 *
 	 * @since 2.0.0

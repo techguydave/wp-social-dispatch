@@ -68,6 +68,18 @@ final class TargetPresenter {
 	}
 
 	/**
+	 * Whether a target posts a message, rather than only keeping an event in step on its platform.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param Target $target The target.
+	 * @return bool False only for an event that goes out as an event alone; true wherever events are not read.
+	 */
+	public function posts_message( Target $target ): bool {
+		return null === $this->events || $this->events->posts_message( $target );
+	}
+
+	/**
 	 * The target as the user may see it: in full, or label, platform and state only.
 	 *
 	 * @since 0.2.0

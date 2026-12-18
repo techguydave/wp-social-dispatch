@@ -166,6 +166,150 @@ export function AppForm( { platform, busy, onSave } ) {
 }
 
 /**
+ * Shows one field of the connect form: a text box, or, for a field the
+ * platform can list (a Discord server or channel, since 2.4.0), a button that reads the
+ * list with what was typed, then a list to pick from. The field can always
+ * be typed instead.
+ *
+ * @param {Object}                                   props          Component props.
+ * @param {Object}                                   props.field    The field, as `GET /platforms` lists it.
+ * @param {string}                                   props.value    What the field holds.
+ * @param {(value: string, picked: boolean) => void} props.onChange Called with the new value, and `true` when it was picked from the list.
+ * @param {?Object}                                  props.list     The list read for it: `choices` and `more`; null before one was read.
+ * @param {boolean}                                  props.typing   Whether the user chose to type it instead of picking.
+ * @param {(on: boolean) => void}                    props.onTyping Called to switch between typing and picking.
+ * @param {boolean}                                  props.canList  Whether the fields the list needs are filled in.
+ * @param {boolean}                                  props.busy     Whether a request is running.
+ * @param {() => void}                               props.onList   Called to read the list.
+ * @return {Element} The field.
+ */
+export function ConnectField( {
+	field,
+	value,
+	onChange,
+	list,
+	typing,
+	onTyping,
+	canList,
+	busy,
+	onList,
+} ) {
+	const picking = field.choices && list && list.choices.length > 0;
+	if ( picking && ! typing ) {
+		const groups = [];
+		list.choices.forEach( ( choice ) => {
+			if ( choice.group && ! groups.includes( choice.group ) ) {
+				groups.push( choice.group );
+			}
+		} );
+		/**
+		 * Draws one entry of the list.
+		 *
+		 * @param {Object} choice The entry: `value` and `label`.
+		 * @return {Element} The option.
+		 */
+		const option = ( choice ) => (
+			<option key={ choice.value } value={ choice.value }>
+				{ choice.label }
+			</option>
+		);
+		return (
+			<div className="socdis-connect-choices">
+				<SelectControl
+					__next40pxDefaultSize
+					__nextHasNoMarginBottom
+					label={ field.label }
+					value={ value }
+					onChange={ ( chosen ) => onChange( chosen, true ) }
+				>
+					<option value="">
+						{ __( 'Choose from the list', 'social-dispatch' ) }
+					</option>
+					{ list.choices
+						.filter( ( choice ) => ! choice.group )
+						.map( option ) }
+					{ groups.map( ( group ) => (
+						<optgroup key={ group } label={ group }>
+							{ list.choices
+								.filter( ( choice ) => choice.group === group )
+								.map( option ) }
+						</optgroup>
+					) ) }
+				</SelectControl>
+				{ list.more && (
+					<p className="socdis-muted">
+						{ __(
+							'Not everything could be listed. If yours is missing, type it instead.',
+							'social-dispatch'
+						) }
+					</p>
+				) }
+				<div className="socdis-row">
+					<Button variant="link" onClick={ () => onTyping( true ) }>
+						{ __( 'Type it instead', 'social-dispatch' ) }
+					</Button>
+					<Button
+						variant="link"
+						disabled={ busy || ! canList }
+						onClick={ onList }
+					>
+						{ __( 'Read the list again', 'social-dispatch' ) }
+					</Button>
+				</div>
+			</div>
+		);
+	}
+
+	return (
+		<div className="socdis-connect-choices">
+			<TextControl
+				__next40pxDefaultSize
+				__nextHasNoMarginBottom
+				label={ field.label }
+				help={ field.help }
+				type={ field.type === 'password' ? 'password' : 'text' }
+				autoComplete={
+					field.type === 'password' ? 'new-password' : 'off'
+				}
+				value={ value }
+				onChange={ onChange }
+			/>
+			{ field.choices && list && list.choices.length === 0 && (
+				<Notice status="warning" isDismissible={ false }>
+					{ __(
+						'Nothing was found that can be chosen. Check what the steps above ask for, then read the list again, or type it instead.',
+						'social-dispatch'
+					) }
+				</Notice>
+			) }
+			{ field.choices && (
+				<div className="socdis-row">
+					<Button
+						variant="secondary"
+						disabled={ busy || ! canList }
+						onClick={ picking ? () => onTyping( false ) : onList }
+					>
+						{ picking
+							? __( 'Choose from the list', 'social-dispatch' )
+							: field.choices.button }
+					</Button>
+				</div>
+			) }
+		</div>
+	);
+}
+
+/**
+ * Names a place for reading: by its name, as Discord gives it (Dave's ask 2026-12-18), never by its ID.
+ *
+ * @param {Object} place The account's place: `name`, empty while it has not been read.
+ * @return {string} The words.
+ */
+export function placeName( place ) {
+	return place.name || __( 'name not read yet', 'social-dispatch' );
+}
+
+/**
  * Shows the connect card.
  *
  * @param {Object}     props           Component props.
@@ -177,6 +321,8 @@ export function ConnectAccount( { reconnect, onDone } ) {
 	const [ platforms, setPlatforms ] = useState( null );
 	const [ slug, setSlug ] = useState( '' );
 	const [ fields, setFields ] = useState( {} );
+	const [ lists, setLists ] = useState( {} );
+	const [ typing, setTyping ] = useState( {} );
 	const [ editApp, setEditApp ] = useState( false );
 	const [ busy, setBusy ] = useState( false );
 	const [ error, setError ] = useState( '' );
@@ -211,7 +357,14 @@ export function ConnectAccount( { reconnect, onDone } ) {
 	useEffect( () => {
 		if ( reconnect ) {
 			setSlug( reconnect.platform );
-			setFields( {} );
+			// A reconnect keeps the account's fixed place (a Discord account's server), so it is filled in and not offered.
+			setFields(
+				reconnect.place
+					? { [ reconnect.place.setting ]: reconnect.place.id }
+					: {}
+			);
+			setLists( {} );
+			setTyping( {} );
 			setDone( '' );
 		}
 	}, [ reconnect ] );
@@ -223,6 +376,13 @@ export function ConnectAccount( { reconnect, onDone } ) {
 	const platform =
 		platforms.find( ( candidate ) => candidate.slug === slug ) || null;
 	const needsApp = platform && platform.app && ! platform.app.configured;
+	const fixed =
+		reconnect &&
+		reconnect.place &&
+		platform &&
+		platform.fixed === reconnect.place.setting
+			? reconnect.place
+			: null;
 
 	/**
 	 * Runs a request, showing its error if it fails.
@@ -264,6 +424,8 @@ export function ConnectAccount( { reconnect, onDone } ) {
 				return;
 			}
 			setFields( {} );
+			setLists( {} );
+			setTyping( {} );
 			setDone(
 				sprintf(
 					/* translators: %s: account name. */
@@ -275,6 +437,62 @@ export function ConnectAccount( { reconnect, onDone } ) {
 			);
 			onDone();
 		} );
+
+	/**
+	 * Reads the list a field can be picked from, with what was typed.
+	 *
+	 * @param {Object} field  The field, as `GET /platforms` lists it.
+	 * @param {Object} values What was typed, when it is newer than what is shown.
+	 * @return {Promise<void>} Settles when it has finished.
+	 */
+	const readList = ( field, values = fields ) =>
+		run( async () => {
+			const result = await send( '/accounts/connect/choices', {
+				platform: platform.slug,
+				field: field.name,
+				fields: values,
+			} );
+			setLists( ( shown ) => ( { ...shown, [ field.name ]: result } ) );
+			setTyping( ( shown ) => ( { ...shown, [ field.name ]: false } ) );
+		} );
+
+	/**
+	 * Changes a field, and forgets every list read with its old value and
+	 * what was picked from it. A value picked from a list (a Discord server)
+	 * reads at once the list that needs it (that server's channels).
+	 *
+	 * @param {string}  name   The field's name.
+	 * @param {string}  value  Its new value.
+	 * @param {boolean} picked Whether it was picked from a list.
+	 * @return {void}
+	 */
+	const change = ( name, value, picked ) => {
+		const stale = platform.fields.filter(
+			( field ) => field.choices && field.choices.needs.includes( name )
+		);
+		const next = { ...fields, [ name ]: value };
+		stale.forEach( ( field ) => {
+			if ( lists[ field.name ] ) {
+				next[ field.name ] = '';
+			}
+		} );
+		setFields( next );
+		if ( stale.length === 0 ) {
+			return;
+		}
+		const kept = { ...lists };
+		stale.forEach( ( field ) => delete kept[ field.name ] );
+		setLists( kept );
+		if ( picked && value ) {
+			stale
+				.filter( ( field ) =>
+					field.choices.needs.every( ( need ) =>
+						( next[ need ] || '' ).trim()
+					)
+				)
+				.forEach( ( field ) => readList( field, next ) );
+		}
+	};
 
 	const missing =
 		platform &&
@@ -334,6 +552,8 @@ export function ConnectAccount( { reconnect, onDone } ) {
 						onChange={ ( value ) => {
 							setSlug( value );
 							setFields( {} );
+							setLists( {} );
+							setTyping( {} );
 							setEditApp( false );
 						} }
 					/>
@@ -373,31 +593,53 @@ export function ConnectAccount( { reconnect, onDone } ) {
 				) }
 				{ platform && ! needsApp && (
 					<>
-						{ platform.fields.map( ( field ) => (
-							<TextControl
-								__next40pxDefaultSize
-								key={ field.name }
-								label={ field.label }
-								help={ field.help }
-								type={
-									field.type === 'password'
-										? 'password'
-										: 'text'
-								}
-								autoComplete={
-									field.type === 'password'
-										? 'new-password'
-										: 'off'
-								}
-								value={ fields[ field.name ] || '' }
-								onChange={ ( value ) =>
-									setFields( {
-										...fields,
-										[ field.name ]: value,
-									} )
-								}
-							/>
-						) ) }
+						{ platform.fields.map( ( field ) =>
+							fixed && fixed.setting === field.name ? (
+								<p
+									key={ field.name }
+									className="socdis-connect-fixed"
+								>
+									{ sprintf(
+										/* translators: 1: what the place is ("Server"), 2: its name and ID. */
+										__( '%1$s: %2$s', 'social-dispatch' ),
+										fixed.label,
+										placeName( fixed )
+									) }
+									<br />
+									<span className="socdis-muted">
+										{ __(
+											'A reconnected account stays where it is. To post somewhere else, connect a new account.',
+											'social-dispatch'
+										) }
+									</span>
+								</p>
+							) : (
+								<ConnectField
+									key={ field.name }
+									field={ field }
+									value={ fields[ field.name ] || '' }
+									onChange={ ( value, picked ) =>
+										change( field.name, value, picked )
+									}
+									list={ lists[ field.name ] || null }
+									typing={ !! typing[ field.name ] }
+									onTyping={ ( on ) =>
+										setTyping( {
+											...typing,
+											[ field.name ]: on,
+										} )
+									}
+									canList={
+										!! field.choices &&
+										field.choices.needs.every( ( name ) =>
+											( fields[ name ] || '' ).trim()
+										)
+									}
+									busy={ busy }
+									onList={ () => readList( field ) }
+								/>
+							)
+						) }
 						{ platform.auth === 'oauth2' && (
 							<p className="socdis-muted">
 								{ sprintf(
