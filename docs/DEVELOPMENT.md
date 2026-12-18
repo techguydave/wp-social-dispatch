@@ -136,6 +136,17 @@ app can see. Use a test Page and test Instagram account.
 Never commit credentials, `.env` files or override files. gitleaks runs in CI
 and blocks commits that contain them.
 
+## Screenshots
+
+The pictures in the README and the user documentation live in `docs/images/`, which is not part of the release ZIP. They are taken on a local WordPress 7.2 site with Events Manager and made-up sample data (a bakery's five accounts, three users with different rights, posts in every state); no real platform account is involved, and nothing is sent. Keep new ones alike:
+
+- a browser window 1280 pixels wide at twice the pixel density, with WordPress's own notices and the plugin's version line hidden;
+- a whole screen, or one part of it cut out with a little margin;
+- reduced to 256 colours (for example with Pillow's `quantize()`), which keeps a picture of an admin screen sharp at a third of the size;
+- alt text that says what the picture shows, and a file name that says which screen it is.
+
+Take them again when a screen they show changes.
+
 ## Commit messages
 
 Every commit and every pull request title follows
