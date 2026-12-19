@@ -154,11 +154,6 @@ listed in the plan"): `bin/version.php` refuses a named level or number, and a
 plan, phase list or status page never sets one. To change a version, change
 the commits before they merge.
 
-## Status page
-
-- Times on the status page and in messages to Dave are in
-  `America/New_York`, his time zone. If it changes, change it here.
-
 ## Decisions so far
 
 - WordPress 7.2+ (raised from 7.1 on 2026-12-15: 7.2 changed admin styles and is what Dave's site runs), PHP 8.2+ (lowered from 8.3 on 2026-12-14 so it runs on hosts still on 8.2; Psalm alone needs 8.3.16+, and only as a dev tool), Graph API v27.0; Action Scheduler 4.2 is the only
