@@ -1,0 +1,21 @@
+/**
+ * The loud theme's own style sheet, which it loads into every editor.
+ *
+ * @since 2.1.1
+ */
+
+body,
+.editor-styles-wrapper {
+	font-family: fantasy;
+	letter-spacing: 4px;
+}
+
+.editor-styles-wrapper p {
+	font-size: 40px;
+	margin: 50px 0;
+	text-indent: 30px;
+}
+
+.editor-styles-wrapper .wp-block {
+	max-width: 900px;
+}
