@@ -585,6 +585,30 @@ jobs:
             gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f body="${body}" --silent
           fi
 
+  # Installs this pull request's build on the site through Dispatch Dev
+  # Uploader once every check passed (send-build.yml; docs/CI.md). Not part of
+  # "CI passed": a site that is down must not block a merge. Only for a branch
+  # of this repository, as a fork's run gets no secrets; the repository
+  # variable DDUP_DEPLOY_BUILDS set to `dev` or `off` turns it off.
+  send-build:
+    name: Send the build to the site
+    needs: [package, required]
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.DDUP_DEPLOY_BUILDS != 'dev' && vars.DDUP_DEPLOY_BUILDS != 'off'
+    permissions:
+      actions: read  # Downloads the ZIP the package job uploaded.
+    # The ./ form, not $/: actionlint 1.7.12, which CI pins, refuses $/.
+    uses: ./.github/workflows/send-build.yml  # zizmor: ignore[self-repository]
+    with:
+      artifact-name: social-dispatch-${{ needs.package.outputs.version }}.zip
+    secrets:
+      DDUP_SIGNING_KEY: ${{ secrets.DDUP_SIGNING_KEY }}
+      DDUP_SITE_URL: ${{ secrets.DDUP_SITE_URL }}
+      DDUP_SITE_USER: ${{ secrets.DDUP_SITE_USER }}
+      DDUP_SITE_PASSWORD: ${{ secrets.DDUP_SITE_PASSWORD }}
+
   supply-chain:
     name: Dependency audit and licences
     runs-on: ubuntu-24.04
