@@ -592,7 +592,7 @@ jobs:
   # Uploader once every check passed (send-build.yml; docs/CI.md). Not part of
   # "CI passed": a site that is down must not block a merge. Only for a branch
   # of this repository, as a fork's run gets no secrets; the repository
-  # variable DDUP_DEPLOY_BUILDS set to `dev` or `off` turns it off.
+  # variable DDUP_DEPLOY_BUILDS set to `off` turns it off.
   send-build:
     name: Send the build to the site
     needs: [package, required]
@@ -603,7 +603,7 @@ jobs:
       needs.package.result == 'success' && needs.required.result == 'success' &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      vars.DDUP_DEPLOY_BUILDS != 'dev' && vars.DDUP_DEPLOY_BUILDS != 'off'
+      vars.DDUP_DEPLOY_BUILDS != 'off'
     permissions:
       actions: read  # Downloads the ZIP the package job uploaded.
     # The ./ form, not $/: actionlint 1.7.12, which CI pins, refuses $/.

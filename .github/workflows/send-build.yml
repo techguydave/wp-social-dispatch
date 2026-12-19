@@ -1,9 +1,9 @@
 name: Send a build to the site
 
-# Called by dev-build.yml (every merge into dev) and ci.yml (every pull
-# request from a branch of this repository, once "CI passed" passes) to sign
-# the development ZIP they uploaded and install it on the site through
-# Dispatch Dev Uploader, as release.yml does for releases. Nothing happens
+# Called by ci.yml (every pull request from a branch of this repository, once
+# "CI passed" passes) to sign the development ZIP it uploaded and install it
+# on the site through Dispatch Dev Uploader, as release.yml does for releases.
+# Builds of dev are never sent (Dave's rule, 2026-12-19). Nothing happens
 # until the DDUP_ secrets are set (docs/CI.md). Never called for a fork's pull
 # request, which gets no secrets.
 on:
