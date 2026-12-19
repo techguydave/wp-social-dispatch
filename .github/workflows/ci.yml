@@ -593,7 +593,11 @@ jobs:
   send-build:
     name: Send the build to the site
     needs: [package, required]
+    # Results are named because a job the gate allowed to be skipped (such as
+    # the WordPress jobs on a docs-only change) would otherwise skip this one too.
     if: >-
+      !cancelled() &&
+      needs.package.result == 'success' && needs.required.result == 'success' &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       vars.DDUP_DEPLOY_BUILDS != 'dev' && vars.DDUP_DEPLOY_BUILDS != 'off'
