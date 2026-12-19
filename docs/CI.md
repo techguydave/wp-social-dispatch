@@ -110,8 +110,7 @@ Builds the plugin ZIP from the merged commit, stamped
 never a GitHub Release); packages' install scripts do not run (`npm ci
 --ignore-scripts`), as in CI and the release. `X.Y.Z` is the version after the
 one on `dev` (the next patch, beta or release candidate), so WordPress treats
-the build as newer
-than the current release and older than the next. The `-dev.` stamp turns the mock platform on, so the
+the build as newer than the current release and older than the next. The `-dev.` stamp turns the mock platform on, so the
 build can be tried on a site whose `wp-config.php` cannot be edited
 (docs/DEVELOPMENT.md). It repeats no checks: the pull request's CI run already
 tested the same files, so this is one short job. Then it installs the build on
