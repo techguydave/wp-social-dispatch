@@ -1,5 +1,6 @@
 # Dev build: for every merge to `dev`, builds the plugin ZIP stamped
-# X.Y.Z-dev.<run>.g<sha> and uploads it as a workflow artifact. It is never a
+# X.Y.Z-dev.<n>.g<sha>, where <n> counts the commits on dev since the last
+# stable release (bin/version.php build-number), and uploads it as a workflow artifact. It is never a
 # GitHub Release. The -dev stamp turns the mock platform on
 # (src/Support/MockPlatform.php), so the build can be tried on a site whose
 # wp-config.php cannot be edited. Releases, betas and release candidates come
@@ -42,6 +43,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The build number counts commits back to the last stable release.
+          fetch-depth: 0
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: "8.2"
@@ -58,17 +61,20 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run build
-      - name: Build the ZIP (stamped X.Y.Z-dev.<run>.g<sha>)
+      # The workflow's run number would keep climbing across releases and
+      # counts manual re-runs; the commits on dev since the last stable release
+      # start again with each <next> version and order the builds by merge.
+      - name: Build the ZIP (stamped X.Y.Z-dev.<n>.g<sha>)
         id: zip
         env:
-          RUN_NUMBER: ${{ github.run_number }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
-          zip_path="$(bin/build-zip.sh --dev "${RUN_NUMBER}" "${COMMIT_SHA}")"
+          build_number="$(php bin/version.php build-number HEAD)"
+          zip_path="$(bin/build-zip.sh --dev "${build_number}" "${COMMIT_SHA}")"
           # The stamp is what turns the mock platform on; a build without it
           # would be indistinguishable from a release.
           version="$(sed -n -E 's/^ \* Version:[[:space:]]+([0-9A-Za-z.-]+)[[:space:]]*$/\1/p' dist/stage/social-dispatch/social-dispatch.php | head -n 1)"
-          [[ "${version}" == *-dev."${RUN_NUMBER}".g* ]] || { echo "The staged plugin is version '${version}', not a development build" >&2; exit 1; }
+          [[ "${version}" == *-dev."${build_number}".g* ]] || { echo "The staged plugin is version '${version}', not a development build" >&2; exit 1; }
           {
             echo "path=${zip_path}"
             echo "version=${version}"

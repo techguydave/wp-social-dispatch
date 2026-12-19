@@ -61,20 +61,23 @@ site.
 
 On a site whose `wp-config.php` you cannot edit, install a development build
 instead. Every merge to `dev` runs the **Dev build** workflow, which uploads
-`social-dispatch-X.Y.Z-dev.<run>.g<sha>.zip` as a workflow artifact: open
+`social-dispatch-X.Y.Z-dev.<n>.g<sha>.zip` as a workflow artifact: open
 Actions, **Dev build**, the latest run, and download it from Artifacts (you
 must be signed in to GitHub; artifacts are kept for 30 days). It is a normal
 plugin ZIP, so upload it under Plugins, Add New, Upload Plugin, and let
 WordPress replace the installed copy.
 
 The version is that of the next release, not the current one: after
-`0.2.0-beta.1` a development build is `0.2.0-beta.2-dev.<run>.g<sha>`, and
-after a stable `0.2.0` it is `0.2.1-dev.<run>.g<sha>` (`php bin/version.php
+`0.2.0-beta.1` a development build is `0.2.0-beta.2-dev.<n>.g<sha>`, and
+after a stable `0.2.0` it is `0.2.1-dev.<n>.g<sha>` (`php bin/version.php
 dev-base` prints the part before `-dev`). WordPress compares versions with
 PHP's `version_compare()`, which ranks `X-dev` below `X`, so this makes a
 development build newer than the installed release and older than the next
-one. Later development builds have a higher run number and replace earlier
-ones without a downgrade warning.
+one. `<n>` counts the commits on `dev` since the last stable release (`php
+bin/version.php build-number`), so later development builds of the same
+version have a higher number and replace earlier ones without a downgrade
+warning, and the count starts again after each stable release, when `X.Y.Z`
+moves on.
 
 A development build turns the mock platform on by itself, because its version
 carries the `-dev.` stamp. Releases, betas and release candidates never carry
@@ -287,10 +290,11 @@ of pull request, the promotion of `dev` (docs/CI.md, "Branches").
    version.
 
 Every pull request gets its own development build: CI comments on the pull
-request with a link to `social-dispatch-X.Y.Z-dev.<run>.pr<number>.<build>.g<sha>.zip`
+request with a link to `social-dispatch-X.Y.Z-dev.<n>.pr<number>.<build>.g<sha>.zip`
 (kept for 14 days), which installs like the builds described under
-"Development builds" and has the mock platform on. `<run>` is the number of
-the latest development build of `dev` when CI ran, not a counter of its own:
+"Development builds" and has the mock platform on. `<n>` is the number of
+the development build of the `dev` commit the pull request was merged onto
+(the commits on `dev` since the last stable release), not a counter of its own:
 after development build `0.2.0-beta.2-dev.11.g<sha>`, the first build of pull
 request 27 is `0.2.0-beta.2-dev.11.pr27.1.g<sha>`. WordPress ranks that above
 development build 11 and below development build 12. `<build>` counts the
