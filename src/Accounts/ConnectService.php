@@ -226,7 +226,9 @@ final class ConnectService {
 	 * The account keeps its ID, grants, targets and credentials. A label
 	 * that was the old place's name becomes the new one's; a label someone
 	 * chose stays. Posts already live stay where they are: the platform finds
-	 * each by its own address.
+	 * each by its own address. An account that is disconnected, or comes to
+	 * need a reconnect, while the platform is asked stays as it is then, and
+	 * where it was (found in the fourth review).
 	 *
 	 * @since 2.4.0
 	 *
@@ -242,15 +244,13 @@ final class ConnectService {
 		$account                      = $connection->account;
 		$moved                        = $adapter->move( $connection, $remote_id );
 		self::keeps_place( $adapter, $account, array( $moved ) );
-		$json   = wp_json_encode( $moved->credentials );
-		$secret = new Secret( false === $json ? '{}' : $json );
-		$name   = mb_substr( sanitize_text_field( $moved->remote_name ), 0, 190 );
-		try {
-			if ( ! $this->accounts->reconnect( $account_id, $moved->remote_id, $name, $secret, $account->token_expires_at, $moved->settings ) ) {
+		$name = mb_substr( sanitize_text_field( $moved->remote_name ), 0, 190 );
+		if ( ! $this->accounts->move( $account_id, $moved->remote_id, $name, $moved->settings ) ) {
+			$now = $this->accounts->find( $account_id );
+			if ( null !== $now && $now->is_active() ) {
 				throw new ConnectException( esc_html__( 'Another connected account already posts there.', 'social-dispatch' ) );
 			}
-		} catch ( CryptoException $e ) {
-			throw new ConnectException( esc_html__( 'Social Dispatch has no usable encryption key, so accounts cannot be changed. See the notice at the top of the Social Dispatch screen.', 'social-dispatch' ) );
+			throw new ConnectException( esc_html__( 'This account was disconnected, or needs reconnecting, while it was being moved, so it stays where it was.', 'social-dispatch' ) );
 		}
 		if ( $account->label === $account->remote_name ) {
 			$this->accounts->update( $account_id, $name, array() );

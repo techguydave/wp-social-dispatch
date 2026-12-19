@@ -475,6 +475,73 @@ final class ConnectTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Rule (fourth review): a disconnect, or a refused token, that lands while an account is being moved stands. The account stays as it is then, where it was, and keeps no credentials once disconnected.
+	 *
+	 * Discord is asked about the new channel before anything is written. Until
+	 * the fourth review the move then wrote the account back as active, with
+	 * the token it had read before the disconnect.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @return void
+	 */
+	public function test_a_move_never_undoes_a_disconnect(): void {
+		$accounts = Plugin::instance()->accounts();
+		$cases    = array(
+			'disconnected'      => array( '111111111111111111', Account::DISCONNECTED, static fn ( int $id ) => $accounts->disconnect( $id ) ),
+			'refused meanwhile' => array( '333333333333333333', Account::NEEDS_RECONNECT, static fn ( int $id ) => $accounts->set_status( $id, Account::NEEDS_RECONNECT ) ),
+		);
+		foreach ( $cases as $case => list( $remote_id, $status, $meanwhile ) ) {
+			$json = wp_json_encode( array( 'token' => self::token() ) );
+			$id   = $accounts->connect(
+				DiscordAdapter::SLUG,
+				$remote_id,
+				'#general in Wheelers',
+				'#general in Wheelers',
+				new Secret( false === $json ? '{}' : $json ),
+				null,
+				$this->admin,
+				array(
+					'kind'       => 'bot',
+					'guild_id'   => '222222222222222222',
+					'guild_name' => 'Wheelers',
+				)
+			);
+			self::$http
+				->meanwhile( static fn () => $meanwhile( $id ) )
+				->answer(
+					200,
+					array(
+						'id'       => '666666666666666666',
+						'type'     => 0,
+						'name'     => 'events',
+						'guild_id' => '222222222222222222',
+					)
+				)
+				->answer( 200, array( 'name' => 'Wheelers' ) );
+
+			$moved = $this->rest( $this->admin, 'POST', "/accounts/{$id}/move", array( 'remote_id' => '666666666666666666' ) );
+
+			$this->assertSame( 422, $moved->get_status(), $case );
+			$this->assertStringContainsString( 'while it was being moved', Data::str( self::body( $moved ), 'message' ), $case );
+			$now = $accounts->find( $id );
+			$this->assertNotNull( $now );
+			$this->assertSame( $status, $now->status, $case );
+			$this->assertSame( $remote_id, $now->remote_id, $case . ': it stays where it was.' );
+			$this->assertSame( '#general in Wheelers', $now->label, $case );
+			$this->assertSame( Account::DISCONNECTED === $status, ! array_key_exists( $id, $accounts->stored_credentials() ), $case . ': a disconnected account keeps no credentials.' );
+			$this->assertNotContains(
+				array(
+					'event'  => 'account.move',
+					'result' => 'ok',
+				),
+				$this->audit_events(),
+				$case
+			);
+		}
+	}
+
+	/**
 	 * Section 9: the platform list says how each platform connects, and for OAuth the exact callback URL to register.
 	 *
 	 * @since 0.2.0

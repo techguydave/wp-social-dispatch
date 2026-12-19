@@ -84,6 +84,7 @@ final class AccountMonitor {
 	 * account, so the account stays usable and the error is only recorded.
 	 *
 	 * @since 0.2.0
+	 * @since 2.4.0 A disconnect made while the platform is asked stands, and is not recorded as a recovery.
 	 *
 	 * @param int $account_id The account.
 	 * @return Account|null The account after the check; null when it does not exist.
@@ -113,7 +114,10 @@ final class AccountMonitor {
 			if ( Account::NEEDS_RECONNECT === $account->status ) {
 				// The platform accepts the credentials again, so whatever made it refuse them has passed.
 				$this->accounts->set_status( $account_id, Account::ACTIVE );
-				$this->audit->log( 'account.recovered', 'ok', 0, $account_id, null, null );
+				// Unless someone disconnected the account while the platform was asked: that stands (found in the fourth review).
+				if ( true === $this->accounts->find( $account_id )?->is_active() ) {
+					$this->audit->log( 'account.recovered', 'ok', 0, $account_id, null, null );
+				}
 			}
 			return $this->accounts->find( $account_id );
 		}
@@ -135,6 +139,7 @@ final class AccountMonitor {
 	 * every later failure of the same account.
 	 *
 	 * @since 0.2.0
+	 * @since 2.4.0 Tells nobody when the account was disconnected meanwhile.
 	 *
 	 * @param int         $account_id The account.
 	 * @param string      $reason     User-safe reason; scrubbed again here.
@@ -152,7 +157,8 @@ final class AccountMonitor {
 		$this->audit->log( 'account.needs_reconnect', 'error', 0, $account_id, $target?->id, $target?->item_id, array( 'reason' => $reason ) );
 
 		$after = $this->accounts->find( $account_id );
-		if ( null === $after || ! $account->is_active() ) {
+		// Told once per outage, and not at all when the account was disconnected while the platform was asked (found in the fourth review).
+		if ( null === $after || ! $account->is_active() || Account::NEEDS_RECONNECT !== $after->status ) {
 			return;
 		}
 

@@ -272,7 +272,13 @@ final class AccountRepository {
 	/**
 	 * Replaces an account's credentials, for example after a token refresh.
 	 *
+	 * Nothing is stored for a disconnected account. A platform renews a
+	 * token in the middle of a job or a check, so a disconnect can land while
+	 * the new token is on its way; the check is part of the write, and the
+	 * disconnect's wiped credentials stay wiped (found in the fourth review).
+	 *
 	 * @since 0.2.0
+	 * @since 2.4.0 Stores nothing for a disconnected account.
 	 *
 	 * @param int      $account_id  The account.
 	 * @param Secret   $credentials JSON credentials.
@@ -281,16 +287,16 @@ final class AccountRepository {
 	 * @throws CryptoException When no encryption key is configured; nothing is stored then.
 	 */
 	public function save_credentials( int $account_id, Secret $credentials, ?int $expires_at ): void {
-		$wpdb = Schema::db();
-		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
-			Schema::accounts(),
-			array(
-				'credentials'      => $this->cipher->encrypt( $credentials, Cipher::account_binding( $account_id ) ),
-				'token_expires_at' => Schema::to_datetime( $expires_at ),
-				'updated_at'       => Schema::to_datetime( time() ),
-			),
-			array( 'id' => $account_id )
-		);
+		$wpdb    = Schema::db();
+		$sealed  = $this->cipher->encrypt( $credentials, Cipher::account_binding( $account_id ) );
+		$expires = Schema::to_datetime( $expires_at );
+		$now     = Schema::to_datetime( time() );
+		if ( null === $expires ) {
+			// The placeholders of prepare() cannot write NULL.
+			$wpdb->query( $wpdb->prepare( 'UPDATE %i SET credentials = %s, token_expires_at = NULL, updated_at = %s WHERE id = %d AND status <> %s', Schema::accounts(), $sealed, $now, $account_id, Account::DISCONNECTED ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the condition is what keeps a disconnect made meanwhile.
+		} else {
+			$wpdb->query( $wpdb->prepare( 'UPDATE %i SET credentials = %s, token_expires_at = %s, updated_at = %s WHERE id = %d AND status <> %s', Schema::accounts(), $sealed, $expires, $now, $account_id, Account::DISCONNECTED ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the condition is what keeps a disconnect made meanwhile.
+		}
 		unset( $this->cache[ $account_id ] );
 	}
 
@@ -340,6 +346,53 @@ final class AccountRepository {
 	}
 
 	/**
+	 * Moves an active account to another platform-side ID inside its fixed place, such as a Discord account to another channel of its server.
+	 *
+	 * Only the platform-side ID, name and settings change: the account keeps
+	 * its ID, grants, targets, credentials and status (`Adapters\MovesWithin`).
+	 * The platform is asked about the new place before this runs, which takes
+	 * a while, so the write happens only while the account is still active: a
+	 * disconnect, or a refused token that left the account needing a
+	 * reconnect, made in the meantime stands (found in the fourth review).
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param int                  $account_id  The account.
+	 * @param string               $remote_id   The new platform-side ID.
+	 * @param string               $remote_name Platform-side display name.
+	 * @param array<string, mixed> $settings    Settings the platform's answer supplies; settings not named keep their value.
+	 * @return bool Whether the account is now active at that ID: false when it is missing or no longer active, or another account already uses the ID.
+	 */
+	public function move( int $account_id, string $remote_id, string $remote_name, array $settings ): bool {
+		$wpdb    = Schema::db();
+		$account = $this->find( $account_id );
+		if ( null === $account ) {
+			return false;
+		}
+		$taken = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM %i WHERE platform = %s AND remote_id = %s AND id <> %d', Schema::accounts(), $account->platform, $remote_id, $account_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
+		if ( $taken > 0 ) {
+			return false;
+		}
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the WHERE on status is what keeps a disconnect made meanwhile.
+			Schema::accounts(),
+			array(
+				'remote_id'   => $remote_id,
+				'remote_name' => $remote_name,
+				'settings'    => wp_json_encode( array_merge( $account->settings, $settings ) ),
+				'updated_at'  => Schema::to_datetime( time() ),
+			),
+			array(
+				'id'     => $account_id,
+				'status' => Account::ACTIVE,
+			)
+		);
+		unset( $this->cache[ $account_id ] );
+		// Read again rather than trust the count: a write that changes nothing counts no row.
+		$now = $this->find( $account_id );
+		return null !== $now && $now->is_active() && $now->remote_id === $remote_id;
+	}
+
+	/**
 	 * Stores what the last platform call or health check learned about an account.
 	 *
 	 * @since 0.2.0
@@ -368,7 +421,13 @@ final class AccountRepository {
 	/**
 	 * Changes an account's status, for example to needs_reconnect after an auth failure.
 	 *
+	 * A disconnected account keeps its status: only a reconnect brings it back
+	 * (section 3). Whoever calls this read the account before asking its
+	 * platform, which takes a while, so the check is part of the write itself
+	 * and a disconnect made in the meantime stands (found in the fourth review).
+	 *
 	 * @since 0.2.0
+	 * @since 2.4.0 Leaves a disconnected account as it is.
 	 *
 	 * @param int    $account_id The account.
 	 * @param string $status     Account::ACTIVE or Account::NEEDS_RECONNECT.
@@ -379,14 +438,7 @@ final class AccountRepository {
 		if ( ! in_array( $status, array( Account::ACTIVE, Account::NEEDS_RECONNECT ), true ) ) {
 			return;
 		}
-		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table.
-			Schema::accounts(),
-			array(
-				'status'     => $status,
-				'updated_at' => Schema::to_datetime( time() ),
-			),
-			array( 'id' => $account_id )
-		);
+		$wpdb->query( $wpdb->prepare( 'UPDATE %i SET status = %s, updated_at = %s WHERE id = %d AND status <> %s', Schema::accounts(), $status, Schema::to_datetime( time() ), $account_id, Account::DISCONNECTED ) ?? '' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table; the condition is what keeps a disconnect made meanwhile.
 		unset( $this->cache[ $account_id ] );
 	}
 
