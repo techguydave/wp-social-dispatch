@@ -224,8 +224,8 @@ secrets are set, so a repository without them releases exactly as before.
   If the site already holds a newer dev or PR build, the job passes with a
   warning and the release is not installed: turn on "Allow older versions" on
   the site and re-run it to install it anyway.
-- Dev and PR builds go to the same site with the same settings:
-  `send-build.yml` below.
+- Pull request builds go to the same site with the same settings:
+  `send-build.yml` below. Builds of `dev` are never sent.
 
 Beta and release-candidate tags (for example `v0.2.0-beta.1`, `v1.0.0-rc.1`)
 go through exactly the same steps and ship the same assets (ZIP, SBOM,
@@ -234,14 +234,15 @@ pre-release, so GitHub does not show it as "Latest" and
 `releases/latest` keeps pointing at the last final release.
 `docs/DEVELOPMENT.md` has the steps for cutting one.
 
-### `send-build.yml`: called by `dev-build.yml` and `ci.yml`
+### `send-build.yml`: called by `ci.yml`
 
-Installs each dev build, and each build of a pull request from a branch of
-this repository, on the site through Dispatch Dev Uploader, with the settings
+Installs each build of a pull request from a branch of this repository on the
+site through Dispatch Dev Uploader, with the settings
 of the table above. It does nothing until those are set.
 
-- `dev-build.yml` calls it after every build of `dev`; `ci.yml` calls it
-  (job "Send the build to the site") once "CI passed" has passed, so a build
+- Only pull request builds, betas and stable releases go to the site; builds
+  of `dev` (`dev-build.yml`) never do (Dave's rule, 2026-12-19). `ci.yml`
+  calls it (job "Send the build to the site") once "CI passed" has passed, so a build
   that fails a check never goes out. That job is not part of "CI passed": a
   site that is down does not block a merge. Pull requests from forks get no
   secrets and are never sent; Dependabot's runs get no Actions secrets either,
@@ -262,8 +263,8 @@ of the table above. It does nothing until those are set.
 - The secret key reaches a job in a `pull_request` run. Anyone who can push a
   branch here could already read the repository's secrets with a workflow of
   their own, so this gives nobody new access; forks get nothing.
-- The repository variable `DDUP_DEPLOY_BUILDS`: `dev` sends dev builds only,
-  `off` sends no builds. No variable sends both.
+- The repository variable `DDUP_DEPLOY_BUILDS` set to `off` sends no pull
+  request builds. Any other value, or none, sends them.
 
 ## Checks that need a public repository
 
