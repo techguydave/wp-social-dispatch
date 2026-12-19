@@ -109,7 +109,8 @@ next patch, beta or release candidate), so WordPress treats the build as newer
 than the current release and older than the next. The `-dev.` stamp turns the mock platform on, so the
 build can be tried on a site whose `wp-config.php` cannot be edited
 (docs/DEVELOPMENT.md). It repeats no checks: the pull request's CI run already
-tested the same files, so this is one short job.
+tested the same files, so this is one short job. Packages' install scripts do
+not run (`npm ci --ignore-scripts`), as in CI and the release.
 
 ### `codeql.yml`: pushes, pull requests, weekly
 
@@ -160,7 +161,9 @@ itself, on the commit it built.
    `-beta.N` or `-rc.N`, that the version is greater than every existing
    release tag, and that `CHANGELOG.md` has a section for it with content.
 2. Builds the ZIP from the tagged commit (`bin/build-zip.sh`), then runs gitleaks
-   on its contents.
+   on its contents. Packages' install scripts do not run (`npm ci
+   --ignore-scripts`), exactly as the Package job builds each pull request's
+   ZIP, so no dependency can change what ships while it is installed.
 3. Writes a CycloneDX SBOM (settings in `.github/syft.yaml`) and fails unless
    it lists every Composer package in the ZIP (`bin/check-sbom.sh`; the CI
    package job runs the same check on every pull request). Then writes
@@ -181,7 +184,7 @@ one of the Dispatch plugins through one REST route, only when the ZIP is signed
 with the key set on the site for that plugin. Nothing here runs until the
 secrets are set, so a repository without them releases exactly as before.
 
-| Setting (Settings > Secrets and variables > Actions) | Kind | What it is |
+| Setting | Kind | What it is |
 |---|---|---|
 | `DDUP_SIGNING_KEY` | Secret | The base64 secret key from the uploader's `keygen.php`. Its public key goes on the site under Tools > Dispatch Dev Uploader |
 | `DDUP_SITE_URL` | Secret | The site's address, `https://` only |
@@ -193,6 +196,16 @@ secrets are set, so a repository without them releases exactly as before.
   runs no code from the repository or a package registry. The signature covers
   the slug and the ZIP's SHA-256, so it cannot be used for another plugin or
   another ZIP.
+- The `sign` and `deploy` jobs run in the `release` environment. Keep the four
+  secrets there (Settings > Environments > release > Environment secrets) and
+  let only `dev` and `main` use it (Deployment branches and tags > Selected
+  branches and tags, with the branches `dev` and `main` and no tag), then
+  delete the repository secrets of the same names. A workflow pushed on any
+  other branch, or a release started by a pushed tag, then cannot read them: a
+  tag-pushed release is published without a signature and is not sent to the
+  site. While repository secrets of those names exist they are used as
+  before, so nothing changes until they are moved. The variable stays a
+  repository variable.
 - The `deploy` job runs after the release is published. If the site refuses
   (an older version than the one installed, a wrong password, a key that does
   not match), the job fails with the site's answer and the release stays

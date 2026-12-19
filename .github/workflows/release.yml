@@ -152,9 +152,13 @@ jobs:
             echo "tag=${TAG}"
             if [[ "${version}" == *-* ]]; then echo "prerelease=true"; else echo "prerelease=false"; fi
           } >> "${GITHUB_OUTPUT}"
+      # Packages' own install scripts never run here: the ZIP is built from
+      # what the lockfile pins and the build step alone, exactly as CI builds
+      # each pull request's ZIP, so a dependency cannot change what ships
+      # while it is being installed.
       - name: Build assets and the ZIP
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
           bin/build-zip.sh
       - name: Install gitleaks
@@ -231,6 +235,12 @@ jobs:
   sign:
     name: Sign the ZIP for Dispatch Dev Uploader
     needs: build
+    # The release environment can hold the DDUP_* secrets and allow only dev
+    # and main to use them, so a workflow pushed on any other branch, or a
+    # pushed tag, never reaches the signing key (docs/CI.md). Until the
+    # secrets are moved there, the repository's secrets of the same names are
+    # used as before.
+    environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -330,6 +340,8 @@ jobs:
     # variable DDUP_DEPLOY to `stable` to keep betas and release candidates off
     # the site.
     if: ${{ !cancelled() && needs.publish.result == 'success' && needs.sign.outputs.signature != '' && (needs.build.outputs.prerelease != 'true' || vars.DDUP_DEPLOY != 'stable') }}
+    # The same environment as the sign job, for the site's login.
+    environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
