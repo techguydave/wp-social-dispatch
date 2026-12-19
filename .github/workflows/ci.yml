@@ -131,7 +131,7 @@ jobs:
       - name: Install dependencies
         run: |
           composer install --no-progress --prefer-dist
-          npm ci
+          npm ci --ignore-scripts
       - name: PHP syntax (php -l)
         run: git ls-files -z '*.php' | xargs -0 -n 1 -P 4 php -l -n > /dev/null
       - name: Composer validate, PHPCS and version consistency
@@ -238,7 +238,7 @@ jobs:
           tools: composer:${{ env.COMPOSER_VERSION }}
           coverage: pcov
       - run: composer install --no-progress --prefer-dist --working-dir=tools/infection
-      - name: Infection (MSI >= 95%, covered MSI >= 95%)
+      - name: Infection (MSI >= 97%, covered MSI >= 97%)
         run: composer infection
       - name: Upload reports
         if: always()
@@ -325,33 +325,52 @@ jobs:
       - name: Install dependencies and build
         run: |
           composer install --no-progress --prefer-dist --no-dev
-          npm ci
+          npm ci --ignore-scripts
           npm run build
       # Without --with-deps: the runner image already has the system libraries
       # Chromium needs, and installing them again through apt took 25 seconds.
+      # The specs run headless, which uses Chromium's headless shell, so the
+      # full browser is not downloaded.
       - name: Install Chromium
-        run: npx playwright install chromium
+        run: npx playwright install --only-shell chromium
+      - name: Install WP-CLI
+        run: .github/scripts/install-tool.sh wp
+      # The site runs on the runner's own PHP and MySQL, set up as
+      # .wp-env.test.json describes it. Starting wp-env's containers took about
+      # 70 seconds. The administrator's password is made for this run and
+      # masked in the log.
       - name: Start WordPress
-        run: npm run env:test:start
+        run: |
+          sudo systemctl start mysql.service
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::${password}"
+          echo "WP_PASSWORD=${password}" >> "${GITHUB_ENV}"
+          WP_PASSWORD="${password}" .github/scripts/start-e2e-site.sh "${RUNNER_TEMP}/e2e-site" http://localhost:8889
       # wp-scripts would otherwise download Firefox and WebKit too, which no
-      # spec uses; Chromium is installed by the step above.
+      # spec uses; Chromium is installed by the step above. With WP_BASE_URL
+      # set, wp-scripts does not read the wp-env config, and Playwright finds
+      # the site already answering, so no wp-env is started.
       - name: Playwright
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+          WP_BASE_URL: http://localhost:8889
         run: npm run test:e2e
       - name: Upload Playwright artefacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-artifacts
-          path: artifacts/
+          path: |
+            artifacts/
+            ${{ runner.temp }}/e2e-site.log
+            ${{ runner.temp }}/e2e-site/wp-content/debug.log
           retention-days: 7
           if-no-files-found: ignore
 
   package:
-    name: Package, secret-scan the ZIP and Plugin Check
+    name: Package and secret-scan the ZIP
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read  # Reads the number of the latest development build of dev.
@@ -362,30 +381,9 @@ jobs:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
-      # The whole history: replaying a version bump reads the commits since the last one.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      # Decided here, not taken from the "Plan the run" job, so this job (the
-      # longest one) does not have to wait for another job before it starts.
-      - name: Decide whether Plugin Check is needed
-        id: plan
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_REF: ${{ github.head_ref }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [[ "${EVENT_NAME}" != "pull_request" ]]; then
-            echo "wordpress=true" >> "${GITHUB_OUTPUT}"
-          elif [[ "${BASE_REF}" == "main" ]]; then
-            .github/scripts/check-promotion.sh HEAD >> "${GITHUB_OUTPUT}"
-          else
-            .github/scripts/classify-change.sh HEAD^1 HEAD >> "${GITHUB_OUTPUT}"
-          fi
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ env.PHP_VERSION }}
@@ -397,12 +395,12 @@ jobs:
           cache: npm
       - name: Build assets
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
       # This workflow's own run number climbs with every push to every pull
       # request, so it says nothing about where a build sits among the
       # development builds. The number of the latest build of dev does:
-      # WordPress ranks X-dev.11.pr27 above X-dev.11 and below X-dev.12.
+      # WordPress ranks X-dev.11.pr27.1 above X-dev.11 and below X-dev.12.
       - name: Find the latest development build of dev
         id: dev
         env:
@@ -413,18 +411,52 @@ jobs:
             --jq '.workflow_runs[0].run_number // 0')"
           [[ "${number}" =~ ^[0-9]+$ ]] || { echo "Unexpected run number '${number}'" >&2; exit 1; }
           echo "number=${number}" >> "${GITHUB_OUTPUT}"
+      # Two builds of one pull request share the development build's number, and
+      # version_compare() would order them by their commit hashes, which say
+      # nothing about which came first. So each build also carries its place
+      # among the pull request's runs: 1 for the first, 2 for the next, and so
+      # on. Counted from earlier run numbers, so a re-run keeps its count, and a
+      # cancelled run still uses one, which only leaves a gap.
+      - name: Count this pull request's builds
+        id: count
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.head_ref }}
+          THIS_RUN: ${{ github.run_number }}
+        run: |
+          [[ "${THIS_RUN}" =~ ^[0-9]+$ ]] || { echo "Unexpected run number '${THIS_RUN}'" >&2; exit 1; }
+          earlier=0
+          page=1
+          while :; do
+            numbers="$(gh api -X GET "repos/${REPO}/actions/workflows/ci.yml/runs" \
+              -f event=pull_request -f branch="${HEAD_REF}" -F per_page=100 -F page="${page}" \
+              --jq '.workflow_runs[].run_number')"
+            [[ -n "${numbers}" ]] || break
+            while read -r number; do
+              [[ "${number}" =~ ^[0-9]+$ ]] || { echo "Unexpected run number '${number}'" >&2; exit 1; }
+              if (( number < THIS_RUN )); then
+                earlier=$(( earlier + 1 ))
+              fi
+            done <<< "${numbers}"
+            page=$(( page + 1 ))
+          done
+          echo "build=$(( earlier + 1 ))" >> "${GITHUB_OUTPUT}"
       # A pull request's build is stamped with the latest development build's
-      # number, its own number and its own last commit (github.sha would be the
-      # temporary merge commit). The -dev stamp turns the mock platform on, so
-      # the build can be reviewed on a site before the pull request is merged.
-      - name: Build the ZIP (stamped X.Y.Z-dev.<dev build>.pr<number>.g<sha>)
+      # number, its own number, its build count and its own last commit
+      # (github.sha would be the temporary merge commit). The -dev stamp turns
+      # the mock platform on, so the build can be reviewed on a site before the
+      # pull request is merged.
+      - name: Build the ZIP (stamped X.Y.Z-dev.<dev build>.pr<number>.<build>.g<sha>)
         id: zip
         env:
           RUN_NUMBER: ${{ steps.dev.outputs.number }}
           COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BUILD: ${{ steps.count.outputs.build }}
         run: |
-          zip_path="$(bin/build-zip.sh --dev "${RUN_NUMBER}" "${COMMIT_SHA}" "${PR_NUMBER}")"
+          zip_path="$(bin/build-zip.sh --dev "${RUN_NUMBER}" "${COMMIT_SHA}" "${PR_NUMBER}" "${PR_BUILD}")"
           version="$(basename "${zip_path}" .zip)"
           version="${version#social-dispatch-}"
           # Without the stamp the build would be indistinguishable from a release.
@@ -453,16 +485,6 @@ jobs:
           config: .github/syft.yaml
       - name: Check the SBOM lists every bundled package
         run: bin/check-sbom.sh dist/social-dispatch.cdx.json dist/check/social-dispatch
-      # plugin_updater_detected flags the `Update URI: false` header, which the
-      # WordPress.org directory forbids. This plugin is not hosted there, and the
-      # header stops WordPress.org from offering a same-slug plugin as an update.
-      - name: Plugin Check
-        if: steps.plan.outputs.wordpress == 'true'
-        uses: WordPress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1.1.9
-        with:
-          build-dir: dist/check/social-dispatch
-          slug: social-dispatch
-          ignore-codes: plugin_updater_detected
       # Uploaded as it is, not wrapped in a second ZIP, so the download can go
       # straight into Plugins > Add New > Upload Plugin.
       - name: Upload ZIP
@@ -472,6 +494,15 @@ jobs:
           path: ${{ steps.zip.outputs.path }}
           archive: false
           retention-days: 14
+          if-no-files-found: error
+      # The unpacked plugin, for the Plugin Check job: it checks exactly the
+      # files that were scanned and listed in the SBOM.
+      - name: Keep the unpacked plugin for Plugin Check
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-dir
+          path: dist/check/
+          retention-days: 1
           if-no-files-found: error
       - name: Summary
         env:
@@ -485,6 +516,39 @@ jobs:
             echo
             echo "[Download the ZIP](${ARTIFACT_URL}) (kept for 14 days), then upload it under Plugins > Add New > Upload Plugin."
           } >> "${GITHUB_STEP_SUMMARY}"
+
+  # Runs on the ZIP's contents in its own job, so the build link reaches the
+  # pull request without waiting for it.
+  plugin-check:
+    name: Plugin Check
+    needs: [changes, package]
+    if: needs.changes.outputs.wordpress == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-dir
+          path: dist/check
+      # The action writes its own .wp-env.json, which turns wp-env's second
+      # site for tests back on. The action checks in the first site only, and
+      # starting the second took about half a minute; wp-env merges this
+      # override into the action's file.
+      - name: Start one WordPress site only
+        run: |
+          echo '{ "testsEnvironment": false }' > .wp-env.override.json
+      # plugin_updater_detected flags the `Update URI: false` header, which the
+      # WordPress.org directory forbids. This plugin is not hosted there, and the
+      # header stops WordPress.org from offering a same-slug plugin as an update.
+      - name: Plugin Check
+        uses: WordPress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1.1.9
+        with:
+          build-dir: dist/check/social-dispatch
+          slug: social-dispatch
+          ignore-codes: plugin_updater_detected
 
   # Not part of "CI passed": a comment that cannot be posted must not block a
   # merge, and the ZIP is on the run page either way.
@@ -520,6 +584,34 @@ jobs:
           else
             gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f body="${body}" --silent
           fi
+
+  # Installs this pull request's build on the site through Dispatch Dev
+  # Uploader once every check passed (send-build.yml; docs/CI.md). Not part of
+  # "CI passed": a site that is down must not block a merge. Only for a branch
+  # of this repository, as a fork's run gets no secrets; the repository
+  # variable DDUP_DEPLOY_BUILDS set to `dev` or `off` turns it off.
+  send-build:
+    name: Send the build to the site
+    needs: [package, required]
+    # Results are named because a job the gate allowed to be skipped (such as
+    # the WordPress jobs on a docs-only change) would otherwise skip this one too.
+    if: >-
+      !cancelled() &&
+      needs.package.result == 'success' && needs.required.result == 'success' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.DDUP_DEPLOY_BUILDS != 'dev' && vars.DDUP_DEPLOY_BUILDS != 'off'
+    permissions:
+      actions: read  # Downloads the ZIP the package job uploaded.
+    # The ./ form, not $/: actionlint 1.7.12, which CI pins, refuses $/.
+    uses: ./.github/workflows/send-build.yml  # zizmor: ignore[self-repository]
+    with:
+      artifact-name: social-dispatch-${{ needs.package.outputs.version }}.zip
+    secrets:
+      DDUP_SIGNING_KEY: ${{ secrets.DDUP_SIGNING_KEY }}
+      DDUP_SITE_URL: ${{ secrets.DDUP_SITE_URL }}
+      DDUP_SITE_USER: ${{ secrets.DDUP_SITE_USER }}
+      DDUP_SITE_PASSWORD: ${{ secrets.DDUP_SITE_PASSWORD }}
 
   supply-chain:
     name: Dependency audit and licences
@@ -569,14 +661,49 @@ jobs:
           fetch-depth: 0
       - name: Install gitleaks
         run: .github/scripts/install-tool.sh gitleaks
+      # The project's own rules in .gitleaks.toml are regular expressions that
+      # could stop matching after an edit without anything failing. Each one is
+      # shown a random secret of its shape, made at run time outside the
+      # checkout so no scan of the repository ever sees it. Random, because
+      # gitleaks passes over values that look made up, such as "abcd".
+      - name: The project's own rules still catch what they are for
+        run: |
+          canary="$(mktemp -d)"
+          key="$(openssl rand -base64 32)"
+          # Hex with 0, 1, 8 and 9 swapped for letters: only a-z and 2-7, as Bluesky uses.
+          letters="$(openssl rand -hex 8 | tr '0189' 'wxyz')"
+          password="${letters:0:4}-${letters:4:4}-${letters:8:4}-${letters:12:4}"
+          token="$(openssl rand -base64 96 | tr -d '\n+/=')"
+          token="${token:0:68}"
+          webhook_id="$(( 100000000000000000 + RANDOM * RANDOM ))"
+          {
+            printf "define( 'SOCDIS_ENCRYPTION_KEY', '%s' );\n" "${key}"
+            printf "\$settings = array( 'app_password' => '%s' );\n" "${password}"
+            printf "\$hook = 'https://discord.com/api/webhooks/%s/%s';\n" "${webhook_id}" "${token}"
+          } > "${canary}/leak.php"
+          gitleaks dir --no-banner --redact --exit-code 0 --config .gitleaks.toml \
+            --report-format json --report-path "${canary}/report.json" "${canary}/leak.php"
+          failed=0
+          for rule in socdis-encryption-key bluesky-app-password discord-webhook-url; do
+            if jq -e --arg rule "${rule}" 'any(.[]; .RuleID == $rule)' "${canary}/report.json" > /dev/null; then
+              echo "✓ ${rule}"
+            else
+              echo "✗ ${rule} did not flag a secret of its shape: check .gitleaks.toml" >&2
+              failed=1
+            fi
+          done
+          exit "${failed}"
       - name: Scan the changes in this pull request
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: gitleaks git --no-banner --redact --config .gitleaks.toml --log-opts="${BASE_SHA}..${HEAD_SHA}" .
+      # HEAD only: without --log-opts gitleaks reads every fetched branch, so
+      # something on another open pull request's branch would fail this one.
+      # HEAD's history is everything this run would put on the base branch.
       - name: Scan the full history
-        run: gitleaks git --no-banner --redact --config .gitleaks.toml .
+        run: gitleaks git --no-banner --redact --config .gitleaks.toml --log-opts=HEAD .
 
   workflows:
     name: Workflow security (zizmor, actionlint)
@@ -607,7 +734,7 @@ jobs:
   required:
     name: CI passed
     if: always()
-    needs: [changes, commits, lint, phpstan, taint, semgrep, unit, integration, e2e, package, supply-chain, secrets, workflows]
+    needs: [changes, commits, lint, phpstan, taint, semgrep, unit, integration, e2e, package, plugin-check, supply-chain, secrets, workflows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -626,6 +753,6 @@ jobs:
             | to_entries
             | all(
                 .value.result == "success"
-                or ( $light and .value.result == "skipped" and ( .key == "integration" or .key == "e2e" ) )
+                or ( $light and .value.result == "skipped" and ( .key == "integration" or .key == "e2e" or .key == "plugin-check" ) )
               )
           ' <<< "${NEEDS}" > /dev/null

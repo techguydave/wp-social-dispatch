@@ -162,6 +162,23 @@
 		}
 	}
 
+	.socdis-connect-choices {
+		margin: 0 0 16px;
+
+		.socdis-row {
+			margin-top: 8px;
+		}
+	}
+
+	.socdis-connect-fixed {
+		margin: 0 0 16px;
+	}
+
+	.socdis-place-picker {
+		margin: 0 0 16px;
+		max-width: 480px;
+	}
+
 	.socdis-connect-uri {
 		user-select: all;
 		word-break: break-all;
@@ -193,20 +210,9 @@
 		margin: 8px 0;
 	}
 
-	.socdis-target,
 	.socdis-account,
 	.socdis-checklist {
 		margin-bottom: 16px;
-	}
-
-	.socdis-target {
-
-		&__account {
-			align-items: center;
-			display: inline-flex;
-			flex-wrap: wrap;
-			gap: 8px;
-		}
 	}
 
 	.socdis-under {
@@ -233,40 +239,6 @@
 		margin-left: 0;
 	}
 
-	.socdis-media {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
-		list-style: none;
-		margin: 12px 0;
-		padding: 0;
-
-		li {
-			align-items: center;
-			background: #f0f0f1;
-			border: 1px solid #dcdcde;
-			display: flex;
-			height: 72px;
-			justify-content: center;
-			margin: 0;
-			overflow: hidden;
-			width: 72px;
-		}
-
-		img {
-			height: 100%;
-			object-fit: cover;
-			width: 100%;
-		}
-
-		span {
-			font-size: 11px;
-			padding: 4px;
-			text-align: center;
-			overflow-wrap: anywhere;
-		}
-	}
-
 	.socdis-preview {
 		margin: 0;
 		max-width: 32rem;
@@ -282,181 +254,11 @@
 		}
 	}
 
-	// The item panel: sections stack where it is narrow, two columns where there is room.
-	.socdis-item {
-		container-type: inline-size;
-
-		&__layout {
-			display: flex;
-			flex-direction: column;
-			gap: 16px;
-
-			@container (min-width: 860px) {
-				align-items: start;
-				display: grid;
-				gap: 20px;
-				grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
-			}
-		}
-
-		&__main,
-		&__side {
-			display: contents;
-
-			@container (min-width: 860px) {
-				display: flex;
-				flex-direction: column;
-				gap: 20px;
-			}
-		}
-
-		&__side {
-
-			@container (min-width: 860px) {
-				position: sticky;
-				top: 48px;
-			}
-		}
-
-		// Narrow: the text, then the accounts, then each account's version, then Send.
-		&__write {
-			order: 1;
-		}
-
-		&__accounts {
-			order: 2;
-		}
-
-		&__check {
-			container-type: inline-size;
-			order: 3;
-		}
-
-		&__send {
-			order: 4;
-		}
-
-		&__write,
-		&__accounts,
-		&__check,
-		&__send {
-
-			@container (min-width: 860px) {
-				order: 0;
-			}
-		}
-	}
-
-	.socdis-panel {
-		background: #fff;
-		border: 1px solid #c3c4c7;
-		padding: 16px 20px;
-
-		> h3 {
-			font-size: 15px;
-			margin: 0 0 12px;
-		}
-	}
-
-	.socdis-tabs [role="tablist"] {
-		border-bottom: 1px solid #dcdcde;
-		flex-wrap: wrap;
-		margin-bottom: 16px;
-	}
-
-	.socdis-tabs [role="tab"] {
-		gap: 10px;
-		isolation: isolate;
-
-		.socdis-icon {
-			flex: none;
-		}
-
-		// WordPress 7.2.1 wraps the tab's content in a label of its own.
-		[class*="tabs-item-label"] {
-			align-items: center;
-			display: inline-flex;
-			gap: 10px;
-		}
-
-		// Newer WordPress draws the hover and focus shade inset from the edges; it covers the whole tab here.
-		&::before {
-			border-radius: 0;
-			inset: 0;
-		}
-	}
-
-	.socdis-target {
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-
-		@container (min-width: 560px) {
-			align-items: start;
-			display: grid;
-			gap: 24px;
-			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-		}
-
-		&__fields {
-			min-width: 0;
-		}
-	}
-
 	.socdis-label {
 		font-size: 11px;
 		font-weight: 500;
 		margin: 16px 0 8px;
 		text-transform: uppercase;
-	}
-
-	.socdis-account-list {
-		list-style: none;
-		margin: 0 -20px;
-		padding: 0;
-	}
-
-	.socdis-account-row {
-		border-top: 1px solid #f0f0f1;
-		margin: 0;
-		padding: 12px 20px;
-
-		&:last-child {
-			border-bottom: 1px solid #f0f0f1;
-		}
-
-		&__head {
-			align-items: center;
-			display: flex;
-			gap: 8px;
-		}
-
-		&__name {
-			display: flex;
-			flex: 1 1 auto;
-			flex-direction: column;
-			min-width: 0;
-			overflow-wrap: anywhere;
-		}
-
-		&__version {
-			margin: 4px 0 8px;
-		}
-
-		&__warning {
-			color: #8a4b00;
-			margin: 8px 0 0;
-		}
-
-		&__error {
-			color: #b32d2e;
-			margin: 8px 0 0;
-		}
-
-		.socdis-facts {
-			list-style: none;
-			margin: 6px 0 0;
-		}
 	}
 
 	.socdis-savebar {
@@ -480,13 +282,6 @@
 		border-top: 1px solid #dcdcde;
 		margin-top: 16px;
 		padding-top: 16px;
-	}
-
-	.socdis-schedule {
-
-		&__picker {
-			padding: 8px;
-		}
 	}
 
 	.socdis-table {
@@ -890,21 +685,6 @@
 		}
 	}
 
-	.socdis-summary {
-
-		&__list {
-			margin: 0 0 12px;
-
-			li {
-				align-items: center;
-				display: flex;
-				flex-wrap: wrap;
-				gap: 6px;
-				justify-content: space-between;
-			}
-		}
-	}
-
 	.socdis-confirm {
 
 		&__buttons {
@@ -1250,24 +1030,7 @@
 	}
 }
 
-.socdis-sidebar {
-	padding: 16px;
-
-	.socdis-panel {
-		border: 0;
-		padding: 0;
-	}
-
-	.socdis-account-list {
-		margin: 0;
-	}
-
-	.socdis-account-row {
-		padding: 12px 0;
-	}
-}
-
-// The social post edit screen: the panel draws its own boxes, so its WordPress box is left bare.
+// The social post edit screen: the composer draws its own frame, so its WordPress box is left bare.
 .postbox[id="socdis_social_post"] {
 	background: none;
 	border: 0;
@@ -1295,6 +1058,176 @@
 		max-width: none;
 		object-fit: fill;
 		position: absolute;
+	}
+}
+
+// Shared media and one account's arrangement of it (since 2.3.0). Top level, because the arrange dialog is drawn outside the screen.
+.socdis-media {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	list-style: none;
+	margin: 4px 0 8px;
+	padding: 0;
+
+	&__tile {
+		background: #f0f0f1;
+		border: 1px solid #dcdcde;
+		border-radius: 2px;
+		height: 72px;
+		margin: 0;
+		overflow: hidden;
+		position: relative;
+		width: 72px;
+
+		&[draggable="true"] {
+			cursor: grab;
+		}
+
+		> img {
+			display: block;
+			height: 100%;
+			object-fit: cover;
+			width: 100%;
+		}
+
+		&.is-add {
+			background: none;
+			border: 0;
+		}
+	}
+
+	&__tile:hover &__tools,
+	&__tile:focus-within &__tools {
+		opacity: 1;
+	}
+
+	&__tile:hover &__badge,
+	&__tile:focus-within &__badge {
+		display: none;
+	}
+
+	&.is-large &__tile {
+		height: 152px;
+		width: 152px;
+	}
+
+	&__name {
+		display: block;
+		font-size: 11px;
+		overflow-wrap: anywhere;
+		padding: 28px 4px 4px;
+		text-align: center;
+	}
+
+	&__order {
+		align-items: center;
+		background: rgba(0, 0, 0, 0.75);
+		border-radius: 10px;
+		color: #fff;
+		display: flex;
+		font-size: 11px;
+		height: 20px;
+		justify-content: center;
+		left: 4px;
+		min-width: 20px;
+		position: absolute;
+		top: 4px;
+	}
+
+	&__badge {
+		background: #fff;
+		border-radius: 2px;
+		bottom: 4px;
+		color: #1e1e1e;
+		font-size: 11px;
+		left: 4px;
+		line-height: 1.4;
+		padding: 1px 6px;
+		position: absolute;
+	}
+
+	// Shown on hover and while one of its buttons has focus; never display: none, which would keep the buttons out of reach of the keyboard.
+	&__tools {
+		background: #fff;
+		bottom: 0;
+		display: flex;
+		justify-content: center;
+		left: 0;
+		opacity: 0;
+		position: absolute;
+		right: 0;
+	}
+
+	&__earlier,
+	&__later {
+
+		.rtl & {
+			transform: scaleX(-1);
+		}
+	}
+
+	&__add.components-button {
+		border: 1px dashed #949494;
+		height: 100%;
+		justify-content: center;
+		width: 100%;
+	}
+}
+
+.socdis-media-head {
+	justify-content: space-between;
+
+	.socdis-label {
+		margin: 0;
+	}
+
+	&__count {
+		color: #50575e;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+
+		&.is-over {
+			color: #b32d2e;
+			font-weight: 600;
+		}
+	}
+}
+
+.socdis-media-field {
+
+	.socdis-muted {
+		color: #50575e;
+		margin: 4px 0 0;
+	}
+}
+
+.socdis-arrange {
+
+	&__intro {
+		flex-wrap: nowrap;
+		justify-content: space-between;
+
+		p {
+			margin: 0;
+		}
+	}
+
+	&__left-out .socdis-label {
+		font-size: 11px;
+		font-weight: 500;
+		margin: 0 0 4px;
+		text-transform: uppercase;
+	}
+
+	&__buttons {
+		justify-content: space-between;
+	}
+
+	&__end {
+		display: flex;
+		gap: 8px;
+		margin-left: auto;
 	}
 }
 
@@ -1433,24 +1366,6 @@
 	}
 }
 
-// What an event becomes on an account that also posts messages (since 2.0.0).
-// The box on the classic edit screen, and the dialog it opens.
-.socdis-share-box {
-
-	.socdis-summary {
-
-		&__list li {
-			margin-bottom: 8px;
-		}
-	}
-
-	&__behind {
-		color: #996800;
-		flex-basis: 100%;
-		font-size: 12px;
-	}
-}
-
 // The warning that comes up after a save on the classic edit screen, where the block editor's own toasts do not exist.
 // Fixed to the bottom of the window so it is seen wherever the page is scrolled to; above the admin bar, below a dialog.
 .socdis-toast {
@@ -1466,13 +1381,9 @@
 	}
 }
 
-// The item panel's own sections are white cards, so the dialog behind them is the admin's grey, as on the Social Posts page.
-.socdis-share-modal {
-	background: #f0f0f1;
-}
-
+// What an event becomes on an account that also posts messages (since 2.0.0).
 .socdis-event-choice {
-	margin-bottom: 16px;
+	margin-bottom: 0;
 }
 
 .socdis-event-dates {
@@ -1504,4 +1415,482 @@
 			font-weight: 600;
 		}
 	}
+}
+
+// Sharing a post (since 2.2.0): the account list, the short share and the composer.
+// Outside .socdis-app: they are drawn in the editor's sidebar, in its panels and in dialogs as well as on the plugin's screens.
+// They are WordPress's own components; these rules only place them.
+
+// The account list. Each row is a tick box or a sign, and a button that opens the account.
+.socdis-dests {
+
+	&__group {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	&__pick {
+		border: 0;
+		margin: 0;
+		min-width: 0;
+		padding: 0;
+
+		legend {
+			padding: 0;
+		}
+	}
+}
+
+.socdis-dest {
+	align-items: center;
+	display: flex;
+	gap: 4px;
+	margin: 0;
+	min-width: 0;
+
+	&__tick {
+		flex: none;
+	}
+
+	// The words beside the sign say the same; its colour only adds emphasis.
+	&__glyph {
+		color: #757575;
+		display: flex;
+		flex: none;
+		justify-content: center;
+		width: 20px;
+
+		&.is-problem {
+			color: #cc1818;
+		}
+
+		&.is-ask {
+			color: var(--wp-admin-theme-color, #3858e9);
+		}
+	}
+
+	&__open.components-button {
+		color: #1e1e1e;
+		flex: 1;
+		gap: 8px;
+		height: auto;
+		justify-content: flex-start;
+		min-height: 44px;
+		min-width: 0;
+		padding: 4px 4px 4px 6px;
+		text-align: start;
+
+		&:hover {
+			background: #f0f0f0;
+			color: #1e1e1e;
+		}
+
+		&[aria-current="true"] {
+			background: rgba(var(--wp-admin-theme-color--rgb, 56, 88, 233), 0.08);
+		}
+
+		svg,
+		.dashicon {
+			flex: none;
+		}
+	}
+
+	&__text {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		line-height: 1.4;
+		min-width: 0;
+	}
+
+	&__name {
+		font-weight: 500;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	&__status {
+		color: #757575;
+		font-size: 12px;
+		font-weight: 400;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+
+		&.is-problem {
+			color: #cc1818;
+		}
+
+		&.is-ask {
+			color: var(--wp-admin-theme-color, #3858e9);
+		}
+	}
+
+	&__chevron {
+		color: #949494;
+		margin-inline-start: -4px;
+	}
+}
+
+// An account's state in words, beside its name in the composer.
+.socdis-tone {
+
+	&.is-problem {
+		color: #cc1818;
+	}
+
+	&.is-ask {
+		color: var(--wp-admin-theme-color, #3858e9);
+	}
+}
+
+// A line of explanation, in the grey WordPress's components use for one.
+.socdis-note {
+	color: #757575;
+	margin: 0;
+
+	&--small {
+		font-size: 12px;
+	}
+}
+
+// The "When" row, laid out like the rows of a post's summary in the editor.
+.socdis-when {
+	align-items: center;
+	display: flex;
+	min-height: 32px;
+
+	&.is-inline {
+		display: inline-flex;
+	}
+
+	&__title {
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 1.4;
+		margin: 0;
+		padding: 0;
+	}
+
+	&__label {
+		flex: 0 0 38%;
+		line-height: 20px;
+		padding: 6px 0;
+
+		// In the composer's bar the label sits right before the time.
+		.is-inline > & {
+			color: #757575;
+			flex: none;
+			margin-inline-end: 4px;
+		}
+	}
+
+	&__control {
+		min-width: 0;
+
+		.components-button {
+			height: auto;
+			min-height: 32px;
+			text-align: start;
+			white-space: normal;
+		}
+	}
+
+	// The date picker in its pop-over, with a little more room than the pop-over gives by itself.
+	&__picker {
+		min-width: 280px;
+		padding: 8px;
+	}
+}
+
+// The short share.
+.socdis-quick {
+
+	&__go.components-button {
+		justify-content: center;
+		width: 100%;
+	}
+}
+
+.socdis-said {
+
+	&:empty {
+		display: none;
+	}
+
+	.components-notice {
+		margin: 0;
+	}
+}
+
+.socdis-attention .components-notice {
+	margin: 0;
+}
+
+// The box on the classic edit screen has the admin's own space around it.
+.socdis-share-box {
+	padding-top: 6px;
+}
+
+// The check before publishing in the block editor.
+.socdis-publish-panel {
+	margin: 0;
+}
+
+// The "Social" row in the editor's summary of a post: drawn like the editor's own rows.
+.socdis-summary-row {
+	align-items: flex-start;
+	gap: 8px;
+	justify-content: flex-start;
+	min-height: 24px;
+
+	& &__label {
+		color: #707070;
+		flex-shrink: 0;
+		line-height: 20px;
+		padding: 2px 0;
+		width: 38%;
+	}
+
+	.components-button.is-tertiary {
+		color: #1e1e1e;
+		font-weight: 500;
+		height: auto;
+		line-height: 20px;
+		min-height: 24px;
+		padding: 2px 0;
+		text-align: start;
+		white-space: normal;
+
+		&:hover,
+		&:focus-visible {
+			color: var(--wp-admin-theme-color, #3858e9);
+		}
+	}
+}
+
+// The composer: the accounts, what the chosen one posts, how it will look, and the bar with the one button.
+.socdis-composer {
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	container-type: inline-size;
+	display: flex;
+	flex-direction: column;
+	min-height: 560px;
+
+	// In a dialog it fills the dialog, and each column scrolls by itself.
+	&.is-modal {
+		border: 0;
+		height: 100%;
+		min-height: 0;
+	}
+
+	&__notices > * {
+		margin: 12px 24px 0;
+	}
+
+	&__hidden {
+		padding: 24px;
+	}
+
+	&__body {
+		display: grid;
+		flex: 1;
+		grid-template-areas: "list main preview";
+		grid-template-columns: 300px minmax(0, 1fr) 400px;
+		min-height: 0;
+
+		.is-modal > & {
+			overflow: hidden;
+		}
+
+		// Narrower: the preview moves under what the account posts, and the dialog scrolls as one.
+		@container (max-width: 1040px) {
+			grid-template-areas:
+				"list main"
+				"list preview";
+			grid-template-columns: 260px minmax(0, 1fr);
+			grid-template-rows: auto 1fr;
+
+			.is-modal > & {
+				overflow: auto;
+			}
+		}
+
+		// Narrow, as on a phone: one column, the accounts first.
+		@container (max-width: 680px) {
+			display: block;
+		}
+	}
+
+	&__list {
+		border-inline-end: 1px solid #ddd;
+		grid-area: list;
+		padding: 16px;
+
+		.is-modal & {
+			overflow: auto;
+		}
+
+		@container (max-width: 1040px) {
+
+			.is-modal & {
+				overflow: visible;
+			}
+		}
+
+		@container (max-width: 680px) {
+			border-bottom: 1px solid #ddd;
+			border-inline-end: 0;
+		}
+	}
+
+	&__post {
+		border-bottom: 1px solid #ddd;
+		margin-bottom: 16px;
+		padding-bottom: 16px;
+	}
+
+	&__main {
+		grid-area: main;
+		padding: 24px 32px;
+
+		.is-modal & {
+			overflow: auto;
+		}
+
+		@container (max-width: 1040px) {
+
+			.is-modal & {
+				overflow: visible;
+			}
+		}
+
+		@container (max-width: 680px) {
+			padding: 16px;
+		}
+	}
+
+	&__preview {
+		background: #f0f0f0;
+		border-inline-start: 1px solid #ddd;
+		grid-area: preview;
+		padding: 24px;
+
+		.is-modal & {
+			overflow: auto;
+		}
+
+		@container (max-width: 1040px) {
+			border-inline-start: 0;
+			border-top: 1px solid #ddd;
+
+			.is-modal & {
+				overflow: visible;
+			}
+		}
+
+		@container (max-width: 680px) {
+			padding: 16px;
+		}
+	}
+}
+
+// The composer as a page: its heading.
+.socdis-composer-page {
+
+	&__head {
+		margin: 8px 0 16px;
+	}
+
+	&__title {
+		font-size: 20px;
+		font-weight: 400;
+		line-height: 1.4;
+		margin: 0;
+		padding: 0;
+	}
+}
+
+.socdis-bar {
+	align-items: center;
+	background: #fff;
+	border-top: 1px solid #ddd;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px 24px;
+	justify-content: space-between;
+	padding: 12px 24px;
+
+	// On a page the bar stays in sight while the columns scroll with the page.
+	.socdis-composer:not(.is-modal) & {
+		bottom: 0;
+		position: sticky;
+		z-index: 2;
+	}
+
+	&__buttons {
+		margin-inline-start: auto;
+	}
+}
+
+// The dialog around the composer. A Modal that fills the screen already stretches what it holds; its content area only gives up
+// its padding and its own scrolling, because the composer's columns reach the edges and scroll by themselves. The Modal has no
+// option for that, so the content area is found by its role.
+.socdis-composer-modal[role="dialog"] > [role="document"] {
+	margin-bottom: 0;
+	overflow: hidden;
+	padding: 0;
+}
+
+// One account's details.
+.socdis-detail {
+
+	&__head {
+		align-items: flex-start;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
+		justify-content: space-between;
+		margin-bottom: 20px;
+	}
+
+	&__who {
+		align-items: flex-start;
+		display: flex;
+		gap: 12px;
+		min-width: 0;
+	}
+
+	&__name {
+		font-size: 15px;
+		font-weight: 600;
+		line-height: 1.4;
+		margin: 0;
+		overflow-wrap: anywhere;
+		padding: 0;
+	}
+
+	&__fields {
+		max-width: 560px;
+
+		.components-notice {
+			margin: 0;
+		}
+	}
+
+	&__preview .socdis-pv {
+		margin: 0;
+	}
+}
+
+// The tabs above the preview of a post written for social accounts: one per account, as many rows as it takes.
+.socdis-preview-as [role="tablist"] {
+	flex-wrap: wrap;
+	margin-bottom: 16px;
 }

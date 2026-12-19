@@ -159,7 +159,7 @@ final class Notifier {
 	 *
 	 * Someone who may not manage the account changed an event that is live
 	 * there. The update is theirs to approve: they send it from the event's
-	 * share screen, which the notice links to.
+	 * page on Social Posts, which the notice links to.
 	 *
 	 * @since 2.0.0
 	 *
@@ -187,6 +187,23 @@ final class Notifier {
 		/* translators: 1: account label, 2: the event's title. */
 		$message = sprintf( __( 'Your change to an event was approved and is now on %1$s: %2$s', 'social-dispatch' ), $this->label( $target ), self::title( $target ) );
 		$this->tell( array( $asked_by ), $actor_id, 'update_approved', 'success', $message, $target );
+	}
+
+	/**
+	 * Tells the person whose change was waiting that it was rejected, and why.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @param Target $target   The target whose update was rejected.
+	 * @param int    $asked_by The user whose change was waiting.
+	 * @param int    $actor_id The user who rejected it.
+	 * @param string $reason   Why, in their words.
+	 * @return void
+	 */
+	public function update_rejected( Target $target, int $asked_by, int $actor_id, string $reason ): void {
+		/* translators: 1: account label, 2: the event's title, 3: the reason given. */
+		$message = sprintf( __( 'Your change to an event was not sent to %1$s, so the platform still shows the event as it was: %2$s. Reason: %3$s', 'social-dispatch' ), $this->label( $target ), self::title( $target ), $reason );
+		$this->tell( array( $asked_by ), $actor_id, 'update_rejected', 'warning', $message, $target );
 	}
 
 	/**
@@ -260,7 +277,7 @@ final class Notifier {
 			 * @since 0.2.0
 			 *
 			 * @param bool   $send    Whether to send. Starts as the "email notifications" setting (on by default), and false for events that only leave a notice.
-			 * @param string $event   The event: `pending`, `approved`, `rejected`, `sent`, `failed`, `delete_failed`, `edit_failed`, `review_edit`, `needs_reconnect`, `token_expiring`, or since 2.0.0 `update_requested` or `update_approved`.
+			 * @param string $event   The event: `pending`, `approved`, `rejected`, `sent`, `failed`, `delete_failed`, `edit_failed`, `review_edit`, `needs_reconnect`, `token_expiring`, since 2.0.0 `update_requested` or `update_approved`, or since 2.1.0 `update_rejected`.
 			 * @param int    $user_id The recipient.
 			 */
 			$send = apply_filters( 'socdis_notification_email', $email && Settings::email_notifications(), $event, $user_id );

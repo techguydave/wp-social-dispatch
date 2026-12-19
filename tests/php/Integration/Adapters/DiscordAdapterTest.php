@@ -217,13 +217,105 @@ final class DiscordAdapterTest extends AdapterTestCase {
 		$this->assertNull( $connected[0]->expires_at );
 		$this->assertSame(
 			array(
-				'kind'      => 'bot',
-				'guild_id'  => self::SERVER,
-				'thread_id' => '',
+				'kind'       => 'bot',
+				'guild_id'   => self::SERVER,
+				'guild_name' => 'Wheelers',
+				'thread_id'  => '',
 			),
 			$connected[0]->settings,
 			'An empty thread ID replaces the one an account kept from its webhook.'
 		);
+	}
+
+	/**
+	 * Rule: a channel typed or kept from another server is refused when a server was chosen (backlog B1), and the chosen server is not needed.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @return void
+	 */
+	public function test_the_channel_must_be_in_the_chosen_server(): void {
+		$channel = array(
+			'id'       => self::CHANNEL,
+			'type'     => 0,
+			'name'     => 'news',
+			'guild_id' => self::SERVER,
+		);
+		$request = static fn ( string $server ): ConnectRequest => new ConnectRequest(
+			array(
+				'bot_token'  => self::token(),
+				'guild_id'   => $server,
+				'channel_id' => self::CHANNEL,
+			)
+		);
+		try {
+			( new DiscordAdapter( ( new FakeRequester() )->answer( 200, $channel ) ) )->complete( $request( '999999999999999999' ) );
+			$this->fail( 'A channel of another server was connected.' );
+		} catch ( ConnectException $e ) {
+			$this->assertStringContainsString( 'in another server', $e->getMessage() );
+		}
+		$http = ( new FakeRequester() )->answer( 200, $channel )->answer( 200, array( 'name' => 'Wheelers' ) );
+		$this->assertCount( 1, ( new DiscordAdapter( $http ) )->complete( $request( self::SERVER ) ) );
+	}
+
+	/**
+	 * Dave's ask 2026-12-18: a bot account shows its server read-only and moves only to a channel of that server; an account still on a webhook has no server to show and cannot move until reconnected; a channel ID of the wrong shape is refused before anything is requested.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @return void
+	 */
+	public function test_an_account_moves_only_inside_its_server(): void {
+		$http    = new FakeRequester();
+		$adapter = new DiscordAdapter( $http );
+		$this->assertSame( 'guild_id', $adapter->fixed_setting() );
+		$this->assertSame(
+			array(
+				'label' => 'Server',
+				'id'    => self::SERVER,
+				'name'  => '',
+				'moves' => 'Channel',
+			),
+			$adapter->place( $this->bot()->account ),
+			'A server whose name was never stored is shown by its ID.'
+		);
+		$webhook = $this->bot(
+			array(
+				'guild_id'  => self::SERVER,
+				'thread_id' => '',
+			)
+		);
+		$this->assertNull( $adapter->place( $webhook->account ) );
+		foreach ( array( static fn () => $adapter->places( $webhook ), static fn () => $adapter->move( $webhook, self::CHANNEL ) ) as $call ) {
+			try {
+				$call();
+				$this->fail( 'An account on a webhook moved.' );
+			} catch ( ConnectException $e ) {
+				$this->assertStringContainsString( 'reconnected with a bot', $e->getMessage() );
+			}
+		}
+		try {
+			$adapter->move( $this->bot(), '123/../../users/@me' );
+			$this->fail( 'A channel ID of the wrong shape was accepted.' );
+		} catch ( ConnectException $e ) {
+			$this->assertStringContainsString( 'is a number', $e->getMessage() );
+		}
+		$this->assertSame( array(), $http->requests );
+
+		$http->answer(
+			200,
+			array(
+				'id'       => '666666666666666666',
+				'type'     => 0,
+				'name'     => 'events',
+				'guild_id' => self::SERVER,
+			)
+		)->answer( 200, array( 'name' => 'Wheelers' ) );
+		$moved = $adapter->move( $this->bot(), '666666666666666666' );
+		$this->assertSame( '666666666666666666', $moved->remote_id );
+		$this->assertSame( self::SERVER, $moved->settings['guild_id'] );
+		$this->assertSame( 'Wheelers', $moved->settings['guild_name'] );
+		$this->assertSame( array( 'token' => self::token() ), $moved->credentials );
 	}
 
 	/**
@@ -566,7 +658,7 @@ final class DiscordAdapterTest extends AdapterTestCase {
 		$this->assertSame( 1000, $caps->for_event()->event_description );
 		$this->assertSame( 1, $caps->for_event()->max_media );
 		$this->assertFalse( $caps->for_event()->embeds );
-		$this->assertSame( array( 'bot_token', 'channel_id' ), array_column( $adapter->fields(), 'name' ) );
+		$this->assertSame( array( 'bot_token', 'guild_id', 'channel_id' ), array_column( $adapter->fields(), 'name' ) );
 	}
 
 	/**

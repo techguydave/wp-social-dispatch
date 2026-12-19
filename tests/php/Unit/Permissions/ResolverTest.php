@@ -253,7 +253,7 @@ final class ResolverTest extends TestCase {
 		$this->grant( 1, 'user', '6', 'manage' );
 		$this->grant( 1, 'user', '55', 'delete' );
 
-		$this->assertSame( array( 'create', 'send' ), $this->resolver()->effective( 5, 1 )->names() );
+		$this->assertSame( array( 'view', 'create', 'send' ), $this->resolver()->effective( 5, 1 )->names() );
 	}
 
 	/**
@@ -300,7 +300,7 @@ final class ResolverTest extends TestCase {
 	 */
 	public function test_admins_get_all_setting(): void {
 		$this->managers = array( 1 );
-		$this->assertSame( array( 'create', 'send', 'approve', 'manage', 'delete' ), $this->resolver( true )->effective( 1, 9 )->names() );
+		$this->assertSame( array( 'view', 'create', 'send', 'approve', 'manage', 'delete' ), $this->resolver( true )->effective( 1, 9 )->names() );
 		$this->assertTrue( $this->resolver( true )->manages_all( 1 ) );
 		$this->assertFalse( $this->resolver( true )->manages_all( 2 ) );
 		$this->assertFalse( $this->resolver( true )->manages_all( 0 ) );
@@ -345,7 +345,7 @@ final class ResolverTest extends TestCase {
 		$this->outsiders = array( 6 );
 		$this->managers  = array();
 		$member          = $this->resolver( false );
-		$this->assertSame( array( 'approve', 'manage' ), $member->effective( 5, 1 )->names() );
+		$this->assertSame( array( 'view', 'approve', 'manage' ), $member->effective( 5, 1 )->names() );
 		$this->assertSame( array( 1, 2 ), $member->granted_account_ids( 5 ) );
 		$this->managers = array( 5 );
 		$this->assertTrue( $this->resolver( true )->manages_all( 5 ) );
@@ -431,11 +431,11 @@ final class ResolverTest extends TestCase {
 		$this->grant( 1, 'user', '23', 'approve' );
 
 		$resolver = $this->resolver();
-		$this->assertSame( array( 'create', 'send' ), $resolver->effective( 1, 23 )->names(), 'Send brings Create with it.' );
-		$this->assertSame( array( 'delete' ), $resolver->effective( 12, 3 )->names() );
+		$this->assertSame( array( 'view', 'create', 'send' ), $resolver->effective( 1, 23 )->names(), 'Send brings Create with it.' );
+		$this->assertSame( array( 'view', 'delete' ), $resolver->effective( 12, 3 )->names() );
 		$this->assertTrue( $resolver->effective( 123, 1 )->is_empty() );
 		$this->assertTrue( $resolver->effective( 1, 123 )->is_empty() );
-		$this->assertSame( array( 'approve' ), $resolver->effective( 23, 1 )->names() );
+		$this->assertSame( array( 'view', 'approve' ), $resolver->effective( 23, 1 )->names() );
 		$this->assertTrue( $resolver->effective( 2, 31 )->is_empty() );
 	}
 }

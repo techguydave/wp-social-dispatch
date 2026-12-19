@@ -1,10 +1,12 @@
 /**
- * End-to-end check for embeds on the Social Posts edit page (1.5.0).
+ * End-to-end check for embeds in the composer (1.5.0).
  *
  * Rules protected: "Send as an embed" fills the card from the post (title and
  * excerpt) until a field is changed for the account; the change and the
- * colour are stored per account by Save changes and drawn in the preview;
- * turning the switch off takes the embed away again. Where the post gives
+ * colour are stored per account by Save and drawn in the preview; turning
+ * the switch off takes the embed away again. The switch is a setting of the
+ * account, beside "Customise for this account" and not behind it (2.2.0).
+ * Where the post gives
  * the card nothing (a social post written in the plugin), turning the switch
  * on fills the card from the text already typed (2.0.0); a card the post
  * fills is never overwritten that way.
@@ -79,10 +81,22 @@ test.describe( 'Embeds', () => {
 			'admin.php',
 			`page=social-dispatch-posts&socdis_item=${ postId }`
 		);
-		await page.getByRole( 'tab', { name: ACCOUNT } ).click();
-		const card = page.locator( '.socdis-target' );
-		const preview = card.locator( '.socdis-pv__embed' );
+		// A shared post opens on its first account: the fields in the middle, the preview beside them.
+		const card = page.locator( '.socdis-composer__main' );
+		const preview = page.locator(
+			'.socdis-composer__preview .socdis-pv__embed'
+		);
+		const save = page
+			.locator( '.socdis-bar' )
+			.getByRole( 'button', { name: 'Save', exact: true } );
+		await expect(
+			card.getByRole( 'heading', { name: ACCOUNT } )
+		).toBeVisible();
 		await expect( preview ).toHaveCount( 0 );
+		// The account follows the post in its wording, and can still be sent as an embed.
+		await expect(
+			card.getByLabel( 'Customise for this account' )
+		).not.toBeChecked();
 
 		await card.getByLabel( 'Send as an embed' ).check();
 		const title = card.getByLabel( 'Embed title' );
@@ -101,14 +115,13 @@ test.describe( 'Embeds', () => {
 			'border-inline-start-color',
 			'rgb(237, 66, 69)'
 		);
-		await page.getByRole( 'button', { name: 'Save changes' } ).click();
-		await expect( page.locator( '.components-notice' ) ).toContainText(
+		await save.click();
+		await expect( page.locator( '.socdis-said' ) ).toContainText(
 			'Saved.'
 		);
 
 		// The embed is stored: it is still there after a reload.
 		await page.reload();
-		await page.getByRole( 'tab', { name: ACCOUNT } ).click();
 		await expect( card.getByLabel( 'Embed title' ) ).toHaveValue(
 			'Spring sale: 20% off'
 		);
@@ -118,12 +131,11 @@ test.describe( 'Embeds', () => {
 
 		await card.getByLabel( 'Send as an embed' ).uncheck();
 		await expect( preview ).toHaveCount( 0 );
-		await page.getByRole( 'button', { name: 'Save changes' } ).click();
-		await expect( page.locator( '.components-notice' ) ).toContainText(
+		await save.click();
+		await expect( page.locator( '.socdis-said' ) ).toContainText(
 			'Saved.'
 		);
 		await page.reload();
-		await page.getByRole( 'tab', { name: ACCOUNT } ).click();
 		await expect( card.getByLabel( 'Send as an embed' ) ).not.toBeChecked();
 	} );
 
@@ -135,8 +147,13 @@ test.describe( 'Embeds', () => {
 			'admin.php',
 			`page=social-dispatch-posts&socdis_item=${ ownId }`
 		);
-		await page.getByRole( 'tab', { name: ACCOUNT } ).click();
-		const card = page.locator( '.socdis-target' );
+		// A post written for social accounts opens on its own text; a click on the account shows what that account posts.
+		const account = page
+			.locator( '.socdis-dest' )
+			.filter( { hasText: ACCOUNT } )
+			.getByRole( 'button', { name: ACCOUNT } );
+		await account.click();
+		const card = page.locator( '.socdis-composer__main' );
 		const title = card.getByLabel( 'Embed title' );
 		const description = card.getByLabel( 'Embed description' );
 
@@ -146,18 +163,21 @@ test.describe( 'Embeds', () => {
 		await expect( description ).toHaveValue(
 			'Meet at nine at the clock tower.\nCoffee after.'
 		);
-		await expect( card.locator( '.socdis-pv__embed' ) ).toContainText(
-			'Meet at nine at the clock tower.'
-		);
+		await expect(
+			page.locator( '.socdis-composer__preview .socdis-pv__embed' )
+		).toContainText( 'Meet at nine at the clock tower.' );
 
 		// What was filled in is the account's own from then on: it is stored, and it stays when the switch is left on.
 		await title.fill( 'Saturday ride' );
-		await page.getByRole( 'button', { name: 'Save changes' } ).click();
-		await expect( page.locator( '.components-notice' ) ).toContainText(
+		await page
+			.locator( '.socdis-bar' )
+			.getByRole( 'button', { name: 'Save', exact: true } )
+			.click();
+		await expect( page.locator( '.socdis-said' ) ).toContainText(
 			'Saved.'
 		);
 		await page.reload();
-		await page.getByRole( 'tab', { name: ACCOUNT } ).click();
+		await account.click();
 		await expect( title ).toHaveValue( 'Saturday ride' );
 		await expect( description ).toHaveValue(
 			'Meet at nine at the clock tower.\nCoffee after.'

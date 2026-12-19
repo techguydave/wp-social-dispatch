@@ -26,9 +26,19 @@ jobs:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
+      # The linter comes from the base branch, not from the pull request, so a
+      # pull request cannot change the rule its own title is checked by.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
+          sparse-checkout: bin
+      # The plugin's minimum PHP, so the linter is known to run on it.
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: "8.2"
+          tools: none
+          coverage: none
       # The title reaches the script through the environment, never as part of a command.
       - name: The title is a Conventional Commit
         env:

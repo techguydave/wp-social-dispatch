@@ -222,6 +222,326 @@ final class ConnectTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Threat 15 and backlog B1: the Discord server and channel lists are read only for someone who manages settings, through a POST that stores nothing and never returns the token, and only for a field that has a list.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @return void
+	 */
+	public function test_listing_channels_returns_names_and_never_the_token(): void {
+		$wpdb = Schema::db();
+		self::$http
+			->answer(
+				200,
+				array(
+					array(
+						'id'   => '222222222222222222',
+						'name' => 'Wheelers',
+					),
+				)
+			)
+			->answer( 200, array( 'id' => '111111111111111111' ) )
+			->answer(
+				200,
+				array(
+					array(
+						'id'          => '222222222222222222',
+						'permissions' => '3072',
+					),
+				)
+			)
+			->answer( 200, array( 'roles' => array() ) )
+			->answer(
+				200,
+				array(
+					array(
+						'id'       => '123456789012345678',
+						'name'     => 'news',
+						'type'     => 0,
+						'position' => 0,
+					),
+				)
+			)
+			->answer( 200, array( 'threads' => array() ) );
+		$params = array(
+			'platform' => 'discord',
+			'field'    => 'guild_id',
+			'fields'   => array( 'bot_token' => self::token() ),
+		);
+		$author = self::factory()->user->create( array( 'role' => 'author' ) );
+
+		$this->assertSame( 403, $this->rest( $author, 'POST', '/accounts/connect/choices', $params )->get_status() );
+		$this->assertSame( array(), self::$http->requests, 'Nothing is asked of Discord for someone who may not connect accounts.' );
+
+		$response = $this->rest( $this->admin, 'POST', '/accounts/connect/choices', $params );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				'choices' => array(
+					array(
+						'value' => '222222222222222222',
+						'label' => 'Wheelers',
+						'group' => '',
+					),
+				),
+				'more'    => false,
+			),
+			$response->get_data()
+		);
+
+		$params   = array(
+			'field'  => 'channel_id',
+			'fields' => array(
+				'bot_token' => self::token(),
+				'guild_id'  => '222222222222222222',
+			),
+		) + $params;
+		$response = $this->rest( $this->admin, 'POST', '/accounts/connect/choices', $params );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				'choices' => array(
+					array(
+						'value' => '123456789012345678',
+						'label' => '#news',
+						'group' => '',
+					),
+				),
+				'more'    => false,
+			),
+			$response->get_data()
+		);
+		$this->assertSame( 0, (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', Schema::accounts() ) ), 'Listing connects nothing.' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test read.
+		$audit = wp_json_encode( $wpdb->get_col( $wpdb->prepare( 'SELECT context FROM %i', Schema::audit_log() ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test read.
+		$this->assertIsString( $audit );
+		$this->assertStringNotContainsString( self::token(), $audit );
+
+		$this->assertSame( 422, $this->rest( $this->admin, 'POST', '/accounts/connect/choices', array( 'field' => 'bot_token' ) + $params )->get_status(), 'A field without a list.' );
+		$this->assertSame( 422, $this->rest( $this->admin, 'POST', '/accounts/connect/choices', array( 'platform' => 'mock' ) + $params )->get_status(), 'A platform without lists.' );
+		$this->assertSame( 422, $this->rest( $this->admin, 'POST', '/accounts/connect/choices', array( 'platform' => 'nowhere' ) + $params )->get_status(), 'A platform that does not exist.' );
+	}
+
+	/**
+	 * Dave's ask 2026-12-18: a Discord account changes channel without being reconnected, but never server; the server is shown read-only to settings managers; only they may list or move, the token never comes back, and a reconnect keeps the server too.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @return void
+	 */
+	public function test_an_account_changes_channel_but_never_server(): void {
+		$wpdb      = Schema::db();
+		$channel   = static fn ( string $id, string $server ): array => array(
+			'id'       => $id,
+			'type'     => 0,
+			'name'     => 'channel-' . substr( $id, 0, 1 ),
+			'guild_id' => $server,
+		);
+		self::$http->answer( 200, $channel( '111111111111111111', '222222222222222222' ) )->answer( 200, array( 'name' => 'Wheelers' ) );
+		$connected = $this->rest(
+			$this->admin,
+			'POST',
+			'/accounts/connect',
+			array(
+				'platform' => 'discord',
+				'fields'   => array(
+					'bot_token'  => self::token(),
+					'guild_id'   => '222222222222222222',
+					'channel_id' => '111111111111111111',
+				),
+			)
+		);
+		$id        = self::rows( self::body( $connected )['accounts'] )[0]['id'];
+		$this->assertIsInt( $id );
+		$place = array(
+			'label'   => 'Server',
+			'id'      => '222222222222222222',
+			'name'    => 'Wheelers',
+			'moves'   => 'Channel',
+			'setting' => 'guild_id',
+		);
+		$this->assertSame( $place, self::rows( self::body( $this->rest( $this->admin, 'GET', '/accounts' ) ) )[0]['place'] ?? null, 'Settings managers see the server.' );
+		$this->assertSame( $place, self::rows( self::body( $this->rest( $this->admin, 'GET', '/grants' ) )['accounts'] )[0]['place'] ?? null, 'The Settings screen reads accounts from the grants route.' );
+		$fixed = array();
+		foreach ( self::rows( self::body( $this->rest( $this->admin, 'GET', '/platforms' ) ) ) as $row ) {
+			$fixed[ Data::str( $row, 'slug' ) ] = $row['fixed'] ?? null;
+		}
+		$this->assertSame( 'guild_id', $fixed['discord'], 'The reconnect form keeps the server as it is.' );
+		$this->assertSame( '', $fixed['mock'] );
+		self::$http->requests = array();
+
+		$author = self::factory()->user->create( array( 'role' => 'author' ) );
+		$this->assertSame( 403, $this->rest( $author, 'GET', "/accounts/{$id}/places" )->get_status() );
+		$this->assertSame( 403, $this->rest( $author, 'POST', "/accounts/{$id}/move", array( 'remote_id' => '666666666666666666' ) )->get_status() );
+		$this->assertSame( 403, $this->rest( $this->admin, 'GET', '/accounts/987654/places' )->get_status(), 'An account that does not exist gets the uniform denial.' );
+		$this->assertSame( array(), self::$http->requests, 'Nothing is asked of Discord for someone who may not manage accounts.' );
+
+		self::$http
+			->answer( 200, array( 'id' => '999000999000999000' ) )
+			->answer(
+				200,
+				array(
+					array(
+						'id'          => '222222222222222222',
+						'permissions' => '3072',
+					),
+				)
+			)
+			->answer( 200, array( 'roles' => array() ) )
+			->answer(
+				200,
+				array(
+					array(
+						'id'       => '666666666666666666',
+						'name'     => 'events',
+						'type'     => 0,
+						'position' => 0,
+					),
+				)
+			)
+			->answer( 200, array( 'threads' => array() ) )
+			->answer( 200, array( 'name' => 'Wheelers Club' ) );
+		$listed = $this->rest( $this->admin, 'GET', "/accounts/{$id}/places" );
+		$this->assertSame( 200, $listed->get_status() );
+		$this->assertSame(
+			array(
+				'choices' => array(
+					array(
+						'value' => '666666666666666666',
+						'label' => '#events',
+						'group' => '',
+					),
+				),
+				'more'    => false,
+				'name'    => 'Wheelers Club',
+			),
+			$listed->get_data()
+		);
+		$account = Plugin::instance()->accounts()->find( $id );
+		$this->assertSame( 'Wheelers Club', $account?->settings['guild_name'] ?? null, 'A renamed server is shown by its new name.' );
+
+		self::$http->answer( 200, $channel( '666666666666666666', '222222222222222222' ) )->answer( 200, array( 'name' => 'Wheelers Club' ) );
+		$moved = $this->rest( $this->admin, 'POST', "/accounts/{$id}/move", array( 'remote_id' => '666666666666666666' ) );
+		$this->assertSame( 200, $moved->get_status() );
+		$body = self::body( $moved );
+		$this->assertSame( $id, $body['id'] );
+		$this->assertSame( '#channel-6 in Wheelers Club', $body['label'], 'A label that was the channel\'s name follows the channel.' );
+		$account = Plugin::instance()->accounts()->find( $id );
+		$this->assertSame( '666666666666666666', $account?->remote_id );
+		$this->assertSame( '222222222222222222', $account?->settings['guild_id'] ?? null );
+		$this->assertContains(
+			array(
+				'event'  => 'account.move',
+				'result' => 'ok',
+			),
+			$this->audit_events()
+		);
+
+		self::$http->requests = array();
+		$this->assertSame( 422, $this->rest( $this->admin, 'POST', "/accounts/{$id}/move", array( 'remote_id' => '../users/@me' ) )->get_status() );
+		$this->assertSame( array(), self::$http->requests, 'An ID of the wrong shape is refused before anything is requested.' );
+
+		self::$http->answer( 200, $channel( '777777777777777777', '999999999999999999' ) );
+		$elsewhere = $this->rest( $this->admin, 'POST', "/accounts/{$id}/move", array( 'remote_id' => '777777777777777777' ) );
+		$this->assertSame( 422, $elsewhere->get_status() );
+		$this->assertStringContainsString( 'another server', Data::str( self::body( $elsewhere ), 'message' ) );
+
+		$reconnect = function ( array $fields ) use ( $id ) {
+			return $this->rest(
+				$this->admin,
+				'POST',
+				'/accounts/connect',
+				array(
+					'platform'   => 'discord',
+					'account_id' => $id,
+					'fields'     => $fields + array(
+						'bot_token'  => self::token(),
+						'channel_id' => '777777777777777777',
+					),
+				)
+			);
+		};
+		self::$http->answer( 200, $channel( '777777777777777777', '999999999999999999' ) )->answer( 200, array( 'name' => 'Elsewhere' ) );
+		$this->assertSame( 422, $reconnect( array() )->get_status(), 'A reconnect cannot take the account to another server.' );
+		self::$http->answer( 200, $channel( '777777777777777777', '999999999999999999' ) )->answer( 200, array( 'name' => 'Elsewhere' ) );
+		$this->assertSame( 422, $reconnect( array( 'guild_id' => '999999999999999999' ) )->get_status(), 'Not even when that server is the one picked.' );
+		$account = Plugin::instance()->accounts()->find( $id );
+		$this->assertSame( '666666666666666666', $account?->remote_id );
+
+		$this->assertSame( 422, $this->rest( $this->admin, 'GET', '/accounts/' . $this->account() . '/places' )->get_status(), 'Accounts of a platform without places do not move.' );
+
+		$haystack = wp_json_encode( array( $listed->get_data(), $body, $wpdb->get_col( $wpdb->prepare( 'SELECT context FROM %i', Schema::audit_log() ) ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test read.
+		$this->assertIsString( $haystack );
+		$this->assertStringNotContainsString( self::token(), $haystack );
+	}
+
+	/**
+	 * Rule (fourth review): a disconnect, or a refused token, that lands while an account is being moved stands. The account stays as it is then, where it was, and keeps no credentials once disconnected.
+	 *
+	 * Discord is asked about the new channel before anything is written. Until
+	 * the fourth review the move then wrote the account back as active, with
+	 * the token it had read before the disconnect.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @return void
+	 */
+	public function test_a_move_never_undoes_a_disconnect(): void {
+		$accounts = Plugin::instance()->accounts();
+		$cases    = array(
+			'disconnected'      => array( '111111111111111111', Account::DISCONNECTED, static fn ( int $id ) => $accounts->disconnect( $id ) ),
+			'refused meanwhile' => array( '333333333333333333', Account::NEEDS_RECONNECT, static fn ( int $id ) => $accounts->set_status( $id, Account::NEEDS_RECONNECT ) ),
+		);
+		foreach ( $cases as $case => list( $remote_id, $status, $meanwhile ) ) {
+			$json = wp_json_encode( array( 'token' => self::token() ) );
+			$id   = $accounts->connect(
+				DiscordAdapter::SLUG,
+				$remote_id,
+				'#general in Wheelers',
+				'#general in Wheelers',
+				new Secret( false === $json ? '{}' : $json ),
+				null,
+				$this->admin,
+				array(
+					'kind'       => 'bot',
+					'guild_id'   => '222222222222222222',
+					'guild_name' => 'Wheelers',
+				)
+			);
+			self::$http
+				->meanwhile( static fn () => $meanwhile( $id ) )
+				->answer(
+					200,
+					array(
+						'id'       => '666666666666666666',
+						'type'     => 0,
+						'name'     => 'events',
+						'guild_id' => '222222222222222222',
+					)
+				)
+				->answer( 200, array( 'name' => 'Wheelers' ) );
+
+			$moved = $this->rest( $this->admin, 'POST', "/accounts/{$id}/move", array( 'remote_id' => '666666666666666666' ) );
+
+			$this->assertSame( 422, $moved->get_status(), $case );
+			$this->assertStringContainsString( 'while it was being moved', Data::str( self::body( $moved ), 'message' ), $case );
+			$now = $accounts->find( $id );
+			$this->assertNotNull( $now );
+			$this->assertSame( $status, $now->status, $case );
+			$this->assertSame( $remote_id, $now->remote_id, $case . ': it stays where it was.' );
+			$this->assertSame( '#general in Wheelers', $now->label, $case );
+			$this->assertSame( Account::DISCONNECTED === $status, ! array_key_exists( $id, $accounts->stored_credentials() ), $case . ': a disconnected account keeps no credentials.' );
+			$this->assertNotContains(
+				array(
+					'event'  => 'account.move',
+					'result' => 'ok',
+				),
+				$this->audit_events(),
+				$case
+			);
+		}
+	}
+
+	/**
 	 * Section 9: the platform list says how each platform connects, and for OAuth the exact callback URL to register.
 	 *
 	 * @since 0.2.0
@@ -235,7 +555,7 @@ final class ConnectTest extends IntegrationTestCase {
 		}
 		$this->assertSame( 'form', $platforms['discord']['auth'] );
 		$this->assertNull( $platforms['discord']['app'] );
-		$this->assertSame( array( 'bot_token', 'channel_id' ), array_column( self::rows( $platforms['discord']['fields'] ), 'name' ) );
+		$this->assertSame( array( 'bot_token', 'guild_id', 'channel_id' ), array_column( self::rows( $platforms['discord']['fields'] ), 'name' ) );
 		$this->assertSame( 'password', self::rows( $platforms['discord']['fields'] )[0]['type'] );
 		$this->assertSame( 2000, self::body_of( $platforms['discord']['capabilities'] )['text_limit'] );
 		$this->assertSame( 'oauth2', $platforms['fakeoauth']['auth'] );
@@ -536,6 +856,10 @@ final class ConnectTest extends IntegrationTestCase {
 		}
 		$this->assertSame( 429, $this->rest( $this->admin, 'POST', '/accounts/connect', array( 'platform' => 'discord' ) )->get_status() );
 		$this->assertSame( 429, $this->rest( $this->admin, 'POST', '/platforms/app', array( 'app' => 'fakeapp' ) )->get_status() );
+		$this->assertSame( 429, $this->rest( $this->admin, 'POST', '/accounts/connect/choices', array( 'platform' => 'discord' ) )->get_status(), 'Since 2.4.0 listing channels counts against the same limit.' );
+		$mock = $this->account();
+		$this->assertSame( 429, $this->rest( $this->admin, 'GET', "/accounts/{$mock}/places" )->get_status(), 'So does listing where an account may move.' );
+		$this->assertSame( 429, $this->rest( $this->admin, 'POST', "/accounts/{$mock}/move", array( 'remote_id' => '1' ) )->get_status(), 'And moving it.' );
 		$this->assertContains(
 			array(
 				'event'  => 'account.connect',

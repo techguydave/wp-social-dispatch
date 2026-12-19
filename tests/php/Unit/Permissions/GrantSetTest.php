@@ -52,7 +52,7 @@ final class GrantSetTest extends TestCase {
 		$this->assertTrue( $set->has( Action::Send ) );
 		$this->assertTrue( $set->has( Action::Create ) );
 		$this->assertFalse( $set->has( Action::Approve ) );
-		$this->assertSame( array( 'create', 'send' ), $set->names() );
+		$this->assertSame( array( 'view', 'create', 'send' ), $set->names() );
 		$this->assertFalse( $set->is_empty() );
 	}
 
@@ -65,7 +65,7 @@ final class GrantSetTest extends TestCase {
 	 */
 	public function test_approve_grant_does_not_add_create(): void {
 		$set = new GrantSet( Action::Approve );
-		$this->assertSame( array( 'approve' ), $set->names() );
+		$this->assertSame( array( 'view', 'approve' ), $set->names() );
 	}
 
 	/**
@@ -80,10 +80,10 @@ final class GrantSetTest extends TestCase {
 		$user  = new GrantSet( Action::Send );
 		$union = $role->union( $user );
 
-		$this->assertSame( array( 'create', 'send' ), $union->names() );
+		$this->assertSame( array( 'view', 'create', 'send' ), $union->names() );
 		// Unions return a new set and leave both inputs unchanged.
-		$this->assertSame( array( 'create' ), $role->names() );
-		$this->assertSame( array( 'create', 'send' ), $user->names() );
+		$this->assertSame( array( 'view', 'create' ), $role->names() );
+		$this->assertSame( array( 'view', 'create', 'send' ), $user->names() );
 	}
 
 	/**
@@ -99,10 +99,10 @@ final class GrantSetTest extends TestCase {
 		$role = new GrantSet( Action::Delete, Action::Approve );
 		$user = new GrantSet( Action::Manage, Action::Send );
 
-		$this->assertSame( array( 'create', 'send', 'approve', 'manage', 'delete' ), $role->union( $user )->names() );
-		$this->assertSame( array( 'create', 'send', 'approve', 'manage', 'delete' ), $user->union( $role )->names() );
-		$this->assertSame( array( 'approve', 'delete' ), $role->union( new GrantSet() )->names() );
-		$this->assertSame( array( 'approve', 'delete' ), ( new GrantSet() )->union( $role )->names() );
+		$this->assertSame( array( 'view', 'create', 'send', 'approve', 'manage', 'delete' ), $role->union( $user )->names() );
+		$this->assertSame( array( 'view', 'create', 'send', 'approve', 'manage', 'delete' ), $user->union( $role )->names() );
+		$this->assertSame( array( 'view', 'approve', 'delete' ), $role->union( new GrantSet() )->names() );
+		$this->assertSame( array( 'view', 'approve', 'delete' ), ( new GrantSet() )->union( $role )->names() );
 		$this->assertTrue( ( new GrantSet() )->union( new GrantSet() )->is_empty() );
 	}
 
@@ -115,7 +115,7 @@ final class GrantSetTest extends TestCase {
 	 */
 	public function test_from_names_ignores_unknown_and_non_string_names(): void {
 		$set = GrantSet::from_names( array( 'delete', 'superpower', 7, null, 'manage', 'delete' ) );
-		$this->assertSame( array( 'manage', 'delete' ), $set->names() );
+		$this->assertSame( array( 'view', 'manage', 'delete' ), $set->names() );
 	}
 
 	/**
@@ -146,6 +146,6 @@ final class GrantSetTest extends TestCase {
 	 */
 	public function test_names_are_in_a_stable_order(): void {
 		$set = new GrantSet( Action::Delete, Action::Approve, Action::Create );
-		$this->assertSame( array( 'create', 'approve', 'delete' ), $set->names() );
+		$this->assertSame( array( 'view', 'create', 'approve', 'delete' ), $set->names() );
 	}
 }

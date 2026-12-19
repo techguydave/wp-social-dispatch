@@ -37,7 +37,7 @@ final class Resolver {
 	 *
 	 * @param GrantSource   $grants         Stored grants.
 	 * @param UserDirectory $users          Users and roles.
-	 * @param bool          $admins_get_all The "administrators get all grants" setting: when on, users with `socdis_manage_settings` hold all five actions everywhere.
+	 * @param bool          $admins_get_all The "administrators get all grants" setting: when on, users with `socdis_manage_settings` hold every action everywhere.
 	 */
 	public function __construct(
 		private readonly GrantSource $grants,

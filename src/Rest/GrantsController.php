@@ -16,6 +16,7 @@ declare( strict_types = 1 );
 namespace SocialDispatch\Rest;
 
 use SocialDispatch\Accounts\AccountRepository;
+use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Grants\GrantRepository;
 use SocialDispatch\Grants\GrantService;
@@ -54,6 +55,7 @@ final class GrantsController extends Controller {
 	 * @param Resolver          $resolver Effective grants.
 	 * @param AuditLog          $audit    Audit log.
 	 * @param RateLimiter       $limiter  Per-user limits.
+	 * @param Registry          $registry The adapters, for where an account posts (since 2.4.0).
 	 */
 	public function __construct(
 		private readonly GrantService $service,
@@ -62,6 +64,7 @@ final class GrantsController extends Controller {
 		private readonly Resolver $resolver,
 		private readonly AuditLog $audit,
 		private readonly RateLimiter $limiter,
+		private readonly Registry $registry,
 	) {
 	}
 
@@ -229,7 +232,7 @@ final class GrantsController extends Controller {
 		$grants   = array();
 		foreach ( $this->accounts->all() as $account ) {
 			// This route is for settings managers only, so it carries what they see of each account's health.
-			$accounts[] = $account->to_public_array() + array( 'require_different_approver' => $account->requires_different_approver() ) + AccountsController::quota( $account ) + AccountsController::health( $account );
+			$accounts[] = $account->to_public_array() + array( 'require_different_approver' => $account->requires_different_approver() ) + AccountsController::quota( $account ) + AccountsController::health( $account ) + AccountsController::place( $account, $this->registry );
 			foreach ( $this->grants->grants_for_account( $account->id ) as $row ) {
 				$grants[] = array(
 					'account_id'     => $account->id,

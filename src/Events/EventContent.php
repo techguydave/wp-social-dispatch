@@ -174,6 +174,21 @@ final class EventContent {
 	}
 
 	/**
+	 * Tells whether a target posts a message: anything but an event that goes out as an event alone.
+	 *
+	 * The calendar leaves out the targets for which this is false, because
+	 * keeping an event in step on a platform is not a post (backlog B8).
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param Target $target The target.
+	 * @return bool False only for an event shared to an account that makes it as an event and posts no message beside it.
+	 */
+	public function posts_message( Target $target ): bool {
+		return self::AS_EVENT !== $this->mode( $target ) || ! $this->is_event( $target->item_id );
+	}
+
+	/**
 	 * The rules a target's event follows, when the target makes one.
 	 *
 	 * @since 2.0.0

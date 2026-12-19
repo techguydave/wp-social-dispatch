@@ -12,6 +12,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Database;
 
+use SocialDispatch\Database\Migrations\ArrangeMedia;
 use SocialDispatch\Database\Migrations\AttachRecords;
 use SocialDispatch\Database\Migrations\CreateOccurrences;
 use SocialDispatch\Database\Migrations\CreateTables;
@@ -52,11 +53,12 @@ final class Migrator {
 	 *
 	 * @since 0.2.0
 	 * @since 1.2.0 Migration 2 gives every share of a post its own record.
+	 * @since 2.3.0 Migration 4 turns accounts' own media lists into shared media and arrangements.
 	 *
 	 * @return list<Migration> The migrations.
 	 */
 	public static function migrations(): array {
-		return array( new CreateTables(), new AttachRecords(), new CreateOccurrences() );
+		return array( new CreateTables(), new AttachRecords(), new CreateOccurrences(), new ArrangeMedia() );
 	}
 
 	/**

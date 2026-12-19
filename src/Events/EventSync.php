@@ -361,13 +361,26 @@ final class EventSync {
 	}
 
 	/**
+	 * Tells whether a target posts a message, and so is more than an event kept in step.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param Target $target The target.
+	 * @return bool False only for an event that goes out as an event alone (`EventContent::posts_message()`).
+	 */
+	public function posts_message( Target $target ): bool {
+		return $this->events->posts_message( $target );
+	}
+
+	/**
 	 * What a screen shows about a target's event: its dates, and whether the platform is behind.
 	 *
 	 * @since 2.0.0
+	 * @since 2.1.0 `rejected`.
 	 *
 	 * @param Target $target    The target.
 	 * @param int    $viewer_id The user the summary is for; 0 for nobody in particular.
-	 * @return array{series: bool, all_day: bool, timezone: string, location: string, description: string, routes: bool, window: int, out_of_date: bool, sending: bool, requested: array{by: string, at: string}|null, wording: list<string>, review: int, choice: bool, as: string, message_url: string, dates: list<array{key: string, start: string, end: string, status: string, url: string}>}|null The summary; null when the target could not make an event. `sending` says that the platform is behind a change the viewer saved a moment ago and that its update is still in the queue: it goes out by itself, because the viewer holds Manage. `requested` is set while the platform is behind and the change waits for someone who holds Manage to approve it: who changed the event (a display name, or empty) and when. `wording` lists what was written for this account and so does not follow the event ("name", "description", "message"); `review` is set when the event changed a moment ago, or the platform is behind, while the target is live with such wording: the time of the change, or 1 when only the platform's state tells. `choice` says the account also posts messages; `as` is what the author chose there ("event", "message" or "both"); `message_url` is the address of the message live beside the event, or empty.
+	 * @return array{series: bool, all_day: bool, timezone: string, location: string, description: string, routes: bool, window: int, out_of_date: bool, sending: bool, requested: array{by: string, at: string}|null, rejected: array{by: string, at: string, reason: string}|null, wording: list<string>, review: int, choice: bool, as: string, message_url: string, dates: list<array{key: string, start: string, end: string, status: string, url: string}>}|null The summary; null when the target could not make an event. `sending` says that the platform is behind a change the viewer saved a moment ago and that its update is still in the queue: it goes out by itself, because the viewer holds Manage. `requested` is set while the platform is behind and the change waits for someone who holds Manage to approve it: who changed the event (a display name, or empty) and when. `rejected` (since 2.1.0) is set instead while the platform is behind because someone who holds Manage rejected that change: who (a display name, or empty), when and why. `wording` lists what was written for this account and so does not follow the event ("name", "description", "message"); `review` is set when the event changed a moment ago, or the platform is behind, while the target is live with such wording: the time of the change, or 1 when only the platform's state tells. `choice` says the account also posts messages; `as` is what the author chose there ("event", "message" or "both"); `message_url` is the address of the message live beside the event, or empty.
 	 */
 	public function summary( Target $target, int $viewer_id = 0 ): ?array {
 		$now  = $this->clock->now();
@@ -397,7 +410,11 @@ final class EventSync {
 		$behind  = $this->needs_update( $target );
 		$wording = $this->events->own_wording( $target );
 		$request = $behind ? UpdateRequests::find( $target ) : null;
+		// A rejected request no longer waits; the screens say who rejected it and why instead (since 2.1.0).
+		$refusal = $request['rejected'] ?? null;
+		$request = null === $refusal ? $request : null;
 		$asker   = null === $request || $request['by'] <= 0 ? false : get_userdata( $request['by'] );
+		$refuser = null === $refusal || $refusal['by'] <= 0 ? false : get_userdata( $refusal['by'] );
 		// The job a save queues sends the update for someone who holds Manage; until it has run, the screen says so instead of asking for anything. Since 2.0.1 that job acts only for whoever saved last, so only they are told it is on its way.
 		$saved   = $behind && $viewer_id > 0 ? LastSave::of( $target->item_id ) : null;
 		$sending = null !== $saved && $saved['by'] === $viewer_id && $this->auth->holds( $viewer_id, $target->account_id, Action::Manage ) && ActionSchedulerQueue::event_check_queued( Records::content_post( $target->item_id ), $viewer_id );
@@ -417,6 +434,11 @@ final class EventSync {
 			'requested'   => null === $request ? null : array(
 				'by' => false === $asker ? '' : $asker->display_name,
 				'at' => gmdate( 'Y-m-d\TH:i:s\Z', $request['at'] ),
+			),
+			'rejected'    => null === $refusal ? null : array(
+				'by'     => false === $refuser ? '' : $refuser->display_name,
+				'at'     => gmdate( 'Y-m-d\TH:i:s\Z', $refusal['at'] ),
+				'reason' => $refusal['reason'],
 			),
 			'wording'     => $wording,
 			'review'      => $review,

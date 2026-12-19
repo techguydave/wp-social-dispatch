@@ -82,6 +82,7 @@ export function actionLabel( action ) {
  */
 export function grantLabel( action ) {
 	const labels = {
+		view: __( 'View only', 'social-dispatch' ),
 		create: __( 'Create', 'social-dispatch' ),
 		send: __( 'Send', 'social-dispatch' ),
 		approve: __( 'Approve', 'social-dispatch' ),

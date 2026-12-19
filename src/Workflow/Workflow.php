@@ -8,7 +8,9 @@
  * job change in one database transaction. Since 2.0.0 a caller may say which
  * content the user was shown (`seen_hash`): a send, an approval, an edit of a
  * live post and a delete-and-repost are then refused when the content is no
- * longer that (guard `content_not_as_seen`, threat 6).
+ * longer that (guard `content_not_as_seen`, threat 6). Since 2.2.0 it also
+ * takes a draft off its item again (T20), which is the one place a target's
+ * row is deleted.
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -59,6 +61,7 @@ final class Workflow {
 	 * @param ContentInspector   $content  Content validation and hashing.
 	 * @param Clock              $clock    Current time.
 	 * @param TransitionListener $listener Told about committed transitions.
+	 * @param PlatformRecord     $platform What targets made on their platforms; since 2.2.0.
 	 */
 	public function __construct(
 		private readonly TargetStore $targets,
@@ -68,6 +71,7 @@ final class Workflow {
 		private readonly ContentInspector $content,
 		private readonly Clock $clock,
 		private readonly TransitionListener $listener,
+		private readonly PlatformRecord $platform,
 	) {
 	}
 
@@ -116,10 +120,68 @@ final class Workflow {
 	}
 
 	/**
+	 * T20: takes a draft off its item again, undoing T1.
+	 *
+	 * The row goes, and with it the text and settings written for the
+	 * account. Only a draft can go: anything further along is withdrawn
+	 * first (T6), and a post that is live is deleted from its platform (T16),
+	 * which keeps its row. A draft is refused while something it made is
+	 * still on its platform: the send of a repeating event can fail half-way
+	 * and be withdrawn, and without the row nobody could delete from here
+	 * the events that were made (threat 23).
+	 *
+	 * @since 2.2.0
+	 *
+	 * @param int $target_id The target.
+	 * @param int $actor_id  The acting user.
+	 * @return Outcome OK with the target as it was; denied; invalid_state when it is no draft; guard_failed with `still_on_platform`; or conflict when another request changed it first.
+	 */
+	public function remove( int $target_id, int $actor_id ): Outcome {
+		$target = $this->targets->find( $target_id );
+		if ( null === $target ) {
+			return Outcome::refused( Outcome::DENIED );
+		}
+		if ( State::Draft !== $target->state ) {
+			// Say "wrong state" only to someone allowed to see the target at all.
+			if ( $this->auth->can( $actor_id, TargetAbility::ViewContent, $target ) ) {
+				return Outcome::refused( Outcome::INVALID_STATE );
+			}
+			return Outcome::refused( Outcome::DENIED );
+		}
+		if ( ! $this->auth->can( $actor_id, TargetAbility::Remove, $target ) ) {
+			$this->audit->record( 'target.remove', 'denied', $actor_id, $target );
+			return Outcome::refused( Outcome::DENIED );
+		}
+		if ( $this->platform->holds( $target->id ) ) {
+			return Outcome::refused( Outcome::GUARD_FAILED, 'still_on_platform' );
+		}
+
+		$ok = $this->targets->atomically(
+			function () use ( $target, $actor_id ): bool {
+				// The claim: a draft that was sent or submitted a moment ago is no longer one, and stays.
+				if ( ! $this->targets->delete_if_state( $target->id, State::Draft ) ) {
+					return false;
+				}
+				$this->platform->forget( $target->id );
+				$this->audit->record( 'target.remove', 'ok', $actor_id, $target );
+				return true;
+			}
+		);
+
+		if ( ! $ok ) {
+			return Outcome::refused( Outcome::CONFLICT );
+		}
+		$this->listener->removed( $target, $actor_id );
+		return Outcome::ok( $target );
+	}
+
+	/**
 	 * Applies a user-started transition (T2 to T8, T13, T14, T16, T19).
 	 *
 	 * Arguments by transition:
 	 * - send, reschedule: `scheduled_at` (Unix time; send defaults to now);
+	 * - submit: `scheduled_at`, the time the author wants it sent once it is
+	 *   approved (since 2.2.0; without it, as soon as it is approved);
 	 * - reject: `comment` (required);
 	 * - edit: `override` (the new override array);
 	 * - delete_and_repost: `confirm` (must be true);
@@ -129,6 +191,7 @@ final class Workflow {
 	 *   (since 2.0.0).
 	 *
 	 * @since 0.2.0
+	 * @since 2.2.0 Submit takes `scheduled_at`.
 	 *
 	 * @param int                  $target_id  The target.
 	 * @param Transition           $transition The transition.
@@ -377,7 +440,15 @@ final class Workflow {
 				if ( null !== $problem ) {
 					return Outcome::refused( Outcome::GUARD_FAILED, 'content_invalid', $problem );
 				}
-				$changes = array( 'rejection_comment' => null );
+				// Since 2.2.0 the author says when it should go out, as for a send (T3). The time waits with the target, and the approval schedules it (T4). Without one it goes as soon as it is approved, whatever time an earlier round left behind.
+				$when = self::int_arg( $args, 'scheduled_at' );
+				if ( null !== $when && $when < $now - self::PAST_GRACE ) {
+					return Outcome::refused( Outcome::GUARD_FAILED, 'time_in_past' );
+				}
+				$changes = array(
+					'rejection_comment' => null,
+					'scheduled_at'      => $when,
+				);
 				break;
 
 			case Transition::Send:

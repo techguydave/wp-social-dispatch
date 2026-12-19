@@ -14,9 +14,10 @@ use SocialDispatch\Workflow\Transition;
 use SocialDispatch\Workflow\TransitionListener;
 
 /**
- * Fires the socdis_target_transitioned action.
+ * Fires the socdis_target_transitioned and socdis_target_removed actions.
  *
  * @since 0.2.0
+ * @since 2.2.0 `socdis_target_removed`.
  */
 final class TransitionHooks implements TransitionListener {
 
@@ -46,5 +47,30 @@ final class TransitionHooks implements TransitionListener {
 		 * @param int    $actor_id   The acting user; 0 for the system.
 		 */
 		do_action( 'socdis_target_transitioned', $after, $before, $transition->value, $actor_id );
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 2.2.0
+	 *
+	 * @param Target $target   The target as it was.
+	 * @param int    $actor_id Actor.
+	 * @return void
+	 */
+	public function removed( Target $target, int $actor_id ): void {
+		/**
+		 * Fires after a draft was taken off its post again and its row is gone.
+		 *
+		 * Only a draft can be removed, and only while nothing it made is on
+		 * its platform, so nothing on a platform changes with it. It fires
+		 * after the database transaction; listeners cannot veto it.
+		 *
+		 * @since 2.2.0
+		 *
+		 * @param Target $target   The target as it was just before it was removed.
+		 * @param int    $actor_id The user who removed it.
+		 */
+		do_action( 'socdis_target_removed', $target, $actor_id );
 	}
 }

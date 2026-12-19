@@ -10,7 +10,8 @@
  * Since 2.0.0 "publish" takes the `content_hash` of each draft the user was
  * shown (`content_hashes`) and sends only those, and a save of the item's
  * text says what each target's content was just before it
- * (`previous_content_hashes`); see threat 6 and section 10.
+ * (`previous_content_hashes`); see threat 6 and section 10. Since 2.2.0 an
+ * account can be taken off an item again while its target is a draft (T20).
  *
  * @package SocialDispatch
  * @since   0.2.0
@@ -24,12 +25,15 @@ use SocialDispatch\Access\MetaCapabilities;
 use SocialDispatch\Access\TargetAuthorizer;
 use SocialDispatch\Accounts\AccountRepository;
 use SocialDispatch\Events\EventContent;
+use SocialDispatch\Media\SharedMedia;
 use SocialDispatch\Permissions\Action;
 use SocialDispatch\Permissions\TargetAbility;
 use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Settings;
+use SocialDispatch\Targets\EffectiveContent;
 use SocialDispatch\Targets\ItemState;
+use SocialDispatch\Targets\OverrideInput;
 use SocialDispatch\Targets\TargetRepository;
 use SocialDispatch\Workflow\State;
 use SocialDispatch\Workflow\Transition;
@@ -101,10 +105,13 @@ final class ItemsController extends Controller {
 					'callback'            => array( $this, 'update' ),
 					'permission_callback' => array( $this, 'can_use' ),
 					'args'                => array(
-						'text' => array(
-							'type'     => 'string',
-							'required' => true,
+						'text'        => array( 'type' => 'string' ),
+						// Since 2.3.0: the media every account posts, in order; or, with `media_reset`, back to the featured image. At least one of the three is needed.
+						'media'       => array(
+							'type'  => 'array',
+							'items' => array( 'type' => 'integer' ),
 						),
+						'media_reset' => array( 'type' => 'boolean' ),
 					),
 				),
 			)
@@ -124,6 +131,16 @@ final class ItemsController extends Controller {
 				),
 			)
 		);
+		// Since 2.2.0: takes an account off the item again while its target is still a draft (T20).
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/items/(?P<id>\d+)/targets/(?P<target>\d+)/remove',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'remove_target' ),
+				'permission_callback' => array( $this, 'can_use' ),
+			)
+		);
 		register_rest_route(
 			self::REST_NAMESPACE,
 			'/items/(?P<id>\d+)/publish',
@@ -138,6 +155,22 @@ final class ItemsController extends Controller {
 					),
 					// Since 2.0.0: the `content_hash` the user was shown for each target, by target ID. A draft whose content is no longer that is not sent (threat 6).
 					'content_hashes' => self::hashes_schema(),
+				),
+			)
+		);
+		// Since 2.1.0: rejects the post on every account where it waits for the user's approval, with one reason.
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/items/(?P<id>\d+)/reject',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'reject' ),
+				'permission_callback' => array( $this, 'can_use' ),
+				'args'                => array(
+					'comment' => array(
+						'type'     => 'string',
+						'required' => true,
+					),
 				),
 			)
 		);
@@ -201,14 +234,21 @@ final class ItemsController extends Controller {
 	}
 
 	/**
-	 * Changes a social post's text. Posts of other types are edited in their own editor.
+	 * Changes an item's shared media, and a social post's text. A shared post's own content is edited in its own editor.
 	 *
-	 * Changing the text of an item with authorised targets is allowed: each
+	 * Changing the content of an item with authorised targets is allowed: each
 	 * send job compares the content with what was authorised and sends the
 	 * target back for approval when they differ (T9a).
 	 *
+	 * The shared media is kept with the item's record, which a shared post
+	 * has once it is shared to an account: whoever may edit the post may set
+	 * it (since 2.3.0). Media is taken only where the user could see the file
+	 * anyway, by the rule for an account's own media (`OverrideInput::usable()`,
+	 * threat 2).
+	 *
 	 * @since 0.2.0
 	 * @since 2.0.0 The response also holds `previous_content_hashes`.
+	 * @since 2.3.0 Takes `media` and `media_reset`, also for a shared post, and `text` may be left out.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response|WP_Error The item, or the uniform denial.
@@ -216,30 +256,52 @@ final class ItemsController extends Controller {
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 */
 	public function update( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		$post = self::item( self::int_param( $request, 'id' ) );
-		// An attached record takes its text from the post it announces, so only a standalone record has text of its own.
-		if ( null === $post || SocialPost::TYPE !== $post->post_type || Records::ATTACHED === Records::kind( $post->ID ) || ! current_user_can( 'edit_post', $post->ID ) ) {
+		$post   = self::item( self::int_param( $request, 'id' ) );
+		$record = null === $post ? 0 : Records::item_for( $post->ID );
+		// The record's rights are its source's for a shared post (Records::map_meta_cap()).
+		if ( null === $post || $record <= 0 || ! current_user_can( 'edit_post', $record ) ) {
 			return self::denied();
 		}
-		// Saving the text of a post begun on the "Add Social Post" screen is what creates it, so it needs the same right as POST /items.
+		$text  = $request->get_param( 'text' );
+		$media = $request->get_param( 'media' );
+		$reset = true === $request->get_param( 'media_reset' );
+		// An attached record takes its text from the post it announces, so only a standalone record has text of its own.
+		$standalone = SocialPost::TYPE === $post->post_type && Records::STANDALONE === Records::kind( $post->ID );
+		if ( is_string( $text ) && ! $standalone ) {
+			return self::denied();
+		}
+		// Saving a post begun on the "Add Social Post" screen is what creates it, so it needs the same right as POST /items.
 		if ( 'auto-draft' === $post->post_status && ! current_user_can( MetaCapabilities::COMPOSE ) ) {
 			return self::denied();
+		}
+		if ( ! is_string( $text ) && ! is_array( $media ) && ! $reset ) {
+			return new WP_Error( 'socdis_nothing_to_save', __( 'Send the text, the media or both.', 'social-dispatch' ), array( 'status' => 400 ) );
 		}
 		// What each target's content was just before this change, for those who see it. A screen that saves and then sends in one go compares it with what it showed (threat 6).
 		$before  = array();
 		$user_id = get_current_user_id();
-		foreach ( $this->targets_of( $post->ID ) as $target ) {
+		foreach ( $this->targets->for_item( $record ) as $target ) {
 			if ( $this->presenter->can_view( $target, $user_id ) ) {
 				$before[ $target->id ] = $this->presenter->content_hash( $target );
 			}
 		}
-		wp_update_post(
-			array(
-				'ID'           => $post->ID,
-				'post_status'  => self::kept_status( $post ),
-				'post_content' => wp_slash( sanitize_textarea_field( self::string_param( $request, 'text' ) ) ),
-			)
-		);
+		if ( $standalone ) {
+			$changes = array(
+				'ID'          => $post->ID,
+				'post_status' => self::kept_status( $post ),
+			);
+			if ( is_string( $text ) ) {
+				$changes['post_content'] = wp_slash( sanitize_textarea_field( $text ) );
+			}
+			wp_update_post( $changes );
+		}
+		if ( $reset ) {
+			SharedMedia::forget( $record );
+		} elseif ( is_array( $media ) ) {
+			$shared = ( new EffectiveContent() )->inherited( $record )['media'];
+			$chosen = array_values( array_filter( SharedMedia::ids( $media, SharedMedia::MAX ), static fn( int $id ): bool => 'attachment' === get_post_type( $id ) ) );
+			SharedMedia::store( $record, OverrideInput::usable( $chosen, $shared, $user_id, Records::content_post( $record ) ) );
+		}
 		$response = $this->respond( $post->ID );
 		if ( $response instanceof WP_REST_Response ) {
 			$data = $response->get_data();
@@ -298,6 +360,37 @@ final class ItemsController extends Controller {
 			);
 		}
 		return $this->respond( $post->ID, true );
+	}
+
+	/**
+	 * T20: takes an account off an item again, removing its draft target.
+	 *
+	 * The opposite of add_target(), for the tick boxes of the account list:
+	 * clearing a box removes the draft with what was written for the account.
+	 * The Workflow decides: only a draft goes, only for someone who could
+	 * have added it, and never while something it made is on its platform.
+	 * The target has to be one of this item's, so the answer never tells
+	 * about a target of another item.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error The item without the target, or why not.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function remove_target( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$post   = self::item( self::int_param( $request, 'id' ) );
+		$target = $this->targets->find( self::int_param( $request, 'target' ) );
+		// Like adding an account, nothing is taken off a record that is in the trash until it is restored (threat 23).
+		if ( null === $post || null === $target || Records::item_for( $post->ID ) !== $target->item_id || null === self::item( $target->item_id ) ) {
+			return self::denied();
+		}
+		$outcome = $this->workflow->remove( $target->id, get_current_user_id() );
+		if ( ! $outcome->is_ok() ) {
+			return self::refusal( $outcome );
+		}
+		return $this->respond( $post->ID );
 	}
 
 	/**
@@ -373,6 +466,84 @@ final class ItemsController extends Controller {
 	}
 
 	/**
+	 * Rejects a post on every account where it waits for approval, all with the same reason.
+	 *
+	 * Each target goes through the Workflow alone (T5), so every check of a
+	 * single rejection holds, the required reason included. Only targets that
+	 * wait for approval and that the user may reject are tried: a target the
+	 * user may only look at is listed as skipped, without a refusal in the
+	 * audit log, and one they may not see is left out, as it is everywhere.
+	 * The reason is required here as well, so a missing one rejects nothing
+	 * rather than some of the accounts.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error The item with `done` and `skipped` lists, or only those lists and `item_hidden` when the user can no longer see the item; or why not.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 */
+	public function reject( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$post    = self::item( self::int_param( $request, 'id' ) );
+		$user_id = get_current_user_id();
+		if ( null === $post || ! $this->visible( $post, $user_id ) ) {
+			return self::denied();
+		}
+		$comment = trim( sanitize_textarea_field( self::string_param( $request, 'comment' ) ) );
+		if ( '' === $comment ) {
+			return new WP_Error(
+				'socdis_guard_failed',
+				self::reason_message( 'comment_required' ),
+				array(
+					'status' => 422,
+					'reason' => 'comment_required',
+				)
+			);
+		}
+		$done    = array();
+		$skipped = array();
+		foreach ( $this->targets_of( $post->ID ) as $target ) {
+			if ( State::PendingApproval !== $target->state || ! $this->presenter->can_view( $target, $user_id ) ) {
+				continue;
+			}
+			if ( ! $this->authorizer->can( $user_id, TargetAbility::Reject, $target ) ) {
+				$skipped[] = array(
+					'id'      => $target->id,
+					'reason'  => 'not_allowed',
+					'message' => __( 'You may not reject posts for this account.', 'social-dispatch' ),
+				);
+				continue;
+			}
+			$outcome = $this->workflow->apply( $target->id, Transition::Reject, $user_id, array( 'comment' => $comment ) );
+			if ( $outcome->is_ok() ) {
+				$done[] = array(
+					'id'         => $target->id,
+					'transition' => Transition::Reject->value,
+				);
+			} else {
+				$skipped[] = array(
+					'id'      => $target->id,
+					'reason'  => $outcome->reason ?? $outcome->status,
+					'message' => self::refusal( $outcome )->get_error_message(),
+				);
+			}
+		}
+
+		$outcome  = array(
+			'done'    => $done,
+			'skipped' => $skipped,
+		);
+		$response = $this->respond( $post->ID );
+		if ( ! $response instanceof WP_REST_Response ) {
+			// A rejected post is a draft again, which an approver may no longer see; what was done is still theirs to know.
+			return new WP_REST_Response( $outcome + array( 'item_hidden' => true ) );
+		}
+		$data = $response->get_data();
+		$response->set_data( ( is_array( $data ) ? $data : array() ) + $outcome );
+		return $response;
+	}
+
+	/**
 	 * The WordPress status a social post has once it holds something worth keeping.
 	 *
 	 * The "Add Social Post" screen starts every post as an auto-draft, which
@@ -442,6 +613,8 @@ final class ItemsController extends Controller {
 	 * Responds with an item, or the uniform denial.
 	 *
 	 * @since 0.2.0
+	 * @since 2.2.0 The item also holds `source_public`.
+	 * @since 2.3.0 The item also holds `media`, `media_preview` and `media_own`.
 	 *
 	 * @param int  $item_id The item.
 	 * @param bool $created Whether to answer 201 Created instead of 200.
@@ -466,6 +639,7 @@ final class ItemsController extends Controller {
 		$kind     = SocialPost::TYPE === $post->post_type ? Records::kind( $post->ID ) : Records::ATTACHED;
 		$social   = Records::STANDALONE === $kind;
 		$source   = SocialPost::TYPE === $post->post_type ? Records::source( $post->ID ) : $post->ID;
+		$shared   = $can_edit ? ( new EffectiveContent() )->inherited( $record > 0 ? $record : $post->ID )['media'] : array();
 		$targets  = array();
 		$used     = array();
 		foreach ( $this->targets_of( $post->ID ) as $target ) {
@@ -493,12 +667,18 @@ final class ItemsController extends Controller {
 				'kind'               => $kind,
 				'source_id'          => $source,
 				'source_edit_url'    => $source > 0 && $can_edit ? (string) get_edit_post_link( $source, 'raw' ) : '',
+				// Since 2.2.0: whether the shared post opens for visitors, so the screens can say that its link leads nowhere yet. A social post has no page of its own to open.
+				'source_public'      => $social || $source <= 0 || is_post_publicly_viewable( $source ),
 				'is_social_post'     => $social,
 				// Since 2.0.0: whether the shared post is an event of an events plugin.
 				'is_event'           => $is_event,
 				'title'              => TargetPresenter::item_title( $record > 0 ? $record : $post->ID ),
 				// The text of someone else's draft is content: only its editors and those who may view a target's content get it, and the latter read it from the target.
 				'text'               => $social && $can_edit ? $post->post_content : null,
+				// Since 2.3.0, for the post's editors: the media every account posts, in order, what the screens need to show it, and whether it is the post's own choice or its featured image.
+				'media'              => $can_edit ? $shared : null,
+				'media_preview'      => $can_edit ? TargetPresenter::media_preview( $shared ) : array(),
+				'media_own'          => $can_edit && $record > 0 && null !== SharedMedia::of( $record ),
 				'can_edit'           => $can_edit,
 				'status'             => $record > 0 ? ItemState::of( $record ) : ItemState::PRESENT,
 				'targets'            => $targets,
@@ -543,10 +723,15 @@ final class ItemsController extends Controller {
 				'kind'               => Records::kind( $record ),
 				'source_id'          => Records::source( $record ),
 				'source_edit_url'    => '',
+				// Whatever was shared is in the trash or gone; `status` says which.
+				'source_public'      => false,
 				'is_social_post'     => false,
 				'is_event'           => false,
 				'title'              => TargetPresenter::item_title( $record ),
 				'text'               => null,
+				'media'              => null,
+				'media_preview'      => array(),
+				'media_own'          => false,
 				'can_edit'           => false,
 				'status'             => ItemState::of( $record ),
 				'targets'            => $targets,

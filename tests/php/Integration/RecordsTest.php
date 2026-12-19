@@ -258,6 +258,44 @@ final class RecordsTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Rule: the item says whether the shared post opens for visitors (since 2.2.0), so the screens can warn that its link leads nowhere yet.
+	 *
+	 * @since 2.2.0
+	 *
+	 * @return void
+	 */
+	public function test_item_says_whether_the_post_opens_for_visitors(): void {
+		$post = self::factory()->post->create(
+			array(
+				'post_author' => $this->author,
+				'post_title'  => 'Not out yet',
+				'post_status' => 'draft',
+			)
+		);
+		$this->assertFalse( self::body( $this->rest( $this->author, 'GET', '/items/' . $post ) )['source_public'], 'A post that was never shared answers too.' );
+
+		$this->rest( $this->author, 'POST', '/items/' . $post . '/targets', array( 'account_id' => $this->account ) );
+		$record = Records::record_for( $post );
+		$this->assertFalse( self::body( $this->rest( $this->author, 'GET', '/items/' . $post ) )['source_public'] );
+		$this->assertFalse( self::body( $this->rest( $this->author, 'GET', '/items/' . $record ) )['source_public'], 'The record answers for the post it announces.' );
+
+		wp_publish_post( $post );
+		$this->assertTrue( self::body( $this->rest( $this->author, 'GET', '/items/' . $post ) )['source_public'] );
+		$this->assertTrue( self::body( $this->rest( $this->author, 'GET', '/items/' . $record ) )['source_public'] );
+
+		// A social post has no page of its own, so there is no link to warn about.
+		$this->assertTrue( self::body( $this->rest( $this->author, 'POST', '/items', array( 'text' => 'Fresh bread at noon.' ) ) )['source_public'] );
+
+		// Submitted, so the author still sees the target once the post is in the trash.
+		$this->rest( $this->author, 'POST', '/items/' . $post . '/publish' );
+		wp_set_current_user( $this->author );
+		wp_trash_post( $post );
+		$gone = self::body( $this->rest( $this->author, 'GET', '/items/' . $record ) );
+		$this->assertSame( ItemState::TRASHED, $gone['status'] );
+		$this->assertFalse( $gone['source_public'], 'What is in the trash opens for nobody.' );
+	}
+
+	/**
 	 * Migration 2: existing shares get a record, their targets move to it, and their content (and so their approval) is unchanged.
 	 *
 	 * @since 1.2.0

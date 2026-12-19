@@ -24,6 +24,8 @@ use SocialDispatch\Adapters\Content;
 use SocialDispatch\Adapters\Data;
 use SocialDispatch\Adapters\Embed;
 use SocialDispatch\Adapters\Failure;
+use SocialDispatch\Adapters\ListsChoices;
+use SocialDispatch\Adapters\MovesWithin;
 use SocialDispatch\Adapters\Media;
 use SocialDispatch\Adapters\Multipart;
 use SocialDispatch\Adapters\PublishResult;
@@ -49,8 +51,9 @@ use SocialDispatch\Targets\Target;
  *
  * @since 0.2.0
  * @since 2.0.0 Connects with a bot instead of a webhook, and makes events.
+ * @since 2.4.0 Lists the bot's servers, then a server's channels it can post in, to pick one when connecting; an account changes channel inside its server.
  */
-final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
+final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents, ListsChoices, MovesWithin {
 
 	/**
 	 * Platform slug.
@@ -147,6 +150,14 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 	 * @var int
 	 */
 	private const NOT_THE_AUTHOR = 50005;
+
+	/**
+	 * The shape of a bot token: three dot-separated runs of URL-safe characters.
+	 *
+	 * @since 2.4.0
+	 * @var string
+	 */
+	private const TOKEN = '/\A[A-Za-z0-9_\-]{20,40}\.[A-Za-z0-9_\-]{4,12}\.[A-Za-z0-9_\-]{20,80}\z/';
 
 	/**
 	 * The shape of every Discord ID.
@@ -258,7 +269,9 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @return list<array{name: string, label: string, type: string, help: string, required: bool}> The fields.
+	 * @since 2.4.0 The channel can be chosen from a list once the token is typed.
+	 *
+	 * @return list<array{name: string, label: string, type: string, help: string, required: bool, choices?: array{needs: list<string>, button: string}}> The fields.
 	 */
 	public function fields(): array {
 		return array(
@@ -270,11 +283,26 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 				'required' => true,
 			),
 			array(
-				'name'     => 'channel_id',
-				'label'    => __( 'Channel ID', 'social-dispatch' ),
+				'name'     => 'guild_id',
+				'label'    => __( 'Server', 'social-dispatch' ),
 				'type'     => 'text',
-				'help'     => __( 'The channel messages are posted in. Turn on Developer Mode in Discord (User Settings, Advanced), then right-click the channel and choose Copy Channel ID. For a forum, use the ID of one of its threads. Events are made in this channel\'s server.', 'social-dispatch' ),
+				'help'     => __( 'The server to post in, where events are made too. Choose "List servers" to pick from the servers the bot is in.', 'social-dispatch' ),
+				'required' => false,
+				'choices'  => array(
+					'needs'  => array( 'bot_token' ),
+					'button' => __( 'List servers', 'social-dispatch' ),
+				),
+			),
+			array(
+				'name'     => 'channel_id',
+				'label'    => __( 'Channel', 'social-dispatch' ),
+				'type'     => 'text',
+				'help'     => __( 'The channel messages are posted in. Once a server is chosen, pick from its channels and threads the bot can post in, or type a channel ID: turn on Developer Mode in Discord (User Settings, Advanced), then right-click the channel and choose Copy Channel ID.', 'social-dispatch' ),
 				'required' => true,
+				'choices'  => array(
+					'needs'  => array( 'bot_token', 'guild_id' ),
+					'button' => __( 'List channels', 'social-dispatch' ),
+				),
 			),
 		);
 	}
@@ -292,8 +320,8 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 			'steps' => array(
 				__( 'In the Discord Developer Portal, choose New Application and give it a name. Open Bot, choose Reset Token and copy the token.', 'social-dispatch' ),
 				__( 'Open OAuth2, URL Generator. Tick the "bot" scope, then the permissions View Channels, Send Messages, Send Messages in Threads, Embed Links, Attach Files, Create Events and Manage Events. Open the generated URL and add the bot to your server (you need the Manage Server permission there).', 'social-dispatch' ),
-				__( 'In Discord, turn on Developer Mode (User Settings, Advanced), right-click the channel to post in and choose Copy Channel ID. If the channel is private, add the bot to it first.', 'social-dispatch' ),
-				__( 'Paste the token and the channel ID below and connect. To post in more channels, connect an account for each with the same token.', 'social-dispatch' ),
+				__( 'Paste the token below and choose "List servers", then pick the server. Its channels are listed next: the text and announcement channels and the open public threads the bot can post in. Pick the channel to post in. If a channel is missing, give the bot access to it (a private channel needs the bot added), or type its ID instead: turn on Developer Mode in Discord (User Settings, Advanced), right-click the channel and choose Copy Channel ID.', 'social-dispatch' ),
+				__( 'Connect. To post in more channels, connect an account for each with the same token.', 'social-dispatch' ),
 			),
 			'notes' => array(
 				__( 'Messages: 2,000 characters; up to 10 files of at most 20 MiB each, images or video; alt text up to 1,024 characters. Mentions in the text (@everyone, roles, users) are never triggered.', 'social-dispatch' ),
@@ -342,6 +370,37 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 	}
 
 	/**
+	 * Lists the servers the bot is in, for the server field, or one server's channels and active threads the bot can post in, for the channel field.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param string         $field   The field: `guild_id` or `channel_id`.
+	 * @param ConnectRequest $request What was typed: the bot token, and for channels the server.
+	 * @return array{choices: list<array{value: string, label: string, group: string}>, more: bool} The servers, or the channels under their category's name.
+	 *
+	 * @throws ConnectException With a message for the user.
+	 */
+	public function choices( string $field, ConnectRequest $request ): array {
+		if ( 'guild_id' !== $field && 'channel_id' !== $field ) {
+			throw new ConnectException( esc_html__( 'That field has no list to choose from.', 'social-dispatch' ) );
+		}
+		$token = $request->input( 'bot_token' );
+		// Checked before anything is requested, as when connecting.
+		if ( 1 !== preg_match( self::TOKEN, $token ) ) {
+			throw new ConnectException( esc_html__( 'That is not a Discord bot token. Copy it again from the Bot page of your application: it is a long line of letters and digits with two dots in it.', 'social-dispatch' ) );
+		}
+		$list = new ChannelList( $this->api );
+		if ( 'guild_id' === $field ) {
+			return $list->servers( $token );
+		}
+		$server = $request->input( 'guild_id' );
+		if ( 1 !== preg_match( self::ID, $server ) ) {
+			throw new ConnectException( esc_html__( 'Choose the server first.', 'social-dispatch' ) );
+		}
+		return $list->channels( $token, $server );
+	}
+
+	/**
 	 * Checks the token's and the ID's shape, then asks Discord for the channel as the bot.
 	 *
 	 * @since 0.2.0
@@ -354,14 +413,30 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 	public function complete( ConnectRequest $request ): array {
 		$token   = $request->input( 'bot_token' );
 		$channel = $request->input( 'channel_id' );
-		// Section 8: both are checked before anything is requested or stored. A bot token is three dot-separated runs of URL-safe characters.
-		if ( 1 !== preg_match( '/\A[A-Za-z0-9_\-]{20,40}\.[A-Za-z0-9_\-]{4,12}\.[A-Za-z0-9_\-]{20,80}\z/', $token ) ) {
+		// Section 8: both are checked before anything is requested or stored.
+		if ( 1 !== preg_match( self::TOKEN, $token ) ) {
 			throw new ConnectException( esc_html__( 'That is not a Discord bot token. Copy it again from the Bot page of your application: it is a long line of letters and digits with two dots in it. A webhook URL can no longer be used to connect.', 'social-dispatch' ) );
 		}
 		if ( 1 !== preg_match( self::ID, $channel ) ) {
 			throw new ConnectException( esc_html__( 'A channel ID is a number. Copy it from Discord with Developer Mode on.', 'social-dispatch' ) );
 		}
 
+		return array( $this->channel_account( $token, $channel, $request->input( 'guild_id' ) ) );
+	}
+
+	/**
+	 * Asks Discord for a channel as the bot and describes the account that posts in it.
+	 *
+	 * @since 2.4.0 Was part of `complete()`.
+	 *
+	 * @param string $token   The bot token, already checked for its shape.
+	 * @param string $channel The channel's ID, already checked for its shape.
+	 * @param string $server  The server the channel must be in; empty for any.
+	 * @return ConnectedAccount The account: the channel, under its name and its server's.
+	 *
+	 * @throws ConnectException With a message for the user.
+	 */
+	private function channel_account( #[\SensitiveParameter] string $token, string $channel, string $server ): ConnectedAccount {
 		$headers  = ServerEvents::headers( $token );
 		$response = $this->api->send( 'GET', self::CHANNELS . $channel, array( 'headers' => $headers ) );
 		if ( $response instanceof Failure ) {
@@ -377,6 +452,9 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 		if ( ! $response->ok() || Data::str( $found, 'id' ) !== $channel || 1 !== preg_match( self::ID, $guild ) ) {
 			throw new ConnectException( esc_html__( 'The bot cannot see that channel. Invite the bot to the server, add it to the channel if the channel is private, and check the channel ID.', 'social-dispatch' ) );
 		}
+		if ( '' !== $server && $server !== $guild ) {
+			throw new ConnectException( esc_html__( 'That channel is in another server. Pick one of the server\'s channels from the list.', 'social-dispatch' ) );
+		}
 		$type = Data::int( $found, 'type' );
 		if ( in_array( $type, self::THREADS_ONLY, true ) ) {
 			throw new ConnectException( esc_html__( 'That is a forum or media channel, which only holds threads. Use the ID of the thread to post in: right-click the thread and choose Copy Thread ID.', 'social-dispatch' ) );
@@ -385,26 +463,113 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents {
 			throw new ConnectException( esc_html__( 'Messages cannot be posted in that kind of channel. Choose a text or announcement channel, or a thread.', 'social-dispatch' ) );
 		}
 
-		// The server's name is only for the label; the account works without it.
-		$server = $this->api->send( 'GET', self::GUILDS . $guild, array( 'headers' => $headers ) );
-		$place  = $server instanceof Failure || ! $server->ok() ? '' : Data::str( $server->json(), 'name' );
-		$name   = Data::str( $found, 'name' );
-		$name   = '' === $name ? __( 'Discord channel', 'social-dispatch' ) : '#' . $name;
-		return array(
-			new ConnectedAccount(
-				$channel,
-				/* translators: 1: channel name, 2: server name. */
-				'' === $place ? $name : sprintf( __( '%1$s in %2$s', 'social-dispatch' ), $name, $place ),
-				array( 'token' => $token ),
-				null,
-				array(
-					'kind'      => self::BOT,
-					'guild_id'  => $guild,
-					// Emptied for an account whose webhook posted in a thread: a bot posts in a thread by giving the thread's ID as the channel.
-					'thread_id' => '',
-				)
-			),
+		// The server's name is only for the label and the Settings screen; the account works without it.
+		$place = $this->server_name( $guild, $headers );
+		$name  = Data::str( $found, 'name' );
+		$name  = '' === $name ? __( 'Discord channel', 'social-dispatch' ) : '#' . $name;
+		return new ConnectedAccount(
+			$channel,
+			/* translators: 1: channel name, 2: server name. */
+			'' === $place ? $name : sprintf( __( '%1$s in %2$s', 'social-dispatch' ), $name, $place ),
+			array( 'token' => $token ),
+			null,
+			array(
+				'kind'       => self::BOT,
+				'guild_id'   => $guild,
+				'guild_name' => $place,
+				// Emptied for an account whose webhook posted in a thread: a bot posts in a thread by giving the thread's ID as the channel.
+				'thread_id'  => '',
+			)
 		);
+	}
+
+	/**
+	 * A server's name, as the bot reads it.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param string                $guild   The server's ID.
+	 * @param array<string, string> $headers The bot's headers.
+	 * @return string The name; empty when it cannot be read.
+	 */
+	private function server_name( string $guild, #[\SensitiveParameter] array $headers ): string {
+		$server = $this->api->send( 'GET', self::GUILDS . $guild, array( 'headers' => $headers ) );
+		return $server instanceof Failure || ! $server->ok() ? '' : mb_substr( sanitize_text_field( Data::str( $server->json(), 'name' ) ), 0, 100 );
+	}
+
+	/**
+	 * The setting that names an account's server, which a move or a reconnect keeps.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @return string "guild_id".
+	 */
+	public function fixed_setting(): string {
+		return 'guild_id';
+	}
+
+	/**
+	 * The server a bot account posts in, to show it read-only.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param Account $account The account.
+	 * @return array{label: string, id: string, name: string, moves: string}|null The server; null for an account still on a webhook, which has none.
+	 */
+	public function place( Account $account ): ?array {
+		$server = $account->settings['guild_id'] ?? '';
+		$name   = $account->settings['guild_name'] ?? '';
+		if ( self::BOT !== ( $account->settings['kind'] ?? '' ) || ! is_string( $server ) || 1 !== preg_match( self::ID, $server ) ) {
+			return null;
+		}
+		return array(
+			'label' => __( 'Server', 'social-dispatch' ),
+			'id'    => $server,
+			'name'  => is_string( $name ) ? $name : '',
+			'moves' => __( 'Channel', 'social-dispatch' ),
+		);
+	}
+
+	/**
+	 * Lists the channels and threads a bot account may move to, in its own server.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param Connection $connection The account.
+	 * @return array{choices: list<array{value: string, label: string, group: string}>, more: bool, name: string} The channels, and the server's name now.
+	 *
+	 * @throws ConnectException With a message for the user.
+	 */
+	public function places( Connection $connection ): array {
+		$token  = $connection->credential( 'token' );
+		$server = $connection->setting( 'guild_id' );
+		if ( null !== self::retired( $connection ) || 1 !== preg_match( self::TOKEN, $token ) || 1 !== preg_match( self::ID, $server ) ) {
+			throw new ConnectException( esc_html__( 'This account cannot change channel until it is reconnected with a bot.', 'social-dispatch' ) );
+		}
+		return ( new ChannelList( $this->api ) )->channels( $token, $server ) + array( 'name' => $this->server_name( $server, ServerEvents::headers( $token ) ) );
+	}
+
+	/**
+	 * Checks a channel of the account's own server and describes the account there.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param Connection $connection The account.
+	 * @param string     $remote_id  The channel's ID.
+	 * @return ConnectedAccount The account in that channel, with the same token.
+	 *
+	 * @throws ConnectException With a message for the user.
+	 */
+	public function move( Connection $connection, string $remote_id ): ConnectedAccount {
+		$token  = $connection->credential( 'token' );
+		$server = $connection->setting( 'guild_id' );
+		if ( null !== self::retired( $connection ) || 1 !== preg_match( self::TOKEN, $token ) || 1 !== preg_match( self::ID, $server ) ) {
+			throw new ConnectException( esc_html__( 'This account cannot change channel until it is reconnected with a bot.', 'social-dispatch' ) );
+		}
+		if ( 1 !== preg_match( self::ID, $remote_id ) ) {
+			throw new ConnectException( esc_html__( 'A channel ID is a number. Copy it from Discord with Developer Mode on.', 'social-dispatch' ) );
+		}
+		return $this->channel_account( $token, $remote_id, $server );
 	}
 
 	/**

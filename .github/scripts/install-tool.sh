@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 #
 # Installs a pinned command-line tool from its GitHub release after checking
-# the archive's SHA-256, so CI never runs an unverified download.
+# the download's SHA-256, so CI never runs an unverified download. Bump a
+# version and its checksum together.
 #
-# Usage: .github/scripts/install-tool.sh <gitleaks|actionlint>
+# Usage: .github/scripts/install-tool.sh <gitleaks|actionlint|wp>
 # The binary is placed in $RUNNER_TEMP/bin, which is added to GITHUB_PATH.
 #
 # @since 0.1.0
 
 set -euo pipefail
 
-tool="${1:?usage: install-tool.sh <gitleaks|actionlint>}"
+tool="${1:?usage: install-tool.sh <gitleaks|actionlint|wp>}"
 
 case "${tool}" in
 	gitleaks)
@@ -23,6 +24,13 @@ case "${tool}" in
 		url="https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz"
 		sha256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
 		;;
+	# WP-CLI ships as one PHP archive, not a tarball. The checksum is the one
+	# the release publishes beside it (wp-cli-<version>.phar.sha256).
+	wp)
+		version="3.0.1"
+		url="https://github.com/wp-cli/wp-cli/releases/download/v${version}/wp-cli-${version}.phar"
+		sha256="9fa301a5a49818abc77f5a0c70656978487cefc53150c1abc3ac2562d733a161"
+		;;
 	*)
 		echo "install-tool: unknown tool ${tool}" >&2
 		exit 1
@@ -30,15 +38,23 @@ case "${tool}" in
 esac
 
 bin_dir="${RUNNER_TEMP:-/tmp}/bin"
-archive="$(mktemp)"
+download="$(mktemp)"
 mkdir -p "${bin_dir}"
-curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 -o "${archive}" "${url}"
-echo "${sha256}  ${archive}" | sha256sum --check --quiet
-tar -xzf "${archive}" -C "${bin_dir}" "${tool}"
-rm -f "${archive}"
+curl --fail --silent --show-error --location --retry 3 --proto '=https' --tlsv1.2 -o "${download}" "${url}"
+echo "${sha256}  ${download}" | sha256sum --check --strict --quiet
+case "${url}" in
+	*.tar.gz)
+		tar -xzf "${download}" -C "${bin_dir}" "${tool}"
+		rm -f "${download}"
+		;;
+	*)
+		mv "${download}" "${bin_dir}/${tool}"
+		;;
+esac
+chmod +x "${bin_dir}/${tool}"
 echo "${bin_dir}" >> "${GITHUB_PATH:-/dev/null}"
-if [[ "${tool}" == "actionlint" ]]; then
-	"${bin_dir}/${tool}" -version
-else
-	"${bin_dir}/${tool}" version
-fi
+case "${tool}" in
+	actionlint) "${bin_dir}/${tool}" -version ;;
+	wp) "${bin_dir}/${tool}" --version ;;
+	*) "${bin_dir}/${tool}" version ;;
+esac

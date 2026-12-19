@@ -73,11 +73,35 @@ add_action( 'socdis_target_content_edited', static function ( $after, $before, i
 }, 10, 4 );
 ```
 
+### `socdis_target_removed`
+
+Fires after a draft was taken off its post again: the account's box was
+cleared before anything was sent or submitted, and the target's row is gone
+with what was written for the account. Only a draft can be removed, and only
+while nothing it made is on its platform, so nothing on a platform changes.
+Fires after the database transaction; listeners cannot veto it. A target that
+is further along is never removed: it is withdrawn or deleted from its
+platform, which are transitions (`socdis_target_transitioned`).
+
+| Parameter | Type | Description |
+|---|---|---|
+| `$target` | `SocialDispatch\Targets\Target` | The target as it was just before it was removed. Its ID no longer names a row. |
+| `$actor_id` | `int` | The user who removed it. |
+
+Fired in: `src/Targets/TransitionHooks.php`. Since: 2.2.0.
+
+```php
+add_action( 'socdis_target_removed', static function ( $target, int $actor_id ): void {
+	// Drop what an extension kept for this target.
+}, 10, 2 );
+```
+
 ### `socdis_account_needs_reconnect`
 
 Fires when a platform has refused an account's credentials and the account
 stops working. Fires once per outage: not again while the account still needs
-reconnecting.
+reconnecting. Since 2.4.0 it does not fire for an account that was
+disconnected while the check ran, because that account stays disconnected.
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -186,7 +210,7 @@ Filters whether a notification is also sent by email
 | Parameter | Type | Description |
 |---|---|---|
 | `$send` | `bool` | Whether to send. Starts as the "email notifications" setting (on by default), and false for events that only leave a notice. |
-| `$event` | `string` | The event: `pending`, `approved`, `rejected`, `sent`, `failed`, `delete_failed`, `edit_failed`, `review_edit`, `needs_reconnect`, `token_expiring`, or since 2.0.0 `update_requested` (an event's update waits for approval) or `update_approved`. |
+| `$event` | `string` | The event: `pending`, `approved`, `rejected`, `sent`, `failed`, `delete_failed`, `edit_failed`, `review_edit`, `needs_reconnect`, `token_expiring`, since 2.0.0 `update_requested` (an event's update waits for approval) or `update_approved`, or since 2.1.0 `update_rejected` (that update was rejected, with a reason). |
 | `$user_id` | `int` | The recipient. |
 
 Since 0.2.0.

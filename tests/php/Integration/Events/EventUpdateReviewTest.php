@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 
 namespace SocialDispatch\Tests\Integration\Events;
 
+use SocialDispatch\Adapters\Data;
 use SocialDispatch\Adapters\Failure;
 use SocialDispatch\Events\UpdateRequests;
 use SocialDispatch\Notifications\NoticeStore;
@@ -371,5 +372,100 @@ final class EventUpdateReviewTest extends EventsTestCase {
 		$this->assertNotNull( $request );
 		$this->assertSame( $this->editor, $request['by'] );
 		$this->assertSame( array(), FakeEventsAdapter::seen( 'edit' ) );
+	}
+
+	/**
+	 * Rule (B5, since 2.1.0): someone who holds Manage may reject a waiting update with a required reason. The platform keeps what it shows, the person whose change waited is told why, the screens say who rejected it, and the next change asks afresh.
+	 *
+	 * @since 2.1.0
+	 * @covers \SocialDispatch\Rest\TargetsController
+	 *
+	 * @return void
+	 */
+	public function test_a_waiting_update_can_be_rejected_with_a_reason(): void {
+		list( $post, $id ) = $this->moved();
+		$path              = '/targets/' . $id . '/update-request/reject';
+		reset_phpmailer_instance();
+
+		$blank = $this->rest( $this->manager, 'POST', $path, array( 'comment' => "  \n " ) );
+		$this->assertSame( 422, $blank->get_status(), 'A reason is required.' );
+		$this->assertSame( 'comment_required', Data::arr( self::body( $blank ), 'data' )['reason'] ?? null );
+		$this->assertNull( UpdateRequests::find( $this->target( $id ) )['rejected'] ?? null );
+
+		$this->assertSame( 403, $this->rest( $this->editor, 'POST', $path, array( 'comment' => 'Mine.' ) )->get_status(), 'The person who made the change holds no Manage, so may not reject it either.' );
+		$viewer = self::factory()->user->create( array( 'role' => 'author' ) );
+		$this->grant( $this->account, 'user', (string) $viewer, 'view' );
+		$this->assertIsArray( $this->summary( $id )['requested'] );
+		$this->assertSame( 403, $this->rest( $viewer, 'POST', $path, array( 'comment' => 'Looks wrong.' ) )->get_status(), 'View only sees the waiting update and may not reject it.' );
+		$this->assertContains(
+			array(
+				'event'  => 'event.update_rejected',
+				'result' => 'denied',
+			),
+			$this->audit_events()
+		);
+
+		$response = $this->rest( $this->manager, 'POST', $path, array( 'comment' => 'The ride starts at nine, as planned.' ) );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( State::Sent, $this->target( $id )->state );
+		$this->assertSame( array(), FakeEventsAdapter::seen( 'edit' ), 'Nothing went to the platform.' );
+		$request = UpdateRequests::find( $this->target( $id ) );
+		$this->assertNotNull( $request );
+		$this->assertSame( $this->manager, $request['rejected']['by'] ?? null );
+		$this->assertSame( 'The ride starts at nine, as planned.', $request['rejected']['reason'] ?? null );
+		$this->assertContains(
+			array(
+				'event'  => 'event.update_rejected',
+				'result' => 'ok',
+			),
+			$this->audit_events()
+		);
+		$notices = self::notices( $this->editor );
+		$this->assertCount( 1, $notices );
+		$this->assertStringContainsString( 'Your change to an event was not sent to Fake club, so the platform still shows the event as it was: Spring ride. Reason: The ride starts at nine, as planned.', $notices[0] );
+		$this->assertContains( get_userdata( $this->editor )->user_email ?? '', array_column( self::mails(), 'to' ) );
+
+		$summary = $this->summary( $id );
+		$this->assertTrue( $summary['out_of_date'], 'The platform stays behind.' );
+		$this->assertNull( $summary['requested'], 'Nothing waits any more.' );
+		$this->assertIsArray( $summary['rejected'] );
+		$this->assertSame( 'The ride starts at nine, as planned.', $summary['rejected']['reason'] );
+		$this->assertNotSame( '', $summary['rejected']['by'] );
+
+		$this->assertSame( 409, $this->rest( $this->manager, 'POST', $path, array( 'comment' => 'Again.' ) )->get_status(), 'A rejected update cannot be rejected twice.' );
+
+		// The editor changes the event again: a new request replaces the rejected one, and the Manage holders are asked again.
+		( new NoticeStore() )->dismiss( $this->manager );
+		FakeEventSource::$dates[ $post ] = array( array( self::START + 5400, self::START + 9000 ) );
+		$this->check( $post, $this->editor );
+		$request = UpdateRequests::find( $this->target( $id ) );
+		$this->assertNotNull( $request );
+		$this->assertArrayNotHasKey( 'rejected', $request );
+		$this->assertCount( 1, self::notices( $this->manager ) );
+		$this->assertIsArray( $this->summary( $id )['requested'] );
+	}
+
+	/**
+	 * Rule (since 2.1.0): rejecting needs a waiting update, and the person may still send the update after all, which ends the rejected request.
+	 *
+	 * @since 2.1.0
+	 * @covers \SocialDispatch\Rest\TargetsController
+	 *
+	 * @return void
+	 */
+	public function test_a_rejected_update_can_still_be_sent(): void {
+		$post = $this->event( array( array( self::START, self::START + 7200 ) ) );
+		$id   = $this->sent( $post );
+		$path = '/targets/' . $id . '/update-request/reject';
+		$this->assertSame( 409, $this->rest( $this->manager, 'POST', $path, array( 'comment' => 'Nothing waits.' ) )->get_status() );
+
+		FakeEventSource::$dates[ $post ] = array( array( self::START + 3600, self::START + 9000 ) );
+		$this->check( $post, $this->editor );
+		$this->assertSame( 200, $this->rest( $this->manager, 'POST', $path, array( 'comment' => 'Not yet.' ) )->get_status() );
+
+		$this->assertTrue( Plugin::instance()->workflow()->apply( $id, Transition::Edit, $this->manager, array( 'override' => $this->target( $id )->override ?? array() ) )->is_ok() );
+		do_action( 'socdis_job_edit', $id, $this->manager );
+		$this->assertNull( UpdateRequests::find( $this->target( $id ) ) );
+		$this->assertNull( $this->summary( $id )['rejected'] );
 	}
 }

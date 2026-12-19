@@ -33,7 +33,7 @@ final class Settings {
 	public const OPTION = 'socdis_settings';
 
 	/**
-	 * Whether users with `socdis_manage_settings` hold all five actions on every active account (default on).
+	 * Whether users with `socdis_manage_settings` hold every action on every active account (default on).
 	 *
 	 * @since 0.2.0
 	 *

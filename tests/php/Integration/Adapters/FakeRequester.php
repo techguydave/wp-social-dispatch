@@ -30,10 +30,11 @@ final class FakeRequester implements Requester {
 	public array $requests = array();
 
 	/**
-	 * Answers still to give, in order.
+	 * Answers still to give, in order, and what happens meanwhile.
 	 *
 	 * @since 0.2.0
-	 * @var list<Response|HttpException>
+	 * @since 2.4.0 Also holds what happens while the platform is asked.
+	 * @var list<Response|HttpException|\Closure(): void>
 	 */
 	private array $queue = array();
 
@@ -65,6 +66,24 @@ final class FakeRequester implements Requester {
 	}
 
 	/**
+	 * Queues something that happens while the platform is asked, before the next answer is given.
+	 *
+	 * It stands for another request changing the site in the meantime, as a
+	 * person acting on another screen does.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param \Closure $run What happens.
+	 * @return self This object.
+	 *
+	 * @phpstan-param \Closure(): void $run
+	 */
+	public function meanwhile( \Closure $run ): self {
+		$this->queue[] = $run;
+		return $this;
+	}
+
+	/**
 	 * Gives the next queued answer.
 	 *
 	 * @since 0.2.0
@@ -85,6 +104,10 @@ final class FakeRequester implements Requester {
 			'upload'  => $options['upload'] ?? false,
 		);
 		$next             = array_shift( $this->queue );
+		while ( $next instanceof \Closure ) {
+			$next();
+			$next = array_shift( $this->queue );
+		}
 		if ( null === $next ) {
 			$unexpected = HttpException::policy( 'Unexpected request in a test.' );
 			throw $unexpected;

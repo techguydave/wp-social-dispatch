@@ -50,7 +50,7 @@ interface AuthStrategy {
 	 *
 	 * @since 0.2.0
 	 *
-	 * @return list<array{name: string, label: string, type: string, help: string, required: bool}> Fields; `type` is "text", "password" or "url". Empty for OAUTH.
+	 * @return list<array{name: string, label: string, type: string, help: string, required: bool, choices?: array{needs: list<string>, button: string}}> Fields; `type` is "text", "password" or "url". Empty for OAUTH. Since 2.4.0 a field that can be picked from a list has `choices`: the fields the list needs and the button that asks for it; the strategy then implements ListsChoices.
 	 */
 	public function fields(): array;
 

@@ -59,7 +59,7 @@ final class SetupGuideTest extends IntegrationTestCase {
 		foreach ( array( 'discord', 'ridewithgps' ) as $slug ) {
 			$this->assertTrue( $adapters[ $slug ]->capabilities()->events, $slug );
 			foreach ( $adapters[ $slug ]->auth()->fields() as $field ) {
-				$this->assertSame( 'password', 'channel_id' === $field['name'] ? 'password' : $field['type'], "$slug: a credential is typed into a password field." );
+				$this->assertSame( 'password', in_array( $field['name'], array( 'channel_id', 'guild_id' ), true ) ? 'password' : $field['type'], "$slug: a credential is typed into a password field." );
 			}
 		}
 		$this->assertArrayNotHasKey( 'discord_events', $adapters, 'Since 2.0.0 one Discord account posts messages and makes events.' );

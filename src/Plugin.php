@@ -41,6 +41,7 @@ use SocialDispatch\Adapters\RideWithGps\RideWithGpsAdapter;
 use SocialDispatch\Admin\HelpTabs;
 use SocialDispatch\Admin\ItemLifecycle;
 use SocialDispatch\Admin\Notices;
+use SocialDispatch\Admin\RightsPrompt;
 use SocialDispatch\Admin\OAuthCallback;
 use SocialDispatch\Admin\DashboardWidget;
 use SocialDispatch\Admin\ShareBox;
@@ -265,6 +266,7 @@ final class Plugin {
 		$this->event_watcher()->register();
 		$this->notifier()->register();
 		( new Notices( $this->notice_store() ) )->register();
+		( new RightsPrompt( $this->accounts(), $this->grants() ) )->register();
 		( new ItemLifecycle( $this->targets(), $this->notice_store(), $this->audit() ) )->register();
 		foreach ( ConnectService::callback_actions() as $action ) {
 			add_action( 'admin_post_' . $action, array( $this, 'handle_oauth_callback' ) );
@@ -607,13 +609,13 @@ final class Plugin {
 		$presenter = new TargetPresenter( $this->authorizer(), $this->accounts(), $this->effective(), $this->registry(), $this->event_sync() );
 
 		$controllers = array(
-			new AccountsController( $this->accounts(), $this->resolver(), $this->audit(), $this->monitor(), $limiter ),
+			new AccountsController( $this->accounts(), $this->resolver(), $this->audit(), $this->monitor(), $limiter, $this->registry() ),
 			new AuditController( $this->audit() ),
 			new ConnectController( $this->registry(), $this->connect_service(), $this->app_credentials(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
-			new GrantsController( $this->grant_service(), $this->grants(), $this->accounts(), $this->resolver(), $this->audit(), $limiter ),
+			new GrantsController( $this->grant_service(), $this->grants(), $this->accounts(), $this->resolver(), $this->audit(), $limiter, $this->registry() ),
 			new SettingsController( $this->rotator(), $this->audit(), $limiter ),
 			new ItemsController( $this->workflow(), $this->targets(), $this->accounts(), $this->authorizer(), $presenter, $this->event_content() ),
-			new TargetsController( $this->workflow(), $this->targets(), $this->accounts(), $this->resolver(), $presenter, $this->audit(), $limiter ),
+			new TargetsController( $this->workflow(), $this->targets(), $this->accounts(), $this->resolver(), $presenter, $this->audit(), $limiter, $this->notifier(), $this->authorizer() ),
 			new MediaController( new Collection() ),
 		);
 		foreach ( $controllers as $controller ) {
@@ -1215,7 +1217,8 @@ final class Plugin {
 				new ActionSchedulerQueue(),
 				new ContentValidator( $this->effective(), $this->content_builder(), $this->accounts(), $this->registry() ),
 				new SystemClock(),
-				new TransitionHooks()
+				new TransitionHooks(),
+				new OccurrenceRepository()
 			)
 		);
 	}

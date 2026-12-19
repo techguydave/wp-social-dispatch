@@ -16,6 +16,8 @@ namespace SocialDispatch\Rest;
 
 use SocialDispatch\Accounts\Account;
 use SocialDispatch\Accounts\AccountRepository;
+use SocialDispatch\Adapters\MovesWithin;
+use SocialDispatch\Adapters\Registry;
 use SocialDispatch\Audit\AuditLog;
 use SocialDispatch\Crypto\CryptoException;
 use SocialDispatch\Crypto\Secret;
@@ -46,6 +48,7 @@ final class AccountsController extends Controller {
 	 * @param AuditLog          $audit    Audit log.
 	 * @param AccountMonitor    $monitor  Account health checks.
 	 * @param RateLimiter       $limiter  Per-user limits.
+	 * @param Registry          $registry The adapters, for where an account posts (since 2.4.0).
 	 */
 	public function __construct(
 		private readonly AccountRepository $accounts,
@@ -53,6 +56,7 @@ final class AccountsController extends Controller {
 		private readonly AuditLog $audit,
 		private readonly AccountMonitor $monitor,
 		private readonly RateLimiter $limiter,
+		private readonly Registry $registry,
 	) {
 	}
 
@@ -274,7 +278,7 @@ final class AccountsController extends Controller {
 		$fields += self::quota( $account );
 		if ( $manager ) {
 			$fields['require_different_approver'] = $account->requires_different_approver();
-			$fields                              += self::health( $account );
+			$fields                              += self::health( $account ) + self::place( $account, $this->registry );
 		}
 		return $fields;
 	}
@@ -299,6 +303,21 @@ final class AccountsController extends Controller {
 			}
 		}
 		return array( 'quota' => $figures );
+	}
+
+	/**
+	 * The fixed place an account posts in, such as a Discord account's server, shown read-only to settings managers.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @param Account  $account  The account.
+	 * @param Registry $registry The adapters.
+	 * @return array{place?: array{label: string, id: string, name: string, moves: string, setting: string}} A `place` field, when the account has one.
+	 */
+	public static function place( Account $account, Registry $registry ): array {
+		$adapter = $registry->get( $account->platform );
+		$place   = $adapter instanceof MovesWithin ? $adapter->place( $account ) : null;
+		return null === $place ? array() : array( 'place' => $place + array( 'setting' => $adapter->fixed_setting() ) );
 	}
 
 	/**

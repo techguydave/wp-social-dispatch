@@ -146,6 +146,8 @@ abstract class Controller {
 				return __( 'Confirm that the live post should be deleted and posted again.', 'social-dispatch' );
 			case 'attempts_exhausted':
 				return __( 'No retries are left.', 'social-dispatch' );
+			case 'still_on_platform':
+				return __( 'Part of this is already on the platform. Share it again, then delete it from the platform, before you take the account off.', 'social-dispatch' );
 			default:
 				return __( 'That is not possible right now.', 'social-dispatch' );
 		}

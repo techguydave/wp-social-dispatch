@@ -36,6 +36,7 @@ final class TargetAbilityTest extends TestCase {
 		}
 		$this->assertNull( TargetAbility::from_capability( 'socdis_approve' ) );
 		$this->assertNull( TargetAbility::from_capability( 'edit_posts' ) );
-		$this->assertCount( 12, TargetAbility::cases() );
+		$this->assertSame( 'socdis_remove_target', TargetAbility::Remove->capability() );
+		$this->assertCount( 13, TargetAbility::cases() );
 	}
 }

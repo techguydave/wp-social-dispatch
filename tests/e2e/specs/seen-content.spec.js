@@ -5,9 +5,9 @@
  * names the content it showed when it sends or approves, and the server
  * refuses when the content is no longer that. The post's edit page then says
  * so, shows the content as it is now, and sends it on the next press; the
- * Social Posts list does the same for a row action. The block editor's
- * sidebar loads the post again after each save, so a post whose title was
- * just changed in the editor is sent on the first press.
+ * Social Posts list does the same for a row action. What the plugin adds to
+ * the block editor loads the post again after each save, so a post whose
+ * title was just changed in the editor is sent on the first press.
  *
  * The test site turns on the mock platform (tests/e2e/mu-plugins), so an
  * account can be added without a real platform.
@@ -86,27 +86,22 @@ test.describe( 'Sending what the screen showed', () => {
 			data: { text: SECOND },
 		} );
 
-		await page
-			.getByRole( 'button', { name: 'Publish all drafts' } )
-			.click();
+		const share = page.getByRole( 'button', { name: 'Share now' } );
+		const said = page.locator( '.socdis-said' );
+		await share.click();
+		await expect( said ).toContainText( CHANGED );
+		// Nothing went out: the account is still a draft, ticked as before.
 		await expect(
-			page.locator( '.components-notice__content' )
-		).toContainText( CHANGED );
-		await expect( page.locator( '.socdis-account-row' ) ).toContainText(
-			'Draft'
-		);
+			page.getByLabel( `Share to ${ ACCOUNT }` )
+		).toBeChecked();
 		// The page now shows what would be sent.
 		await expect( page.getByLabel( 'Post text' ) ).toHaveValue( SECOND );
 
-		await page
-			.getByRole( 'button', { name: 'Publish all drafts' } )
-			.click();
+		await share.click();
+		await expect( said ).toContainText( '1 account scheduled to send.' );
 		await expect(
-			page.locator( '.components-notice__content' )
-		).toContainText( '1 account scheduled to send.' );
-		await expect( page.locator( '.socdis-account-row' ) ).toContainText(
-			'Scheduled'
-		);
+			page.locator( '.socdis-dest' ).filter( { hasText: ACCOUNT } )
+		).toContainText( 'Scheduled' );
 	} );
 
 	test( 'a row action in the list is refused for a post that changed after the list loaded', async ( {
@@ -143,7 +138,7 @@ test.describe( 'Sending what the screen showed', () => {
 		await expect( fresh ).toContainText( 'Scheduled' );
 	} );
 
-	test( 'the editor sidebar loads the post again after a save, so a new title is sent on the first press', async ( {
+	test( 'the editor loads the post again after a save, so a new title is sent on the first press', async ( {
 		admin,
 		editor,
 		page,
@@ -166,26 +161,44 @@ test.describe( 'Sending what the screen showed', () => {
 			.getByRole( 'button', { name: 'Social Dispatch' } )
 			.click();
 		const sidebar = page.locator( '.socdis-sidebar' );
-		const text = sidebar
-			.locator( '.socdis-target' )
-			.getByLabel( 'Text for this account' );
-		await expect( text ).toHaveValue( title );
+		const account = sidebar
+			.locator( '.socdis-dest' )
+			.filter( { hasText: ACCOUNT } );
+		// The composer over the post shows what the account would post: the title as it was when the editor opened.
+		await account.getByRole( 'button', { name: ACCOUNT } ).click();
+		const dialog = page.getByRole( 'dialog', {
+			name: `Share “${ title }”`,
+		} );
+		await expect(
+			dialog.locator( '.socdis-composer__preview' )
+		).toContainText( title );
+		await dialog
+			.getByRole( 'button', { name: 'Close', exact: true } )
+			.first()
+			.click();
 
 		await editor.canvas
 			.getByRole( 'textbox', { name: 'Add title' } )
 			.fill( retitled );
 		await editor.saveDraft();
 
-		// No reload: the sidebar follows the save by itself.
-		await expect( text ).toHaveValue( retitled );
-		await sidebar
-			.getByRole( 'button', { name: 'Publish all drafts' } )
-			.click();
+		// No reload: what the plugin shows follows the save by itself, so the composer now has the new title.
+		await account.getByRole( 'button', { name: ACCOUNT } ).click();
+		const after = page.getByRole( 'dialog', {
+			name: `Share “${ retitled }”`,
+		} );
 		await expect(
-			sidebar.locator( '.components-notice__content' )
-		).toContainText( '1 account scheduled to send.' );
-		await expect( sidebar.locator( '.socdis-account-row' ) ).toContainText(
-			'Scheduled'
+			after.locator( '.socdis-composer__preview' )
+		).toContainText( retitled );
+		await after
+			.getByRole( 'button', { name: 'Close', exact: true } )
+			.first()
+			.click();
+
+		await sidebar.getByRole( 'button', { name: 'Share now' } ).click();
+		await expect( sidebar.locator( '.socdis-said' ) ).toContainText(
+			'1 account scheduled to send.'
 		);
+		await expect( account ).toContainText( 'Scheduled' );
 	} );
 } );

@@ -3,8 +3,10 @@
  * day it is scheduled for, in the site's time zone. A post takes one entry on
  * a day however many accounts it goes to; two posts on a day are two entries.
  *
- * It reads the same route as the Social Posts list, so it shows exactly the
- * rows the list would (docs/ARCHITECTURE.md, section 4.4).
+ * It reads the same route as the Social Posts list, so it shows the rows the
+ * list would (docs/ARCHITECTURE.md, section 4.4), less one kind: an event
+ * kept in step on a platform with no message beside it is not a post, so it
+ * is left out (`messages`). An event that also posts a message is shown.
  */
 
 /**
@@ -306,6 +308,7 @@ export function Calendar() {
 			from: toUtc( `${ year }-${ two( month + 1 ) }-01T00:00:00` ),
 			to: toUtc( `${ next[ 0 ] }-${ two( next[ 1 ] + 1 ) }-01T00:00:00` ),
 			per_page: 100,
+			messages: true,
 		};
 		/**
 		 * Reads every page of the month, up to a few hundred posts.

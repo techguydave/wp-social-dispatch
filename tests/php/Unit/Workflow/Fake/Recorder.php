@@ -1,6 +1,6 @@
 <?php
 /**
- * Records audit entries, jobs and transitions for Workflow unit tests.
+ * Records audit entries, jobs, transitions and removals for Workflow unit tests.
  *
  * @package SocialDispatch\Tests
  * @since   0.2.0
@@ -15,6 +15,7 @@ use SocialDispatch\Workflow\AuditSink;
 use SocialDispatch\Workflow\Clock;
 use SocialDispatch\Workflow\ContentInspector;
 use SocialDispatch\Workflow\JobQueue;
+use SocialDispatch\Workflow\PlatformRecord;
 use SocialDispatch\Workflow\Transition;
 use SocialDispatch\Workflow\TransitionListener;
 
@@ -23,7 +24,39 @@ use SocialDispatch\Workflow\TransitionListener;
  *
  * @since 0.2.0
  */
-final class Recorder implements AuditSink, JobQueue, TransitionListener, ContentInspector, Clock {
+final class Recorder implements AuditSink, JobQueue, TransitionListener, ContentInspector, Clock, PlatformRecord {
+
+	/**
+	 * Targets that still have something on their platform, by ID.
+	 *
+	 * @since 2.2.0
+	 * @var array<int, true>
+	 */
+	public array $on_platform = array();
+
+	/**
+	 * Targets whose record was dropped, in order.
+	 *
+	 * @since 2.2.0
+	 * @var list<int>
+	 */
+	public array $forgotten = array();
+
+	/**
+	 * Removals seen by the listener, as "target:actor".
+	 *
+	 * @since 2.2.0
+	 * @var list<string>
+	 */
+	public array $removals = array();
+
+	/**
+	 * When set, dropping a target's record throws, to test rollback.
+	 *
+	 * @since 2.2.0
+	 * @var bool
+	 */
+	public bool $forget_throws = false;
 
 	/**
 	 * Audit entries as [event, result, user, target id, context].
@@ -155,6 +188,47 @@ final class Recorder implements AuditSink, JobQueue, TransitionListener, Content
 	 */
 	public function transitioned( Target $before, Target $after, Transition $transition, int $actor_id ): void {
 		$this->transitions[] = $transition->value . ':' . $before->state->value . '>' . $after->state->value . ':' . $actor_id;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 2.2.0
+	 *
+	 * @param Target $target   The target as it was.
+	 * @param int    $actor_id Actor.
+	 * @return void
+	 */
+	public function removed( Target $target, int $actor_id ): void {
+		$this->removals[] = $target->id . ':' . $actor_id;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 2.2.0
+	 *
+	 * @param int $target_id Target.
+	 * @return bool Whether a test said so.
+	 */
+	public function holds( int $target_id ): bool {
+		return isset( $this->on_platform[ $target_id ] );
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @since 2.2.0
+	 *
+	 * @param int $target_id Target.
+	 * @return void
+	 * @throws \RuntimeException When forget_throws is set.
+	 */
+	public function forget( int $target_id ): void {
+		if ( $this->forget_throws ) {
+			throw new \RuntimeException( 'record unavailable' );
+		}
+		$this->forgotten[] = $target_id;
 	}
 
 	/**

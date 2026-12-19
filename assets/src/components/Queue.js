@@ -151,6 +151,56 @@ export function rowActions( allowed ) {
 }
 
 /**
+ * The accounts of a post where it waits for the user's approval and they may reject it (since 2.1.0).
+ *
+ * @param {Object} post A row of the list, with its targets.
+ * @return {Object[]} Those targets.
+ */
+export function rejectableIn( post ) {
+	return post.targets.filter(
+		( target ) =>
+			target.state === 'pending_approval' &&
+			( target.actions || [] ).includes( 'reject' )
+	);
+}
+
+/**
+ * The question the rejection dialog asks: about one account, a whole post (since 2.1.0) or the chosen posts.
+ *
+ * @param {{row: ?Object, post: ?Object}} asking   What the dialog is about.
+ * @param {number}                        selected How many posts are chosen for a bulk action.
+ * @return {string} The dialog's title.
+ */
+export function rejectTitle( asking, selected ) {
+	if ( asking.post ) {
+		const count = rejectableIn( asking.post ).length;
+		return sprintf(
+			/* translators: %d: number of accounts. */
+			_n(
+				'Reject this post on %d account?',
+				'Reject this post on all %d accounts?',
+				count,
+				'social-dispatch'
+			),
+			count
+		);
+	}
+	if ( asking.row ) {
+		return __( 'Reject this post?', 'social-dispatch' );
+	}
+	return sprintf(
+		/* translators: %d: number of posts. */
+		_n(
+			'Reject %d post?',
+			'Reject %d posts?',
+			selected,
+			'social-dispatch'
+		),
+		selected
+	);
+}
+
+/**
  * Describes a bulk result, for a notice.
  *
  * @param {Object} result The API response, with `done` and `skipped` lists.
@@ -492,6 +542,23 @@ export function Queue( { onOpen } ) {
 		);
 
 	/**
+	 * Rejects a post on every account where it waits for the user's approval (since 2.1.0).
+	 *
+	 * @param {Object} post   The post's row.
+	 * @param {string} reason Why, for its author.
+	 * @return {Promise<void>} Settles when the list has reloaded.
+	 */
+	const rejectPost = ( post, reason ) =>
+		run(
+			() =>
+				send( `/items/${ post.item_id }/reject`, { comment: reason } ),
+			( result ) => ( {
+				status: result.skipped.length ? 'warning' : 'success',
+				text: bulkSummary( result ),
+			} )
+		);
+
+	/**
 	 * Starts a row action; reject and delete ask first.
 	 *
 	 * @param {Object} row    The row's target.
@@ -513,10 +580,12 @@ export function Queue( { onOpen } ) {
 	 * @return {void}
 	 */
 	const confirm = () => {
-		const { action, row } = asking;
+		const { action, row, post } = asking;
 		setAsking( null );
 		const body = action === 'reject' ? { comment } : {};
-		if ( row ) {
+		if ( post ) {
+			rejectPost( post, comment );
+		} else if ( row ) {
 			applyOne( row, action, body );
 		} else {
 			applyBulk( body );
@@ -883,6 +952,37 @@ export function Queue( { onOpen } ) {
 												) }
 											</a>
 										</span>
+										{ rejectableIn( post ).length > 0 && (
+											<span className="trash">
+												{ ' | ' }
+												<button
+													type="button"
+													className="button-link submitdelete"
+													disabled={ busy }
+													aria-label={ sprintf(
+														/* translators: %s: post title. */
+														__(
+															'Reject %s on every account that waits for you',
+															'social-dispatch'
+														),
+														title
+													) }
+													onClick={ () => {
+														setComment( '' );
+														setAsking( {
+															action: 'reject',
+															row: null,
+															post,
+														} );
+													} }
+												>
+													{ __(
+														'Reject',
+														'social-dispatch'
+													) }
+												</button>
+											</span>
+										) }
 										{ post.trash_url && (
 											<span className="trash">
 												{ ' | ' }
@@ -995,20 +1095,7 @@ export function Queue( { onOpen } ) {
 			</div>
 			{ asking && asking.action === 'reject' && (
 				<Confirm
-					title={
-						asking.row
-							? __( 'Reject this post?', 'social-dispatch' )
-							: sprintf(
-									/* translators: %d: number of posts. */
-									_n(
-										'Reject %d post?',
-										'Reject %d posts?',
-										selected.length,
-										'social-dispatch'
-									),
-									selected.length
-								)
-					}
+					title={ rejectTitle( asking, selected.length ) }
 					confirmLabel={ __( 'Reject', 'social-dispatch' ) }
 					isDestructive
 					disabled={ comment.trim() === '' }

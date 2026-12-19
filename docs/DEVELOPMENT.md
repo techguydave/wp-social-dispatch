@@ -136,6 +136,20 @@ app can see. Use a test Page and test Instagram account.
 Never commit credentials, `.env` files or override files. gitleaks runs in CI
 and blocks commits that contain them.
 
+## Screenshots
+
+The pictures in the README and the user documentation live in `docs/images/`, which is not part of the release ZIP. They are taken on a local WordPress 7.2 site with Events Manager and made-up sample data (a flower shop's five accounts, three users with different rights, posts in every state); no real platform account is involved, and nothing is sent. Keep new ones alike:
+
+- a browser window 1280 pixels wide at twice the pixel density, with WordPress's own notices and the plugin's version line hidden;
+- a whole screen, or one part of it cut out with a little margin;
+- saved as WebP at quality 88, which keeps text sharp and photographs smooth at about a third of a PNG's size;
+- alt text that says what the picture shows, and a file name that says which screen it is;
+- real photographs in the sample posts, never drawn pictures, under a licence that allows it.
+
+The photographs in the sample posts are public domain (CC0), from the [rawpixel](https://www.rawpixel.com) collection as bundled with WordPress's Twenty Twenty-Five theme: [botany flowers](https://www.rawpixel.com/image/8812207) (calla lilies), [flower meadow in Llano, Texas](https://www.rawpixel.com/image/8800058), [hibiscus flower](https://www.rawpixel.com/image/8799471) and [northern buttercups](https://www.rawpixel.com/image/8802603).
+
+Take them again when a screen they show changes.
+
 ## Commit messages
 
 Every commit and every pull request title follows
@@ -274,14 +288,17 @@ of pull request, the promotion of `dev` (docs/CI.md, "Branches").
    version.
 
 Every pull request gets its own development build: CI comments on the pull
-request with a link to `social-dispatch-X.Y.Z-dev.<run>.pr<number>.g<sha>.zip`
+request with a link to `social-dispatch-X.Y.Z-dev.<run>.pr<number>.<build>.g<sha>.zip`
 (kept for 14 days), which installs like the builds described under
 "Development builds" and has the mock platform on. `<run>` is the number of
 the latest development build of `dev` when CI ran, not a counter of its own:
-after development build `0.2.0-beta.2-dev.11.g<sha>`, pull request 27 builds
-`0.2.0-beta.2-dev.11.pr27.g<sha>`. WordPress ranks that above development
-build 11 and below development build 12. Two builds of the same pull request
-differ only in the commit hash, so WordPress may call either one the older.
+after development build `0.2.0-beta.2-dev.11.g<sha>`, the first build of pull
+request 27 is `0.2.0-beta.2-dev.11.pr27.1.g<sha>`. WordPress ranks that above
+development build 11 and below development build 12. `<build>` counts the
+pull request's own CI runs (1, 2, 3 and so on; a re-run keeps its number, a
+cancelled run leaves a gap), so the next push gives
+`0.2.0-beta.2-dev.11.pr27.2.g<sha>`, which WordPress ranks above the first
+whatever the two commit hashes are.
 
 ### Beta releases and release candidates
 

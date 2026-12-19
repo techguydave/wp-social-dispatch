@@ -3,7 +3,8 @@
  * The transitions of the per-target state machine.
  *
  * Section 3 of docs/ARCHITECTURE.md numbers these T2 to T19. T1 (creating a
- * target) has no "from" state and is Workflow::create().
+ * target) has no "from" state and is Workflow::create(); T20 (removing a
+ * draft, since 2.2.0) has no "to" state and is Workflow::remove().
  *
  * @package SocialDispatch
  * @since   0.2.0

@@ -43,12 +43,12 @@ The first job, **Plan the run**, decides how much the run needs:
   test PHP 8.2, 8.3, 8.4 and 8.5 on WordPress 7.2 and trunk.
 - A pull request that changes only documentation (Markdown files, `docs/`,
   `LICENSE`) or only the version skips the jobs that start WordPress:
-  integration, end-to-end and the Plugin Check step. Everything else still
+  integration, end-to-end and Plugin Check. Everything else still
   runs. `.github/scripts/classify-change.sh` makes the decision. It does not
   trust file names for a version bump: it replays the bump with the base
   commit's `bin/version.php` and requires the versioned files to match byte
   for byte, and `package-lock.json` to differ only in its version. The replay
-  reads the commits since the last bump, so these jobs fetch the whole history.
+  reads the commits since the last bump, so this job fetches the whole history.
 
 - A pull request into `main` must be the promotion of `dev`.
   `.github/scripts/check-promotion.sh` fails the run unless the branch is
@@ -60,13 +60,18 @@ The last job, **CI passed**, is the only check the rulesets require. It
 succeeds when every other job succeeded, or was skipped for a reason above.
 
 Every pull request also gets its own build. The **Package** job uploads the
-ZIP as `social-dispatch-X.Y.Z-dev.<run>.pr<number>.g<sha>.zip` (kept 14 days;
+ZIP as `social-dispatch-X.Y.Z-dev.<run>.pr<number>.<build>.g<sha>.zip` (kept 14 days;
 `<run>` is the number of the latest development build of `dev`, so WordPress
-ranks the build above that development build and below the next one),
+ranks the build above that development build and below the next one;
+`<build>` counts the pull request's CI runs, 1 for the first, so a later build
+of the same pull request always ranks above an earlier one),
 and the **Link the build on the pull request** job posts one comment with the
 download link and rewrites it on every new run. It is a development build, so
 the mock platform is on and the pull request can be installed and reviewed on
 a test site before it is merged. That job is not part of **CI passed**.
+Once **CI passed** passes, **Send the build to the site** installs the build
+on the site through Dispatch Dev Uploader (`send-build.yml` below); it is not
+part of **CI passed** either.
 
 Lint, PHPStan, unit tests and the release build run on PHP 8.2, the plugin's
 minimum, so newer-only syntax or functions fail early. Psalm runs on PHP 8.4
@@ -79,12 +84,13 @@ because Psalm itself needs 8.3.16 or later.
 | PHPStan | PHPStan at `level: max` with WordPress stubs | Type errors and wrong WordPress API use |
 | Psalm taint analysis | Psalm 7 taint analysis of the plugin, then of `tests/taint-canary` | User input reaching SQL, HTML, redirects, headers or outbound HTTP. The canary must still be detected, so a broken Psalm setup cannot pass silently |
 | Semgrep | `bin/semgrep-check.sh` (custom rules, each with fixtures that must and must not match), then the registry rule packs `p/php` and `p/javascript` | Project rules: `$wpdb->prepare()`, REST `permission_callback`, nonce and capability checks in handlers, escaped output, HTTP only through the wrapper, no `unserialize`, `eval` or shell calls, the `socdis_` prefix |
-| Unit tests, coverage and mutation testing | PHPUnit unit suite with PCOV coverage; `bin/check-coverage.php` (at least 98% line coverage for `src/Permissions` and `src/Workflow`); Infection on PHP 8.4 (MSI at least 95%, covered-code MSI at least 95%) | Permission and state-machine rules are tested, and the tests fail when the code is changed |
+| Unit tests, coverage and mutation testing | PHPUnit unit suite with PCOV coverage; `bin/check-coverage.php` (at least 98% line coverage for `src/Permissions` and `src/Workflow`); Infection on PHP 8.4 (MSI at least 97%, covered-code MSI at least 97%) | Permission and state-machine rules are tested, and the tests fail when the code is changed |
 | Integration and security | PHPUnit integration and security suites on the runner's own PHP and MySQL, against a WordPress checkout and test library fetched by `bin/install-wp-tests.sh` (no Docker, which keeps a cell under a minute). Since 2.0.1 each cell runs the suites twice: on a single site, and with WordPress installed as a network of sites (`WP_MULTISITE=1`), where tables and grants are per site and the tests about a user who is taken off a site run (they are skipped on a single site). The matrix is described above. Trunk is allowed to fail | Behaviour inside real WordPress, including access-control tests, on a single site and on a network |
-| End-to-end | Playwright against wp-env (the test environment, one WordPress site) | The admin UI works for administrators and is refused to others; an account can be added and granted in the permissions matrix; a social post can be written on the Social Posts screens, published and bulk-changed in the queue; the block editor sidebar adds an account to a post |
-| Package | Builds the ZIP stamped `X.Y.Z-dev.<run>.pr<number>.g<sha>` (`<run>` is the latest development build's number; no `pr` part in nightly and manual runs), runs gitleaks on its contents, writes and checks its SBOM, runs Plugin Check on it, and uploads it | Nothing from the development tree or no secret ships; the SBOM lists every bundled package; WordPress.org plugin checks pass |
+| End-to-end | Playwright against one WordPress site on the runner's own PHP and MySQL, without Docker: `.github/scripts/start-e2e-site.sh` fetches WordPress 7.2 from the same branch wp-env uses, installs it with WP-CLI (pinned and checksummed by `.github/scripts/install-tool.sh`), links the plugin and the e2e must-use plugins in as `.wp-env.test.json` does, and serves it with PHP's built-in server. The administrator's password is made for each run and masked. Starting wp-env took about 70 seconds; this takes about 10. Locally, `npm run test:e2e` still starts wp-env | The admin UI works for administrators and is refused to others; an account can be added and granted in the permissions matrix; a social post can be written in the composer, shared, scheduled for a chosen time, submitted and approved, and bulk-changed in the list; ticking and unticking an account adds and removes its draft; a post is shared from the block editor's sidebar, from the composer over it and in the step after publishing, and an event from the box of a classic edit screen |
+| Package | Builds the ZIP stamped `X.Y.Z-dev.<run>.pr<number>.<build>.g<sha>` (`<run>` is the latest development build's number; `<build>` is this run's place among the pull request's CI runs, counted from the earlier runs of its branch through the Actions API, so a re-run keeps its number and a cancelled run leaves a gap; no `pr` part in nightly and manual runs), runs gitleaks on its contents, writes and checks its SBOM, and uploads it, with the unpacked plugin kept for one day for Plugin Check | Nothing from the development tree or no secret ships; the SBOM lists every bundled package |
+| Plugin Check | WordPress's Plugin Check action on the files the Package job built, in a job of its own so the build link does not wait for it. A `.wp-env.override.json` keeps the action's wp-env to one site (its second site for tests took about half a minute and was never used). Skipped with the other WordPress jobs | WordPress.org plugin checks pass |
 | Dependency audit and licences | `composer audit` (plugin and Psalm tool), `npm audit --audit-level=high`, `bin/check-licenses.php` | No known-vulnerable dependency; shipped dependencies are GPL-compatible |
-| Secret scan | gitleaks on the pull request's commits, then on the full history, with `.gitleaks.toml` (adds rules for `SOCDIS_ENCRYPTION_KEY`, Bluesky app passwords and Discord webhook URLs) | No credential is committed |
+| Secret scan | First a canary: each of the project's own rules in `.gitleaks.toml` (`SOCDIS_ENCRYPTION_KEY`, Bluesky app passwords, Discord webhook URLs) is shown a random secret of its shape, made at run time outside the checkout, and must flag it. Then gitleaks on the pull request's commits and on the full history of `HEAD` (only `HEAD`: every fetched branch would let one pull request's branch fail another's run) | No credential is committed, and an edit to a rule cannot quietly stop it matching |
 | Workflow security | actionlint (with shellcheck), zizmor in its strictest (`pedantic`) persona | Workflow mistakes and insecure workflow patterns |
 
 ### `pr-title.yml`: a pull request is opened, retitled or updated
@@ -92,19 +98,23 @@ because Psalm itself needs 8.3.16 or later.
 One short job, **PR title**, that checks the title is a Conventional Commit.
 CI checks it as well, but CI does not start again when only the title is
 edited, so a title changed after a green run would go unchecked without this
-workflow. It is not part of **CI passed**; to make it block a merge, add
-`PR title` to the required checks of the rulesets for `dev` and `main`.
+workflow. It runs `bin/conventional-commits.php` from the base branch, not
+from the pull request, so a pull request cannot change the rule its own title
+is checked by. It is not part of **CI passed**; the rulesets for `dev` and
+`main` require `PR title` beside it.
 
 ### `dev-build.yml`: pushes to `dev`
 
 Builds the plugin ZIP from the merged commit, stamped
 `X.Y.Z-dev.<run>.g<sha>`, and uploads it as a workflow artifact (kept 30 days,
-never a GitHub Release). `X.Y.Z` is the version after the one on `dev` (the
-next patch, beta or release candidate), so WordPress treats the build as newer
-than the current release and older than the next. The `-dev.` stamp turns the mock platform on, so the
+never a GitHub Release); packages' install scripts do not run (`npm ci
+--ignore-scripts`), as in CI and the release. `X.Y.Z` is the version after the
+one on `dev` (the next patch, beta or release candidate), so WordPress treats
+the build as newer than the current release and older than the next. The `-dev.` stamp turns the mock platform on, so the
 build can be tried on a site whose `wp-config.php` cannot be edited
 (docs/DEVELOPMENT.md). It repeats no checks: the pull request's CI run already
-tested the same files, so this is one short job.
+tested the same files, so this is one short job. Then it installs the build on
+the site through Dispatch Dev Uploader (`send-build.yml` below).
 
 ### `codeql.yml`: pushes, pull requests, weekly
 
@@ -155,13 +165,49 @@ itself, on the commit it built.
    `-beta.N` or `-rc.N`, that the version is greater than every existing
    release tag, and that `CHANGELOG.md` has a section for it with content.
 2. Builds the ZIP from the tagged commit (`bin/build-zip.sh`), then runs gitleaks
-   on its contents.
+   on its contents. Packages' install scripts do not run (`npm ci
+   --ignore-scripts`), exactly as the Package job builds each pull request's
+   ZIP, so no dependency can change what ships while it is installed.
 3. Writes a CycloneDX SBOM (settings in `.github/syft.yaml`) and fails unless
    it lists every Composer package in the ZIP (`bin/check-sbom.sh`; the CI
    package job runs the same check on every pull request). Then writes
    SHA-256 checksums.
 4. Attests build provenance for the ZIP.
-5. Creates the GitHub Release with the changelog section as notes.
+5. Signs the ZIP for Dispatch Dev Uploader when the repository has the
+   `DDUP_SIGNING_KEY` secret (see below). A signature that fails does not hold
+   the release back.
+6. Creates the GitHub Release with the changelog section as notes, and the
+   signature as a `.sig` asset when there is one.
+7. Sends the signed ZIP to the site and activates it there, when the
+   repository has the site secrets (see below).
+
+#### Sending a release to a site (Dispatch Dev Uploader)
+
+Dispatch Dev Uploader is a separate plugin on the site that installs a ZIP of
+one of the Dispatch plugins through one REST route, only when the ZIP is signed
+with the key set on the site for that plugin. Nothing here runs until the
+secrets are set, so a repository without them releases exactly as before.
+
+| Setting (Settings > Secrets and variables > Actions) | Kind | What it is |
+|---|---|---|
+| `DDUP_SIGNING_KEY` | Secret | The base64 secret key from the uploader's `keygen.php`. Its public key goes on the site under Tools > Dispatch Dev Uploader |
+| `DDUP_SITE_URL` | Secret | The site's address, `https://` only |
+| `DDUP_SITE_USER` | Secret | A user who may install, update and activate plugins |
+| `DDUP_SITE_PASSWORD` | Secret | An Application Password of that user |
+| `DDUP_DEPLOY` | Variable | `stable` keeps betas and release candidates off the site; anything else, or no variable, sends every release |
+
+- The secret key reaches one job only, `sign`, which installs nothing and
+  runs no code from the repository or a package registry. The signature covers
+  the slug and the ZIP's SHA-256, so it cannot be used for another plugin or
+  another ZIP.
+- The `deploy` job runs after the release is published. If the site refuses
+  (a wrong password, a key that does not match), the job fails with the site's
+  answer and the release stays published: fix the cause and re-run that job.
+  If the site already holds a newer dev or PR build, the job passes with a
+  warning and the release is not installed: turn on "Allow older versions" on
+  the site and re-run it to install it anyway.
+- Dev and PR builds go to the same site with the same settings:
+  `send-build.yml` below.
 
 Beta and release-candidate tags (for example `v0.2.0-beta.1`, `v1.0.0-rc.1`)
 go through exactly the same steps and ship the same assets (ZIP, SBOM,
@@ -169,6 +215,37 @@ checksums). The only difference is the last step: the release is marked as a
 pre-release, so GitHub does not show it as "Latest" and
 `releases/latest` keeps pointing at the last final release.
 `docs/DEVELOPMENT.md` has the steps for cutting one.
+
+### `send-build.yml`: called by `dev-build.yml` and `ci.yml`
+
+Installs each dev build, and each build of a pull request from a branch of
+this repository, on the site through Dispatch Dev Uploader, with the settings
+of the table above. It does nothing until those are set.
+
+- `dev-build.yml` calls it after every build of `dev`; `ci.yml` calls it
+  (job "Send the build to the site") once "CI passed" has passed, so a build
+  that fails a check never goes out. That job is not part of "CI passed": a
+  site that is down does not block a merge. Pull requests from forks get no
+  secrets and are never sent; Dependabot's runs get no Actions secrets either,
+  so its builds are not signed.
+- `check` downloads the ZIP the calling run uploaded and checks that it is
+  `social-dispatch-X.Y.Z-dev.….zip`, that every file is in `social-dispatch/`
+  and that the plugin header carries the same build stamp, so this path can
+  never sign something that passes for a release. `sign` (the only job with
+  the key, as in `release.yml`) signs that file, and `send` installs it.
+- One send runs at a time across the repository; a newer build waiting
+  replaces an older one waiting.
+- The uploader (0.2.0 and later) lets one build replace another in either
+  order, because their numbers do not sort by time (`dev.41.pr61.2` sorts
+  above `dev.42`), but never a newer release. A refusal for that reason ends
+  `send` with a warning, not a failure.
+- Every pull request push that passes replaces whatever build is on the site,
+  so the site holds the last build that passed, from whichever branch.
+- The secret key reaches a job in a `pull_request` run. Anyone who can push a
+  branch here could already read the repository's secrets with a workflow of
+  their own, so this gives nobody new access; forks get nothing.
+- The repository variable `DDUP_DEPLOY_BUILDS`: `dev` sends dev builds only,
+  `off` sends no builds. No variable sends both.
 
 ## Checks that need a public repository
 
@@ -232,6 +309,16 @@ npm run env:test:start
 npm run test:php     # integration and security suites in wp-env
 npm run test:e2e     # Playwright
 bin/semgrep-check.sh # needs semgrep 1.189.0 (pip install semgrep==1.189.0)
+```
+
+To run the browser tests without Docker, as CI does: start MySQL with
+root/root on 127.0.0.1, put WP-CLI on the path (`.github/scripts/install-tool.sh wp`),
+then
+
+```sh
+export WP_PASSWORD="$(openssl rand -hex 24)"
+.github/scripts/start-e2e-site.sh /tmp/e2e-site http://localhost:8889
+WP_BASE_URL=http://localhost:8889 npm run test:e2e  # finds the site up and starts no wp-env
 ```
 
 Psalm needs PHP 8.3.16 or later. With an older PHP, run it in Docker:
