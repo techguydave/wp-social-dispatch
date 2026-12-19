@@ -6,6 +6,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-19
+
+### Added
+
+- **permissions:** add a View only right, whole-post rejection and a prompt to give rights.
+  - A new "View only" right can be given per account, to a role or a person. It shows the account and its posts on every screen from the moment a post is submitted, and changes nothing. Every other right includes it, so Create, Approve and Delete now also show an account's submitted, scheduled and sent posts. Drafts stay with their authors.
+  - A post that waits for approval on several accounts can be rejected on all of them at once, with one required reason, from the post's page or the Social Posts list.
+  - A change to a live event that waits for approval can be rejected with a required reason. The platform keeps the event as it is, and the person who made the change is told why.
+  - Until anyone has been given a right, the plugin's screens remind administrators that only they can see the plugin, with a button to give rights.
+- **editor:** share from one short account list, with the composer in a pop-up.
+  - Sharing looks the same everywhere: a short list of accounts with tick boxes, one "When" row and one button that says what pressing it does (Share now, Schedule or Submit for approval). It is in the block editor's sidebar, in the box on a classic edit screen, and in a new step right after publishing.
+  - A click on an account opens the composer in a pop-up over the post: the accounts, what the chosen account posts, and how it will look there. The same composer is the post's page on Social Posts.
+  - An account posts what the post gives it until "Customise for this account" is switched on. A text that is too long for a platform is named either way.
+  - Unticking an account that is still a draft takes it off the post again.
+  - An author whose post needs approval can choose its time: approving the post schedules it for that time.
+  - The block editor shows a "Social" row in the post's summary and one sentence before publishing. Publishing a post still shares nothing by itself.
+- **media:** share images across accounts, and arrange them per account.
+  - A post now has one list of images that every account posts, in one order, under "The post" in the composer. Its count is against the platform among the ticked accounts that takes the fewest images.
+  - Each account shows the shared images and its own, marked "Only here". "Arrange for this account" opens a pop-up to add images for that account only, leave a shared image out for it or put it back, and order all of them by dragging or with arrows.
+  - Blog posts and events get the same shared images, starting from the featured image, with "Use the featured image again" to follow it once more.
+  - Media is no longer behind "Customise for this account", which is now about wording only.
+  - Existing shares keep exactly what they post: the old per-account lists are converted where nothing is live yet.
+- **discord:** pick the channel from a list when connecting, and keep events that post nothing off the calendar.
+  - Connecting a Discord account now offers **List servers** once the bot token is typed. Picking a server lists its text and announcement channels and open public threads that the bot can post in, grouped by category, and the channel is picked from that list. Typing a channel ID still works.
+  - A Discord account's card in Settings shows the server it posts in by name, read-only, and lets you change its channel to another one in the same server without reconnecting. Reconnecting keeps the server too; to post in another server, connect a new account.
+  - The calendar no longer shows an event that is only kept in step on Discord or Ride with GPS. An event that also posts a message, or goes out as a message, is still shown, and the Social Posts list still shows everything.
+
+### Security
+
+- Close the gaps found in the fourth hardening review.
+  - Disconnecting an account now always holds. A daily check or "Check now" that was running, a token renewed during a send, or a move of a Discord account to another channel can no longer bring a disconnected account back or store a token for it again.
+  - Tokens and other secrets no longer appear in PHP stack traces, where a host or an error-reporting tool records the arguments of each call.
+  - When Bluesky cannot process a video, its reason is shown as plain text of at most 300 characters.
+  - Fetching another site's page for a Bluesky link card refuses more IPv6 addresses that are not on the public internet.
+
 ## [2.0.1] - 2026-12-16
 
 ### Security
