@@ -168,6 +168,7 @@ final class AccountMonitor {
 		 * Fires once per outage: not again while the account still needs reconnecting.
 		 *
 		 * @since 0.2.0
+		 * @since 2.4.0 Not for an account that was disconnected while the check ran.
 		 *
 		 * @param Account $account The account, now with the status `needs_reconnect`. Holds no credentials.
 		 * @param string  $reason  Why, in words safe to show to users.

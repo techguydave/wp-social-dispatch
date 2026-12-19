@@ -100,7 +100,8 @@ add_action( 'socdis_target_removed', static function ( $target, int $actor_id ):
 
 Fires when a platform has refused an account's credentials and the account
 stops working. Fires once per outage: not again while the account still needs
-reconnecting.
+reconnecting. Since 2.4.0 it does not fire for an account that was
+disconnected while the check ran, because that account stays disconnected.
 
 | Parameter | Type | Description |
 |---|---|---|
