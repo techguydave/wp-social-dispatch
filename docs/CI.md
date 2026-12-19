@@ -69,6 +69,9 @@ and the **Link the build on the pull request** job posts one comment with the
 download link and rewrites it on every new run. It is a development build, so
 the mock platform is on and the pull request can be installed and reviewed on
 a test site before it is merged. That job is not part of **CI passed**.
+Once **CI passed** passes, **Send the build to the site** installs the build
+on the site through Dispatch Dev Uploader (`send-build.yml` below); it is not
+part of **CI passed** either.
 
 Lint, PHPStan, unit tests and the release build run on PHP 8.2, the plugin's
 minimum, so newer-only syntax or functions fail early. Psalm runs on PHP 8.4
@@ -111,7 +114,8 @@ the build as newer
 than the current release and older than the next. The `-dev.` stamp turns the mock platform on, so the
 build can be tried on a site whose `wp-config.php` cannot be edited
 (docs/DEVELOPMENT.md). It repeats no checks: the pull request's CI run already
-tested the same files, so this is one short job.
+tested the same files, so this is one short job. Then it installs the build on
+the site through Dispatch Dev Uploader (`send-build.yml` below).
 
 ### `codeql.yml`: pushes, pull requests, weekly
 
@@ -198,9 +202,13 @@ secrets are set, so a repository without them releases exactly as before.
   the slug and the ZIP's SHA-256, so it cannot be used for another plugin or
   another ZIP.
 - The `deploy` job runs after the release is published. If the site refuses
-  (an older version than the one installed, a wrong password, a key that does
-  not match), the job fails with the site's answer and the release stays
-  published: fix the cause and re-run that job.
+  (a wrong password, a key that does not match), the job fails with the site's
+  answer and the release stays published: fix the cause and re-run that job.
+  If the site already holds a newer dev or PR build, the job passes with a
+  warning and the release is not installed: turn on "Allow older versions" on
+  the site and re-run it to install it anyway.
+- Dev and PR builds go to the same site with the same settings:
+  `send-build.yml` below.
 
 Beta and release-candidate tags (for example `v0.2.0-beta.1`, `v1.0.0-rc.1`)
 go through exactly the same steps and ship the same assets (ZIP, SBOM,
@@ -208,6 +216,37 @@ checksums). The only difference is the last step: the release is marked as a
 pre-release, so GitHub does not show it as "Latest" and
 `releases/latest` keeps pointing at the last final release.
 `docs/DEVELOPMENT.md` has the steps for cutting one.
+
+### `send-build.yml`: called by `dev-build.yml` and `ci.yml`
+
+Installs each dev build, and each build of a pull request from a branch of
+this repository, on the site through Dispatch Dev Uploader, with the settings
+of the table above. It does nothing until those are set.
+
+- `dev-build.yml` calls it after every build of `dev`; `ci.yml` calls it
+  (job "Send the build to the site") once "CI passed" has passed, so a build
+  that fails a check never goes out. That job is not part of "CI passed": a
+  site that is down does not block a merge. Pull requests from forks get no
+  secrets and are never sent; Dependabot's runs get no Actions secrets either,
+  so its builds are not signed.
+- `check` downloads the ZIP the calling run uploaded and checks that it is
+  `social-dispatch-X.Y.Z-dev.….zip`, that every file is in `social-dispatch/`
+  and that the plugin header carries the same build stamp, so this path can
+  never sign something that passes for a release. `sign` (the only job with
+  the key, as in `release.yml`) signs that file, and `send` installs it.
+- One send runs at a time across the repository; a newer build waiting
+  replaces an older one waiting.
+- The uploader (0.2.0 and later) lets one build replace another in either
+  order, because their numbers do not sort by time (`dev.41.pr61.2` sorts
+  above `dev.42`), but never a newer release. A refusal for that reason ends
+  `send` with a warning, not a failure.
+- Every pull request push that passes replaces whatever build is on the site,
+  so the site holds the last build that passed, from whichever branch.
+- The secret key reaches a job in a `pull_request` run. Anyone who can push a
+  branch here could already read the repository's secrets with a workflow of
+  their own, so this gives nobody new access; forks get nothing.
+- The repository variable `DDUP_DEPLOY_BUILDS`: `dev` sends dev builds only,
+  `off` sends no builds. No variable sends both.
 
 ## Checks that need a public repository
 

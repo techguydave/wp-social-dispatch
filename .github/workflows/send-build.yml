@@ -1,0 +1,202 @@
+name: Send a build to the site
+
+# Called by dev-build.yml (every merge into dev) and ci.yml (every pull
+# request from a branch of this repository, once "CI passed" passes) to sign
+# the development ZIP they uploaded and install it on the site through
+# Dispatch Dev Uploader, as release.yml does for releases. Nothing happens
+# until the DDUP_ secrets are set (docs/CI.md). Never called for a fork's pull
+# request, which gets no secrets.
+on:
+  workflow_call:
+    inputs:
+      artifact-name:
+        description: The artifact the calling run uploaded, named after the ZIP, such as social-dispatch-X.Y.Z-dev.….zip.
+        required: true
+        type: string
+    secrets:
+      DDUP_SIGNING_KEY:
+        required: false
+      DDUP_SITE_URL:
+        required: false
+      DDUP_SITE_USER:
+        required: false
+      DDUP_SITE_PASSWORD:
+        required: false
+
+permissions: {}
+
+env:
+  SLUG: social-dispatch
+
+jobs:
+  check:
+    name: Check the build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read  # Downloads the ZIP the calling run uploaded.
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      sha256: ${{ steps.check.outputs.sha256 }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      # The build is uploaded unwrapped, so the artifact is the ZIP itself.
+      # Should it come wrapped in a ZIP of its own, the one file is taken out.
+      - name: Download the ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          NAME: ${{ inputs.artifact-name }}
+        run: |
+          # X.Y.Z-dev.<n>… or, on top of a beta or release candidate,
+          # X.Y.Z-beta.N.<n>.dev…: the stamps Dispatch Dev Uploader treats as builds.
+          [[ "${NAME}" =~ ^${SLUG}-[0-9]+\.[0-9]+\.[0-9]+-(dev\.[0-9]|(beta|rc)\.[0-9]+\.[0-9]+\.dev\.)[0-9A-Za-z.]*\.zip$ ]] || { echo "::error::'${NAME}' is not a development build of ${SLUG}"; exit 1; }
+          id="$(gh api -X GET "repos/${REPO}/actions/runs/${RUN_ID}/artifacts" -f name="${NAME}" --jq '.artifacts[0].id // empty')"
+          [[ "${id}" =~ ^[0-9]+$ ]] || { echo "::error::The run has no artifact named ${NAME}"; exit 1; }
+          mkdir -p dist/raw
+          gh api "repos/${REPO}/actions/artifacts/${id}/zip" > dist/raw/download
+          if [[ "$(unzip -Z1 dist/raw/download 2> /dev/null)" == "${NAME}" ]]; then
+            unzip -q -d dist/raw dist/raw/download "${NAME}"
+            mv "dist/raw/${NAME}" "dist/${NAME}"
+          else
+            mv dist/raw/download "dist/${NAME}"
+          fi
+      # What gets signed is checked first: every file in the plugin's folder,
+      # and a plugin header carrying the same build stamp as the name (checked
+      # in the step above), so this path can never sign something that passes
+      # for a release.
+      - name: Check it is a development build of this plugin
+        id: check
+        env:
+          NAME: ${{ inputs.artifact-name }}
+        run: |
+          zip="dist/${NAME}"
+          version="${NAME#"${SLUG}-"}"
+          version="${version%.zip}"
+          unzip -Z1 "${zip}" > dist/entries.txt
+          if grep -v "^${SLUG}/" dist/entries.txt; then
+            echo "::error::${NAME} holds the files above, outside ${SLUG}/"; exit 1
+          fi
+          unzip -p "${zip}" "${SLUG}/${SLUG}.php" > dist/main.php
+          header="$(sed -n -E '0,/^[[:space:]/*#@]*Version:/s/^[[:space:]/*#@]*Version:[[:space:]]*([^[:space:]]+).*$/\1/p' dist/main.php)"
+          if [[ "${header}" != "${version}" ]]; then
+            echo "::error::${NAME} says it is version '${header}', not the development build '${version}'"; exit 1
+          fi
+          {
+            echo "version=${version}"
+            echo "sha256=$(sha256sum "${zip}" | cut -d ' ' -f 1)"
+          } >> "${GITHUB_OUTPUT}"
+          echo "${NAME}: version ${version} checked."
+      - name: Keep the ZIP for the next jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-to-send
+          path: dist/${{ inputs.artifact-name }}
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    name: Sign the build for Dispatch Dev Uploader
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      signature: ${{ steps.sign.outputs.signature }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-to-send
+          path: dist
+      # As in release.yml: the secret key reaches this job only, which installs
+      # and runs nothing from the repository or a package registry and opens
+      # nothing in the ZIP. It signs the file the previous job checked.
+      - name: Sign
+        id: sign
+        env:
+          DDUP_SIGNING_KEY: ${{ secrets.DDUP_SIGNING_KEY }}
+          VERSION: ${{ needs.check.outputs.version }}
+          SHA256: ${{ needs.check.outputs.sha256 }}
+        run: |
+          if [[ -z "${DDUP_SIGNING_KEY}" ]]; then
+            echo "No DDUP_SIGNING_KEY secret: the build is not signed or sent."
+            exit 0
+          fi
+          zip="dist/${SLUG}-${VERSION}.zip"
+          [[ "$(sha256sum "${zip}" | cut -d ' ' -f 1)" == "${SHA256}" ]] || { echo "::error::The ZIP changed after it was checked"; exit 1; }
+          signature="$(php -- "${SLUG}" "${zip}" <<'PHP'
+          <?php
+          $key = base64_decode( trim( (string) getenv( 'DDUP_SIGNING_KEY' ) ), true );
+          if ( false === $key || SODIUM_CRYPTO_SIGN_SECRETKEYBYTES !== strlen( $key ) ) {
+              fwrite( STDERR, "DDUP_SIGNING_KEY is not a base64 Ed25519 secret key from keygen.php\n" );
+              exit( 1 );
+          }
+          $statement = "dispatch-dev-uploader/v1\n" . $argv[1] . "\n" . hash_file( 'sha256', $argv[2] ) . "\n";
+          echo base64_encode( sodium_crypto_sign_detached( $statement, $key ) );
+          PHP
+          )"
+          echo "signature=${signature}" >> "${GITHUB_OUTPUT}"
+          echo "Signed ${SLUG}-${VERSION}.zip for Dispatch Dev Uploader."
+
+  send:
+    name: Send the build to the site
+    needs: [check, sign]
+    if: needs.sign.outputs.signature != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    # One build at a time goes to the site; one that is waiting gives way to
+    # a newer one. The uploader lets builds replace each other in any order.
+    concurrency:
+      group: ddup-send-build
+      cancel-in-progress: false
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-to-send
+          path: dist
+      - name: Install and activate through Dispatch Dev Uploader
+        env:
+          SITE_URL: ${{ secrets.DDUP_SITE_URL }}
+          SITE_USER: ${{ secrets.DDUP_SITE_USER }}
+          SITE_PASSWORD: ${{ secrets.DDUP_SITE_PASSWORD }}
+          SIGNATURE: ${{ needs.sign.outputs.signature }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          if [[ -z "${SITE_URL}" || -z "${SITE_USER}" || -z "${SITE_PASSWORD}" ]]; then
+            echo "DDUP_SITE_URL, DDUP_SITE_USER and DDUP_SITE_PASSWORD are not all set: the build is not sent to a site."
+            exit 0
+          fi
+          # An Application Password must never travel in clear text.
+          [[ "${SITE_URL}" == https://* ]] || { echo "::error::DDUP_SITE_URL must start with https://"; exit 1; }
+          rm -f dist/answer.json
+          printf '%s' "${SIGNATURE}" > dist/package.sig
+          # The login goes to curl through standard input, so it is never on a command line.
+          code="$(printf 'user = "%s:%s"\n' "${SITE_USER}" "${SITE_PASSWORD}" | curl --silent --show-error --config - \
+            --max-time 300 --output dist/answer.json --write-out '%{http_code}' \
+            --form-string "slug=${SLUG}" \
+            --form "signature=<dist/package.sig" \
+            --form "package=@dist/${SLUG}-${VERSION}.zip;type=application/zip" \
+            "${SITE_URL%/}/?rest_route=/dispatch-dev-uploader/v1/install")" || code="no answer"
+          cat dist/answer.json 2> /dev/null || true
+          echo
+          # A build is never installed over a newer release.
+          if [[ "${code}" == "409" ]] && jq -e '.code == "ddup_downgrade"' dist/answer.json > /dev/null 2>&1; then
+            echo "::warning::The site holds a newer release than ${VERSION}, so the build was not installed."
+            exit 0
+          fi
+          if [[ "${code}" != "200" ]]; then
+            echo "::error::The site answered ${code}. Fix the cause and re-run this job, or let the next build go out."
+            exit 1
+          fi
+          echo "${SLUG} ${VERSION} is installed and active on the site."
+          echo "Sent ${SLUG} ${VERSION} to the site." >> "${GITHUB_STEP_SUMMARY}"

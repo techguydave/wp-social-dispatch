@@ -33,6 +33,8 @@ jobs:
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      version: ${{ steps.zip.outputs.version }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -93,3 +95,22 @@ jobs:
             echo
             echo "[Download the ZIP](${ARTIFACT_URL}) (kept for 30 days), then upload it under Plugins > Add New > Upload Plugin."
           } >> "${GITHUB_STEP_SUMMARY}"
+
+  # Installs the build on the site through Dispatch Dev Uploader
+  # (send-build.yml; docs/CI.md). The repository variable DDUP_DEPLOY_BUILDS
+  # set to `off` turns it off.
+  send:
+    name: Send the build to the site
+    needs: build
+    if: vars.DDUP_DEPLOY_BUILDS != 'off'
+    permissions:
+      actions: read  # Downloads the ZIP the build job uploaded.
+    # The ./ form, not $/: actionlint 1.7.12, which CI pins, refuses $/.
+    uses: ./.github/workflows/send-build.yml  # zizmor: ignore[self-repository]
+    with:
+      artifact-name: social-dispatch-${{ needs.build.outputs.version }}.zip
+    secrets:
+      DDUP_SIGNING_KEY: ${{ secrets.DDUP_SIGNING_KEY }}
+      DDUP_SITE_URL: ${{ secrets.DDUP_SITE_URL }}
+      DDUP_SITE_USER: ${{ secrets.DDUP_SITE_USER }}
+      DDUP_SITE_PASSWORD: ${{ secrets.DDUP_SITE_PASSWORD }}
