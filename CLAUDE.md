@@ -131,9 +131,10 @@ The `Version:` header in `social-dispatch.php` is the source of truth;
 - **PATCH**: backwards-compatible fixes, including security fixes.
 - Pre-releases use `-rc.N`, `-beta.N` (docs/DEVELOPMENT.md has the steps);
   `bin/version.php` refuses anything else. CI builds are stamped
-  `X.Y.Z-dev.<run>.g<sha>` and are never releases; `X.Y.Z` there is the next
+  `X.Y.Z-dev.<n>.g<sha>` and are never releases; `X.Y.Z` there is the next
   version (`php bin/version.php dev-base`), so a build sorts above the current
-  release in WordPress.
+  release in WordPress, and `<n>` counts the commits on `dev` since the last
+  stable release (`php bin/version.php build-number`).
 
 Branches: `dev` is the default branch and takes every pull request, version
 bumps included (squash merges). A bump to a beta or release candidate is

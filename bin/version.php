@@ -15,6 +15,7 @@
  *   php bin/version.php next [beta|rc]
  *   php bin/version.php assert-tag <vX.Y.Z[-beta.N|-rc.N]>
  *   php bin/version.php dev-base
+ *   php bin/version.php build-number [<revision>]
  *
  * Commit messages follow Conventional Commits 1.0.0
  * (bin/conventional-commits.php), and `bump` reads the commits made since the
@@ -48,6 +49,7 @@ declare( strict_types = 1 );
 
 // phpcs:disable WordPress.WP.AlternativeFunctions -- CLI tool that runs without WordPress.
 // phpcs:disable WordPress.Security.EscapeOutput.OutputNotEscaped -- CLI output, not HTML.
+// phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.system_calls_proc_open -- Counting the commits for a build number needs Git; this tool runs on a developer's machine and in CI, never on a site, and the command it runs is a constant.
 
 if ( 'cli' !== PHP_SAPI ) {
 	exit( 1 );
@@ -478,6 +480,53 @@ function socdis_version_final( string $current, int $level ): string {
 	return $parts[0] . '.' . $parts[1] . '.' . $parts[2];
 }
 
+/**
+ * Counts a development build: the commits on `dev` since the last stable release.
+ *
+ * A development build is stamped `<next>-dev.<n>.g<sha>`, and `<n>` is the
+ * number of first-parent commits from the commit that last set a stable
+ * version (the bump that was promoted) to the revision being built. It starts
+ * again after every stable release, as `<next>` moves on, and climbs with
+ * every merge into `dev`, so WordPress orders the builds of one version by
+ * when they were merged. A pull request's build uses the number of the commit
+ * it was merged onto (HEAD^1 of CI's merge commit), so it sorts between that
+ * development build and the next.
+ *
+ * The command is a constant: the revision reaches Git through an environment
+ * variable that the shell expands inside double quotes.
+ *
+ * Rule: a development build's number counts the commits on dev since the last
+ *       stable release.
+ *
+ * @since 2.1.1
+ *
+ * @param string $root     Repository root.
+ * @param string $revision The revision being built.
+ * @return int|null The count, or null when Git failed, the clone is shallow, or no commit sets a stable version.
+ */
+function socdis_version_build_number( string $root, string $revision ): ?int {
+	$pipes   = array();
+	$process = proc_open(
+		'[ "$(git rev-parse --is-shallow-repository)" = false ] || exit 3; for c in $(git log --format=%H "-G^[[:space:]]*\*[[:space:]]*Version:" "$SOCDIS_BUILD_REV" -- social-dispatch.php); do v="$(git show "$c:social-dispatch.php" | sed -n -E "s/^[[:space:]]*\*[[:space:]]*Version:[[:space:]]*([0-9A-Za-z.+-]+)[[:space:]]*\$/\1/p" | head -n 1)"; if printf "%s" "$v" | grep -Eq "^[0-9]+\.[0-9]+\.[0-9]+\$"; then exec git rev-list --count --first-parent "$c..$SOCDIS_BUILD_REV"; fi; done; exit 4',
+		array(
+			1 => array( 'pipe', 'w' ),
+			2 => array( 'file', '/dev/null', 'w' ),
+		),
+		$pipes,
+		$root,
+		array_merge( getenv(), array( 'SOCDIS_BUILD_REV' => $revision ) )
+	);
+	if ( ! is_resource( $process ) ) {
+		return null;
+	}
+	$output = stream_get_contents( $pipes[1] );
+	fclose( $pipes[1] );
+	if ( 0 !== proc_close( $process ) || false === $output || 1 !== preg_match( '/^\d+$/', trim( $output ) ) ) {
+		return null;
+	}
+	return (int) trim( $output );
+}
+
 $socdis_command = $argv[1] ?? 'check';
 
 switch ( $socdis_command ) {
@@ -492,6 +541,15 @@ switch ( $socdis_command ) {
 	case 'dev-base':
 		// Used by bin/build-zip.sh --dev.
 		echo socdis_version_dev_base( socdis_version_check( $socdis_root ) ) . PHP_EOL;
+		break;
+
+	case 'build-number':
+		// Used by dev-build.yml, and by CI for a pull request's build (with HEAD^1).
+		$socdis_build = socdis_version_build_number( $socdis_root, $argv[2] ?? 'HEAD' );
+		if ( null === $socdis_build ) {
+			socdis_version_fail( 'the build number cannot be counted: it needs the full Git history (fetch-depth: 0) and a commit that sets a stable version' );
+		}
+		echo $socdis_build . PHP_EOL;
 		break;
 
 	case 'assert-tag':
