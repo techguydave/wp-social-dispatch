@@ -600,9 +600,10 @@ final class BlueskyAdapterTest extends AdapterTestCase {
 	}
 
 	/**
-	 * Rule: a video that cannot be posted says why and creates no post: an unverified address, an account whose server is not named, a refused upload token, and a video Bluesky could not process.
+	 * Rule: a video that cannot be posted says why and creates no post: an unverified address, an account whose server is not named, a refused upload token, and a video Bluesky could not process, whose reason is treated as untrusted text (threat 11).
 	 *
 	 * @since 0.2.0
+	 * @since 2.4.0 Bluesky's reason is stripped of markup and cut short.
 	 *
 	 * @return void
 	 */
@@ -633,7 +634,7 @@ final class BlueskyAdapterTest extends AdapterTestCase {
 				'jobStatus' => array(
 					'jobId'   => 'job-9',
 					'state'   => 'JOB_STATE_FAILED',
-					'message' => 'Video too long',
+					'message' => '<b onmouseover="x()">Video too long</b> ' . str_repeat( 'and more ', 60 ),
 				),
 			)
 		);
@@ -647,6 +648,8 @@ final class BlueskyAdapterTest extends AdapterTestCase {
 		$this->assertNotNull( $failed );
 		$this->assertSame( Failure::PERMANENT, $failed->kind );
 		$this->assertStringContainsString( 'Video too long', $failed->message );
+		$this->assertStringNotContainsString( '<', $failed->message, 'Threat 11: Bluesky\'s words lose their markup, as every platform\'s do.' );
+		$this->assertLessThan( 400, mb_strlen( $failed->message ), 'And are cut short.' );
 		$this->assertCount( 1, $http->requests, 'No post is created for a video that failed.' );
 
 		$bad = ( new BlueskyAdapter( $http ) )->poll_status( self::remote_target( null, array( 'bsky_video' => array( 'job' => 'job/../x' ) ) ), $connection );

@@ -109,7 +109,7 @@ final class Client implements Requester {
 	 * @return Response The response, whatever its status.
 	 * @throws HttpException When a rule refuses the request or the transport fails.
 	 */
-	public function request( string $method, string $url, array $options = array() ): Response {
+	public function request( string $method, #[\SensitiveParameter] string $url, #[\SensitiveParameter] array $options = array() ): Response {
 		$method = strtoupper( $method );
 		$body   = $options['body'] ?? null;
 
@@ -195,7 +195,7 @@ final class Client implements Requester {
 	 * @return array<string, mixed> The WordPress response array.
 	 * @throws HttpException On a transport error, or when pinning is impossible in public-fetch mode.
 	 */
-	private function send( string $url, string $host, string $pin, array $args ): array {
+	private function send( #[\SensitiveParameter] string $url, string $host, string $pin, #[\SensitiveParameter] array $args ): array {
 		if ( null === $this->allowed_hosts && ! extension_loaded( 'curl' ) ) {
 			// Without cURL the connection cannot be pinned, so a rebinding DNS server could win.
 			throw HttpException::policy( 'Fetching external URLs needs the PHP cURL extension.' );

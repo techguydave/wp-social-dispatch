@@ -84,7 +84,7 @@ because Psalm itself needs 8.3.16 or later.
 | PHPStan | PHPStan at `level: max` with WordPress stubs | Type errors and wrong WordPress API use |
 | Psalm taint analysis | Psalm 7 taint analysis of the plugin, then of `tests/taint-canary` | User input reaching SQL, HTML, redirects, headers or outbound HTTP. The canary must still be detected, so a broken Psalm setup cannot pass silently |
 | Semgrep | `bin/semgrep-check.sh` (custom rules, each with fixtures that must and must not match), then the registry rule packs `p/php` and `p/javascript` | Project rules: `$wpdb->prepare()`, REST `permission_callback`, nonce and capability checks in handlers, escaped output, HTTP only through the wrapper, no `unserialize`, `eval` or shell calls, the `socdis_` prefix |
-| Unit tests, coverage and mutation testing | PHPUnit unit suite with PCOV coverage; `bin/check-coverage.php` (at least 98% line coverage for `src/Permissions` and `src/Workflow`); Infection on PHP 8.4 (MSI at least 95%, covered-code MSI at least 95%) | Permission and state-machine rules are tested, and the tests fail when the code is changed |
+| Unit tests, coverage and mutation testing | PHPUnit unit suite with PCOV coverage; `bin/check-coverage.php` (at least 98% line coverage for `src/Permissions` and `src/Workflow`); Infection on PHP 8.4 (MSI at least 97%, covered-code MSI at least 97%) | Permission and state-machine rules are tested, and the tests fail when the code is changed |
 | Integration and security | PHPUnit integration and security suites on the runner's own PHP and MySQL, against a WordPress checkout and test library fetched by `bin/install-wp-tests.sh` (no Docker, which keeps a cell under a minute). Since 2.0.1 each cell runs the suites twice: on a single site, and with WordPress installed as a network of sites (`WP_MULTISITE=1`), where tables and grants are per site and the tests about a user who is taken off a site run (they are skipped on a single site). The matrix is described above. Trunk is allowed to fail | Behaviour inside real WordPress, including access-control tests, on a single site and on a network |
 | End-to-end | Playwright against one WordPress site on the runner's own PHP and MySQL, without Docker: `.github/scripts/start-e2e-site.sh` fetches WordPress 7.2 from the same branch wp-env uses, installs it with WP-CLI (pinned and checksummed by `.github/scripts/install-tool.sh`), links the plugin and the e2e must-use plugins in as `.wp-env.test.json` does, and serves it with PHP's built-in server. The administrator's password is made for each run and masked. Starting wp-env took about 70 seconds; this takes about 10. Locally, `npm run test:e2e` still starts wp-env | The admin UI works for administrators and is refused to others; an account can be added and granted in the permissions matrix; a social post can be written in the composer, shared, scheduled for a chosen time, submitted and approved, and bulk-changed in the list; ticking and unticking an account adds and removes its draft; a post is shared from the block editor's sidebar, from the composer over it and in the step after publishing, and an event from the box of a classic edit screen |
 | Package | Builds the ZIP stamped `X.Y.Z-dev.<run>.pr<number>.<build>.g<sha>` (`<run>` is the latest development build's number; `<build>` is this run's place among the pull request's CI runs, counted from the earlier runs of its branch through the Actions API, so a re-run keeps its number and a cancelled run leaves a gap; no `pr` part in nightly and manual runs), runs gitleaks on its contents, writes and checks its SBOM, and uploads it, with the unpacked plugin kept for one day for Plugin Check | Nothing from the development tree or no secret ships; the SBOM lists every bundled package |
@@ -107,9 +107,10 @@ is checked by. It is not part of **CI passed**; the rulesets for `dev` and
 
 Builds the plugin ZIP from the merged commit, stamped
 `X.Y.Z-dev.<run>.g<sha>`, and uploads it as a workflow artifact (kept 30 days,
-never a GitHub Release). `X.Y.Z` is the version after the one on `dev` (the
-next patch, beta or release candidate), so WordPress treats the build as newer
-than the current release and older than the next. The `-dev.` stamp turns the mock platform on, so the
+never a GitHub Release); packages' install scripts do not run (`npm ci
+--ignore-scripts`), as in CI and the release. `X.Y.Z` is the version after the
+one on `dev` (the next patch, beta or release candidate), so WordPress treats
+the build as newer than the current release and older than the next. The `-dev.` stamp turns the mock platform on, so the
 build can be tried on a site whose `wp-config.php` cannot be edited
 (docs/DEVELOPMENT.md). It repeats no checks: the pull request's CI run already
 tested the same files, so this is one short job. Then it installs the build on
@@ -164,7 +165,9 @@ itself, on the commit it built.
    `-beta.N` or `-rc.N`, that the version is greater than every existing
    release tag, and that `CHANGELOG.md` has a section for it with content.
 2. Builds the ZIP from the tagged commit (`bin/build-zip.sh`), then runs gitleaks
-   on its contents.
+   on its contents. Packages' install scripts do not run (`npm ci
+   --ignore-scripts`), exactly as the Package job builds each pull request's
+   ZIP, so no dependency can change what ships while it is installed.
 3. Writes a CycloneDX SBOM (settings in `.github/syft.yaml`) and fails unless
    it lists every Composer package in the ZIP (`bin/check-sbom.sh`; the CI
    package job runs the same check on every pull request). Then writes

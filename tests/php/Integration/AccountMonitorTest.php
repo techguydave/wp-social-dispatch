@@ -15,6 +15,7 @@ use SocialDispatch\Adapters\Data;
 use SocialDispatch\Adapters\Discord\DiscordAdapter;
 use SocialDispatch\Adapters\Mock\MockAdapter;
 use SocialDispatch\Crypto\Secret;
+use SocialDispatch\Database\Schema;
 use SocialDispatch\Notifications\NoticeStore;
 use SocialDispatch\Plugin;
 use SocialDispatch\Tests\Integration\Adapters\FakeRequester;
@@ -283,6 +284,80 @@ final class AccountMonitorTest extends IntegrationTestCase {
 
 		$this->assertSame( Account::DISCONNECTED, $this->read( $id )->status );
 		$this->assertSame( array(), $this->http->requests );
+	}
+
+	/**
+	 * Rule (fourth review): a disconnect that lands while an account is being checked stands. A check that passes does not make the account active again or record a recovery, and a refusal tells nobody.
+	 *
+	 * The platform is asked between reading the account and writing what the
+	 * check learned. Until the fourth review a passing check wrote the
+	 * account back as active.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @return void
+	 */
+	public function test_a_check_under_way_never_brings_a_disconnected_account_back(): void {
+		$accounts = Plugin::instance()->accounts();
+		$id       = $this->discord();
+		Plugin::instance()->monitor()->needs_reconnect( $id, 'Refused.' );
+		$this->http->meanwhile( static fn () => $accounts->disconnect( $id ) )->answer( 200, array( 'id' => '1234567890' ) );
+
+		Plugin::instance()->monitor()->check( $id );
+
+		$this->assertSame( Account::DISCONNECTED, $this->read( $id )->status );
+		$this->assertNotContains(
+			array(
+				'event'  => 'account.recovered',
+				'result' => 'ok',
+			),
+			$this->audit_events()
+		);
+
+		// Another request disconnects it while this one still holds it as active, as two people on two screens can.
+		$other = $accounts->connect( 'mock', 'checked', 'Page', 'Page', new Secret( '{}' ), null, $this->admin );
+		$this->assertTrue( $this->read( $other )->is_active() );
+		$wpdb = Schema::db();
+		$wpdb->update( Schema::accounts(), array( 'status' => Account::DISCONNECTED ), array( 'id' => $other ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- stands for the other request's write, past this request's cache.
+		$told = did_action( 'socdis_account_needs_reconnect' );
+
+		Plugin::instance()->monitor()->needs_reconnect( $other, 'Refused.' );
+
+		$this->assertSame( Account::DISCONNECTED, $this->read( $other )->status );
+		$this->assertSame( $told, did_action( 'socdis_account_needs_reconnect' ), 'Nobody is told that a disconnected account needs reconnecting.' );
+	}
+
+	/**
+	 * Rule (fourth review): only a reconnect brings back a disconnected account or its credentials. A status change or a token the platform renewed while the disconnect landed stores nothing; for a connected account both still do.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @return void
+	 */
+	public function test_a_disconnected_account_keeps_no_renewed_token(): void {
+		$accounts = Plugin::instance()->accounts();
+		$id       = $this->discord();
+		$open     = $accounts->connection( $id );
+		$this->assertNotNull( $open );
+
+		$open->update( array( 'token' => 'renewed-token-that-is-secret-0001' ), time() + HOUR_IN_SECONDS );
+		$this->assertArrayHasKey( $id, $accounts->stored_credentials() );
+		$this->assertEqualsWithDelta( time() + HOUR_IN_SECONDS, $this->read( $id )->token_expires_at, 5, 'A connected account keeps a renewed token and its expiry.' );
+		$open->update( array( 'token' => 'renewed-token-that-is-secret-0002' ) );
+		$this->assertNull( $this->read( $id )->token_expires_at, 'A token without a stated expiry has none.' );
+		$this->assertSame( 'renewed-token-that-is-secret-0002', $accounts->connection( $id )?->credential( 'token' ) );
+
+		$accounts->disconnect( $id );
+		$open->update( array( 'token' => 'renewed-token-that-is-secret-0003' ), time() + HOUR_IN_SECONDS );
+		$open->update( array( 'token' => 'renewed-token-that-is-secret-0004' ) );
+		$accounts->set_status( $id, Account::ACTIVE );
+		$accounts->set_status( $id, Account::NEEDS_RECONNECT );
+
+		$account = $this->read( $id );
+		$this->assertSame( Account::DISCONNECTED, $account->status );
+		$this->assertNull( $account->token_expires_at );
+		$this->assertArrayNotHasKey( $id, $accounts->stored_credentials() );
+		$this->assertNull( $accounts->connection( $id ) );
 	}
 
 	/**

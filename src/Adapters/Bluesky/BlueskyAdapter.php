@@ -408,6 +408,7 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 	 * Text and image posts are created in one call and are never pending.
 	 *
 	 * @since 0.2.0
+	 * @since 2.4.0 Bluesky's reason for a failed video is stripped of markup and cut short, as every platform's words are.
 	 *
 	 * @param Target     $target     The target; its remote_state holds the processing job and the post waiting for it.
 	 * @param Connection $connection The account.
@@ -433,8 +434,10 @@ final class BlueskyAdapter implements Adapter, AuthStrategy {
 		}
 		if ( 'JOB_STATE_FAILED' === Data::str( $job, 'state' ) ) {
 			$reason = Data::str( $job, 'message' );
+			// Bluesky's words are untrusted (threat 11): stripped of markup and cut short like every platform's, and escaped again wherever they are shown.
+			$reason = trim( wp_strip_all_tags( '' === $reason ? Data::str( $job, 'error' ) : $reason, true ) );
 			/* translators: %s: Bluesky's own reason. */
-			return PublishResult::failed( Failure::permanent( sprintf( __( 'Bluesky could not process the video: %s', 'social-dispatch' ), '' === $reason ? Data::str( $job, 'error' ) : $reason ) ) );
+			return PublishResult::failed( Failure::permanent( sprintf( __( 'Bluesky could not process the video: %s', 'social-dispatch' ), wp_html_excerpt( $reason, 300, '…' ) ) ) );
 		}
 		if ( ! $response->ok() ) {
 			return PublishResult::failed( self::failure( $response ) );

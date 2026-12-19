@@ -166,6 +166,7 @@ final class RestSecurityTest extends IntegrationTestCase {
 	 * Threat 2 (uniform denial): a missing object and a forbidden one get the same answer.
 	 *
 	 * @since 0.2.0
+	 * @since 2.4.0 Also for edits, rejecting an event's update, changing an item, adding an account and rejecting a whole post.
 	 *
 	 * @return void
 	 */
@@ -179,14 +180,19 @@ final class RestSecurityTest extends IntegrationTestCase {
 		$ids = $this->draft( $author, $account );
 
 		$pairs = array(
-			array( 'GET', '/targets/%d', $ids['target'] ),
-			array( 'POST', '/targets/%d/approve', $ids['target'] ),
-			array( 'GET', '/items/%d', $ids['item'] ),
-			array( 'POST', '/items/%d/publish', $ids['item'] ),
+			array( 'GET', '/targets/%d', $ids['target'], array() ),
+			array( 'POST', '/targets/%d', $ids['target'], array( 'override' => array( 'text' => 'Changed' ) ) ),
+			array( 'POST', '/targets/%d/approve', $ids['target'], array() ),
+			array( 'POST', '/targets/%d/update-request/reject', $ids['target'], array( 'comment' => 'No' ) ),
+			array( 'GET', '/items/%d', $ids['item'], array() ),
+			array( 'POST', '/items/%d', $ids['item'], array( 'text' => 'Changed' ) ),
+			array( 'POST', '/items/%d/targets', $ids['item'], array( 'account_id' => $other ) ),
+			array( 'POST', '/items/%d/publish', $ids['item'], array() ),
+			array( 'POST', '/items/%d/reject', $ids['item'], array( 'comment' => 'No' ) ),
 		);
-		foreach ( $pairs as list( $method, $pattern, $real ) ) {
-			$forbidden = $this->rest( $prying, $method, sprintf( $pattern, $real ) );
-			$missing   = $this->rest( $prying, $method, sprintf( $pattern, 999999 ) );
+		foreach ( $pairs as list( $method, $pattern, $real, $params ) ) {
+			$forbidden = $this->rest( $prying, $method, sprintf( $pattern, $real ), $params );
+			$missing   = $this->rest( $prying, $method, sprintf( $pattern, 999999 ), $params );
 			$this->assertSame( 403, $forbidden->get_status(), $pattern );
 			$this->assertSame( $forbidden->get_status(), $missing->get_status(), $pattern );
 			$this->assertSame( self::body( $forbidden ), self::body( $missing ), $pattern );

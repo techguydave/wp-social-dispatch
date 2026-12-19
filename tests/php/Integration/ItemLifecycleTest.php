@@ -13,6 +13,7 @@ namespace SocialDispatch\Tests\Integration;
 use SocialDispatch\Adapters\Mock\MockAdapter;
 use SocialDispatch\Notifications\NoticeStore;
 use SocialDispatch\Plugin;
+use SocialDispatch\PostTypes\Records;
 use SocialDispatch\PostTypes\SocialPost;
 use SocialDispatch\Targets\ItemState;
 use SocialDispatch\Targets\Target;
@@ -261,5 +262,53 @@ final class ItemLifecycleTest extends IntegrationTestCase {
 		$outsider = self::factory()->user->create( array( 'role' => 'editor' ) );
 		$this->assertSame( 403, $this->rest( $outsider, 'GET', '/items/' . $ids['item'] )->get_status() );
 		$this->assertSame( 403, $this->rest( $this->user, 'GET', '/items/' . $untouched )->get_status(), 'A deleted post without targets looks like any missing one.' );
+	}
+
+	/**
+	 * Threat 23: while the attached record of a blog post is in the trash, no account is added to the post and it shows as removed, though the post itself is not in the trash; restoring the record undoes both.
+	 *
+	 * @since 2.4.0
+	 *
+	 * @return void
+	 */
+	public function test_a_post_whose_record_is_in_the_trash_takes_no_new_account(): void {
+		$second = $this->account( 'page-2' );
+		$this->grant( $second, 'user', (string) $this->user, 'create' );
+		$post = self::factory()->post->create(
+			array(
+				'post_author' => $this->user,
+				'post_title'  => 'Spring sale',
+			)
+		);
+		$this->assertSame( 201, $this->rest( $this->user, 'POST', '/items/' . $post . '/targets', array( 'account_id' => $this->account ) )->get_status() );
+		$record = Records::item_for( $post );
+		$this->assertNotSame( $post, $record );
+		$this->assertCount( 1, Plugin::instance()->targets()->for_item( $record ) );
+
+		wp_trash_post( $record );
+
+		$added = $this->rest( $this->user, 'POST', '/items/' . $post . '/targets', array( 'account_id' => $second ) );
+		$this->assertSame( 403, $added->get_status() );
+		$missing = $this->rest( $this->user, 'POST', '/items/999999/targets', array( 'account_id' => $second ) );
+		$this->assertSame( self::body( $missing ), self::body( $added ), 'The same answer as for a post that does not exist.' );
+		$this->assertCount( 1, Plugin::instance()->targets()->for_item( $record ), 'Nothing was added to the record in the trash.' );
+		$this->assertSame( $record, Records::item_for( $post ), 'No second record was made for the post.' );
+
+		$body = self::body( $this->rest( $this->user, 'GET', '/items/' . $post ) );
+		$this->assertSame( ItemState::TRASHED, $body['status'] ?? null );
+		$this->assertFalse( $body['can_edit'] ?? null );
+		$this->assertSame( array(), $body['available_accounts'] ?? null, 'Nothing new can be started from it.' );
+		$this->assertCount( 1, self::rows( $body['targets'] ?? null ) );
+		// An editor who could edit the post, but sees none of its targets, gets the uniform denial.
+		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
+		$this->grant( $second, 'user', (string) $editor, 'create' );
+		$this->assertTrue( user_can( $editor, 'edit_post', $post ) );
+		$this->assertSame( 403, $this->rest( $editor, 'GET', '/items/' . $post )->get_status() );
+
+		wp_untrash_post( $record );
+
+		$this->assertSame( 201, $this->rest( $this->user, 'POST', '/items/' . $post . '/targets', array( 'account_id' => $second ) )->get_status() );
+		$this->assertCount( 2, Plugin::instance()->targets()->for_item( $record ) );
+		$this->assertSame( ItemState::PRESENT, self::body( $this->rest( $this->user, 'GET', '/items/' . $post ) )['status'] ?? null );
 	}
 }

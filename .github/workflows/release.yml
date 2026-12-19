@@ -152,9 +152,13 @@ jobs:
             echo "tag=${TAG}"
             if [[ "${version}" == *-* ]]; then echo "prerelease=true"; else echo "prerelease=false"; fi
           } >> "${GITHUB_OUTPUT}"
+      # Packages' own install scripts never run here: the ZIP is built from
+      # what the lockfile pins and the build step alone, exactly as CI builds
+      # each pull request's ZIP, so a dependency cannot change what ships
+      # while it is being installed.
       - name: Build assets and the ZIP
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
           bin/build-zip.sh
       - name: Install gitleaks

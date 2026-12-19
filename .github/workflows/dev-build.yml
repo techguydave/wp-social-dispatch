@@ -53,9 +53,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+      # Without packages' install scripts, as in CI and the release job.
       - name: Build assets
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
       - name: Build the ZIP (stamped X.Y.Z-dev.<run>.g<sha>)
         id: zip
