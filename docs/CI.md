@@ -18,6 +18,24 @@ under `build(deps):` and `ci(deps):` titles. Pinned tool downloads
 in `.github/scripts/install-tool.sh` (gitleaks, actionlint) are updated by hand,
 together with their SHA-256.
 
+`overrides` in `package.json` lift a transitive npm package past a security
+advisory when the package that pulls it in has no release that does. All of
+them are build and test tools; none reaches the plugin's ZIP, which ships no
+`node_modules`. Remove an entry once its parent requires a fixed version.
+
+| Override | Pulled in by | Advisory |
+|---|---|---|
+| `ws` 8.23.2 | `@wp-playground/cli` and `puppeteer-core` | added in #11 |
+| `qs` 6.17.2 | `express` 4 in `@wp-playground/cli` (`@wordpress/env`) | GHSA-6pq8-jhm2-2vcw |
+| `katex` 0.19.1 | `micromark-extension-math` (`markdownlint`, `@wordpress/scripts`) | GHSA-238p-pmpm-9mq7 |
+| `css-what` 8.1.0 | `svgo` 3 and `css-select` 5 (`@svgr/webpack`, `@wordpress/scripts`) | GHSA-4x64-245j-54h4 |
+| `js-yaml` 5.6.1, `minimatch` 11.0.19, `smol-toml` 1.9.1 under `markdownlint-cli` | `@wordpress/scripts` | GHSA-r3ph-w7gj-g6xm, GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249, GHSA-r4xh-jqrq-34v2 |
+| `glob` 14.0.6 under `rimraf` | `@wordpress/env` | GHSA-c6wh-w8c3-cv3g |
+
+`glob` 7 under `npm-packlist` 3 (`wp-scripts plugin-zip`, which this project
+does not use) is left: glob 8 and later dropped the callback API it calls,
+and it passes no `ignore` pattern, which the advisory needs.
+
 ## Branches
 
 | Branch | What lands there | What it produces |
