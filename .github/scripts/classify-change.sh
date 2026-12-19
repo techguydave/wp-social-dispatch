@@ -94,11 +94,25 @@ for file in "${versioned[@]}" CHANGELOG.md; do
 done
 
 # The copy is not a Git repository, so the script is told where to read the
-# commits since the last bump: this repository, up to the base commit.
-if ! SOCDIS_VERSION_REPO="$(git rev-parse --show-toplevel)" SOCDIS_VERSION_REV="${base}" \
-	php "${work}/bin/version.php" bump "${new_version}" > /dev/null 2>&1; then
-	full "the base commit's bin/version.php refused to bump to ${new_version}"
-fi
+# commits since the last bump: this repository, up to the base commit. The
+# version comes from the commits, so the bump is replayed the way it was made:
+# with no argument, or as a beta or a release candidate, whichever leads to the
+# new version. (A base commit's script from before 2.1.1 also accepts the
+# number, but it is never asked for one.)
+replay() {
+	SOCDIS_VERSION_REPO="$(git rev-parse --show-toplevel)" SOCDIS_VERSION_REV="${base}" \
+		php "${work}/bin/version.php" "$@"
+}
+asked=""
+for kind in "" beta rc; do
+	if [[ "$(replay next ${kind:+"${kind}"} 2> /dev/null)" == "${new_version}" ]]; then
+		asked="${kind:-none}"
+		break
+	fi
+done
+[[ -n "${asked}" ]] || full "the commits since the last bump do not lead to ${new_version}"
+[[ "${asked}" == "none" ]] && asked=""
+replay bump ${asked:+"${asked}"} > /dev/null 2>&1 || full "the base commit's bin/version.php refused to bump to ${new_version}"
 
 for file in "${versioned[@]}"; do
 	if ! git show "${head}:${file}" | cmp --silent - "${work}/${file}"; then

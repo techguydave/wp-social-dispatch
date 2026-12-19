@@ -268,11 +268,10 @@ of pull request, the promotion of `dev` (docs/CI.md, "Branches").
    It refuses when no commit calls for a release, and it warns about any commit that is not a Conventional
    Commit, which it leaves out.
 
-   **To decide the version yourself**, name it: `composer version:bump --
-   minor` (or `major`, `patch`, or a version such as `1.4.0`). The changelog
-   is generated the same way. When the commits call for more than was named
-   (a breaking change released as a minor version, say), the script prints a
-   warning and does as it was told; say why in the pull request.
+   **Nobody chooses the version.** The script refuses a named level or
+   number (`minor`, `1.4.0`): every version comes from the commits, so a plan
+   or a phase list can never set one. To change what a release is called,
+   change the commits (their types, or a `!`) before they merge.
 3. Commit as `chore(release): X.Y.Z`, open a pull request into `dev` with
    that title and merge it. Also set the two version fields at the top of
    `package-lock.json`, which the script does not touch. Nothing is released
@@ -307,21 +306,22 @@ GitHub marks as a pre-release. Pre-release versions are `X.Y.Z-beta.N` and
 `X.Y.Z-rc.N` only.
 
 1. Start the first beta with `composer version:bump -- beta`: it is the first
-   beta of the version the commits call for (`0.2.0-beta.1`). Or name it:
-   `composer version:bump -- 0.2.0-beta.1`. The commits since the last bump
+   beta of the version the commits call for (`0.2.0-beta.1`). The commits since the last bump
    become `## [0.2.0-beta.1]`, which is that beta's release notes.
 2. Merge the pull request into `dev`. That publishes `v0.2.0-beta.1` from
    `dev`: betas and release candidates never go to `main`. Do not merge a
    bump to a beta or release candidate until you mean to release it.
 3. For each further beta, run `composer version:bump -- beta`
    (`0.2.0-beta.2`, and so on). Its section holds only the commits since the
-   previous beta. The script warns when those commits call for more than the
-   version in progress (a breaking change during the betas of a minor
-   version): name a higher version if you agree.
+   previous beta. When those commits call for more than the version in
+   progress (a `feat` during the betas of a patch release, or a breaking
+   change during the betas of a minor one), the next beta is the first beta
+   of the higher version instead (`0.3.0-beta.1`).
 4. `composer version:bump -- rc` moves from a beta to `0.2.0-rc.1`, and from
-   one release candidate to the next.
-5. For the final release run `composer version:bump -- patch` (or name it:
-   `0.2.0`), merge that into `dev`, then promote `dev` to `main` as described
+   one release candidate to the next (raised the same way).
+5. For the final release run `composer version:bump` with no argument: from a
+   pre-release it gives that pre-release's final version (`0.2.0`, raised the
+   same way when the commits since call for more). Merge that into `dev`, then promote `dev` to `main` as described
    above. The sections of its betas and release candidates are folded into
    one `## [0.2.0]` section, so the final release notes list everything since
    the last final release.
