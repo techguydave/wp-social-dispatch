@@ -17,7 +17,12 @@ namespace SocialDispatch\Http;
  * Rejects private, loopback, link-local, CGNAT, multicast, reserved and
  * documentation ranges, and IPv6 forms that embed such IPv4 addresses.
  *
+ * IPv4 is checked against a list of ranges that are not public. IPv6 is
+ * public only inside its global unicast space, less the parts of it that
+ * are not public, unless it embeds an IPv4 address that is checked instead.
+ *
  * @since 0.2.0
+ * @since 2.4.0 IPv6 outside global unicast is never public.
  */
 final class AddressGuard {
 
@@ -46,33 +51,48 @@ final class AddressGuard {
 	);
 
 	/**
-	 * IPv6 ranges that are not public, besides the IPv4-embedding ones.
+	 * IPv6's global unicast space, the only part of it in use on the public internet.
+	 *
+	 * Everything outside it is loopback, unspecified, reserved, unique local,
+	 * link-local, multicast or not yet assigned, and so never public. Until
+	 * the fourth review IPv6 was checked against a list of such ranges, and
+	 * reserved space the list did not name passed, such as the IPv4-translated
+	 * form `::ffff:0:10.0.0.1`.
+	 *
+	 * @since 2.4.0
+	 * @var string
+	 */
+	private const GLOBAL_V6 = '2000::/3';
+
+	/**
+	 * Parts of the global unicast space that are not public.
 	 *
 	 * @since 0.2.0
+	 * @since 2.4.0 Only ranges inside the global unicast space; adds the documentation range 3fff::/20.
 	 * @var list<string>
 	 */
 	private const BLOCKED_V6 = array(
-		'::/96',
-		'100::/64',
 		'2001::/23',
 		'2001:db8::/32',
 		'2002::/16',
-		'fc00::/7',
-		'fe80::/10',
-		'fec0::/10',
-		'ff00::/8',
+		'3fff::/20',
 	);
 
 	/**
 	 * IPv6 prefixes whose last 32 bits are an IPv4 address to check instead.
 	 *
+	 * NAT64's local-use prefix, 64:ff9b:1::/48, is not one of them: each
+	 * network chooses where the IPv4 address sits inside it, so the last 32
+	 * bits may be a public address while the one the network reaches is
+	 * private. Being outside global unicast, it is refused (fourth review).
+	 *
 	 * @since 0.2.0
+	 * @since 2.4.0 No longer 64:ff9b:1::/48.
 	 * @var list<string>
 	 */
 	private const EMBEDS_V4 = array(
 		'::ffff:0:0/96',
 		'64:ff9b::/96',
-		'64:ff9b:1::/48',
 	);
 
 	/**
@@ -103,6 +123,9 @@ final class AddressGuard {
 				$v4 = inet_ntop( substr( $packed, 12 ) );
 				return false !== $v4 && self::is_public( $v4 );
 			}
+		}
+		if ( ! self::in_cidr( $packed, self::GLOBAL_V6 ) ) {
+			return false;
 		}
 		foreach ( self::BLOCKED_V6 as $cidr ) {
 			if ( self::in_cidr( $packed, $cidr ) ) {
