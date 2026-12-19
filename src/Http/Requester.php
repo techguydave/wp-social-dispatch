@@ -33,5 +33,5 @@ interface Requester {
 	 *
 	 * @throws HttpException When the URL is refused or the request cannot be sent.
 	 */
-	public function request( string $method, #[\SensitiveParameter] string $url, #[\SensitiveParameter] array $options = array() ): Response;
+	public function request( string $method, string $url, array $options = array() ): Response;
 }

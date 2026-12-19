@@ -41,7 +41,8 @@ final class AccountRepository {
 	 *
 	 * @param Cipher $cipher Credential encryption.
 	 */
-	public function __construct( private readonly Cipher $cipher ) {
+	public function __construct( private Cipher $cipher ) {
+		// Not readonly: Semgrep's main PHP parser does not know `readonly`, and the parser it falls back on reads every `$wpdb->prepare( … ) ?? ''` below as an unprepared query.
 	}
 
 	/**

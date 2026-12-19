@@ -44,7 +44,6 @@ final class SensitiveParameterTest extends TestCase {
 	 * @var array<string, list<string>>
 	 */
 	private const ALSO = array(
-		'SocialDispatch\Http\Requester::request'          => array( 'url', 'options' ),
 		'SocialDispatch\Http\Client::request'             => array( 'url', 'options' ),
 		'SocialDispatch\Http\Client::send'                => array( 'url', 'args' ),
 		'SocialDispatch\Http\Response::__construct'       => array( 'body', 'url' ),
@@ -76,7 +75,8 @@ final class SensitiveParameterTest extends TestCase {
 		$checked  = 0;
 		foreach ( self::classes() as $class ) {
 			foreach ( $class->getMethods() as $method ) {
-				if ( $method->getDeclaringClass()->getName() !== $class->getName() ) {
+				// A method with no body never runs, so no trace has a frame of it: the mark belongs on the method that implements it.
+				if ( $method->isAbstract() || $method->getDeclaringClass()->getName() !== $class->getName() ) {
 					continue;
 				}
 				foreach ( self::carriers( $method ) as $parameter ) {
