@@ -365,6 +365,12 @@ jobs:
             "${SITE_URL%/}/?rest_route=/dispatch-dev-uploader/v1/install")" || code="no answer"
           cat dist/answer.json 2> /dev/null || true
           echo
+          # A site that runs dev builds may already hold a newer build than
+          # this release; replacing it needs "Allow older versions" on the site.
+          if [[ "${code}" == "409" ]] && jq -e '.code == "ddup_downgrade"' dist/answer.json > /dev/null 2>&1; then
+            echo "::warning::The site holds a newer build than ${VERSION}, so the release was not installed. To install it anyway, turn on \"Allow older versions\" under Tools > Dispatch Dev Uploader and re-run this job."
+            exit 0
+          fi
           if [[ "${code}" != "200" ]]; then
             echo "::error::The site answered ${code}. The release itself is published; fix the cause and re-run this job."
             exit 1
