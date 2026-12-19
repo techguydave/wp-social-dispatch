@@ -179,7 +179,7 @@ final class ChannelList {
 	 * @param array<string, string> $headers The bot's headers.
 	 * @return list<array{value: string, label: string, group: string}>|null The channels, in Discord's order, each followed by its threads and under its category's name; null when the server's rights cannot be read.
 	 */
-	private function in_server( string $server, string $bot, array $headers ): ?array {
+	private function in_server( string $server, string $bot, #[\SensitiveParameter] array $headers ): ?array {
 		$roles    = $this->read( 'guilds/' . $server . '/roles', $headers );
 		$member   = $this->read( 'guilds/' . $server . '/members/' . $bot, $headers );
 		$channels = $this->read( 'guilds/' . $server . '/channels', $headers );
@@ -349,7 +349,7 @@ final class ChannelList {
 	 *
 	 * @throws ConnectException When Discord refuses the token.
 	 */
-	private function read( string $path, array $headers ): ?array {
+	private function read( string $path, #[\SensitiveParameter] array $headers ): ?array {
 		$response = $this->api->send( 'GET', self::API . $path, array( 'headers' => $headers ) );
 		if ( $response instanceof Failure ) {
 			// The message is escaped where it is shown.

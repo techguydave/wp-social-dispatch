@@ -62,7 +62,7 @@ final class Api {
 	 * @param array{headers?: array<string, string>, body?: string|array<string, mixed>, upload?: bool} $options Request options.
 	 * @return Response|Failure The response, whatever its status, or why nothing came back.
 	 */
-	public function send( string $method, string $url, array $options = array() ): Response|Failure {
+	public function send( string $method, #[\SensitiveParameter] string $url, #[\SensitiveParameter] array $options = array() ): Response|Failure {
 		try {
 			return $this->http->request( $method, $url, $options );
 		} catch ( HttpException $e ) {
@@ -84,7 +84,7 @@ final class Api {
 	 * @param array<string, string> $headers Extra headers.
 	 * @return Response|Failure The response or failure.
 	 */
-	public function json( string $method, string $url, array $payload, array $headers = array() ): Response|Failure {
+	public function json( string $method, #[\SensitiveParameter] string $url, #[\SensitiveParameter] array $payload, #[\SensitiveParameter] array $headers = array() ): Response|Failure {
 		$body = wp_json_encode( $payload );
 		return $this->send(
 			$method,

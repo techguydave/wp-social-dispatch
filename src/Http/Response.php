@@ -29,9 +29,9 @@ final class Response {
 	 */
 	public function __construct(
 		public readonly int $status,
-		public readonly array $headers,
-		public readonly string $body,
-		public readonly string $url,
+		#[\SensitiveParameter] public readonly array $headers,
+		#[\SensitiveParameter] public readonly string $body,
+		#[\SensitiveParameter] public readonly string $url,
 	) {
 	}
 

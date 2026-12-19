@@ -106,7 +106,7 @@ final class Graph {
 	 * @param string                $token  Access token; empty for calls that carry their own credentials.
 	 * @return Response|Failure The response, or why there is none.
 	 */
-	public function call( string $method, string $path, array $params = array(), #[\SensitiveParameter] string $token = '' ): Response|Failure {
+	public function call( string $method, string $path, #[\SensitiveParameter] array $params = array(), #[\SensitiveParameter] string $token = '' ): Response|Failure {
 		$headers = array();
 		if ( '' !== $token && $this->bearer ) {
 			$headers['Authorization'] = 'Bearer ' . $token;
@@ -142,7 +142,7 @@ final class Graph {
 	 * @param string                $token  Access token.
 	 * @return array<mixed>|Failure The JSON body, or why there is none.
 	 */
-	public function data( string $method, string $path, array $params = array(), #[\SensitiveParameter] string $token = '' ): array|Failure {
+	public function data( string $method, string $path, #[\SensitiveParameter] array $params = array(), #[\SensitiveParameter] string $token = '' ): array|Failure {
 		$response = $this->call( $method, $path, $params, $token );
 		if ( $response instanceof Failure ) {
 			return $response;

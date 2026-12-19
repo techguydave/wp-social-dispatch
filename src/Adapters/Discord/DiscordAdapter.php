@@ -492,7 +492,7 @@ final class DiscordAdapter implements Adapter, AuthStrategy, AlsoMakesEvents, Li
 	 * @param array<string, string> $headers The bot's headers.
 	 * @return string The name; empty when it cannot be read.
 	 */
-	private function server_name( string $guild, array $headers ): string {
+	private function server_name( string $guild, #[\SensitiveParameter] array $headers ): string {
 		$server = $this->api->send( 'GET', self::GUILDS . $guild, array( 'headers' => $headers ) );
 		return $server instanceof Failure || ! $server->ok() ? '' : mb_substr( sanitize_text_field( Data::str( $server->json(), 'name' ) ), 0, 100 );
 	}
