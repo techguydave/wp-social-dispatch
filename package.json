@@ -1,6 +1,6 @@
 {
 	"name": "social-dispatch",
-	"version": "2.4.0",
+	"version": "2.1.0",
 	"private": true,
 	"description": "Approval-gated sharing from WordPress to Facebook Pages, Instagram, Threads, Bluesky and Discord.",
 	"license": "GPL-2.0-or-later",
