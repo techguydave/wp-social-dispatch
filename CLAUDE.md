@@ -87,8 +87,9 @@ Read before changing behaviour:
   2026-12-16). The skill reviews a branch's changes, so give it the whole
   code as the change.
 - `src/Permissions` and `src/Workflow` need at least 98% line coverage, and
-  Infection must score at least 95% MSI and 95% covered-code MSI (raised on
-  2026-12-16 from 90%, 85% and 90%). Raise the floors when the code allows;
+  Infection must score at least 97% MSI and 97% covered-code MSI (raised on
+  2026-12-16 from 90%, 85% and 90% to 98%, 95% and 95%, and on 2026-12-19 to
+  97% for both). Raise the floors when the code allows;
   never lower them to make a build pass.
 - Do not suppress a tool finding to get a green build: fix the cause. If a
   suppression is unavoidable, explain why next to it and in the PR.
