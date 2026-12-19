@@ -1,0 +1,29 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/theme.json",
+	"version": 3,
+	"settings": {
+		"appearanceTools": true,
+		"layout": { "contentSize": "900px", "wideSize": "1100px" },
+		"color": {
+			"palette": [ { "slug": "loud-pink", "name": "Loud pink", "color": "#ff1493" } ]
+		},
+		"typography": {
+			"fontFamilies": [ { "slug": "loud", "name": "Loud", "fontFamily": "fantasy" } ],
+			"fontSizes": [ { "slug": "loud-huge", "name": "Loud huge", "size": "64px" } ]
+		}
+	},
+	"styles": {
+		"color": { "background": "#ffc0cb", "text": "#800080" },
+		"typography": { "fontFamily": "fantasy", "fontSize": "30px", "lineHeight": "2.5" },
+		"spacing": { "blockGap": "60px" },
+		"elements": {
+			"heading": { "typography": { "fontSize": "60px", "fontWeight": "300", "textTransform": "uppercase" }, "color": { "text": "#008000" } },
+			"link": { "color": { "text": "#ff0000" } },
+			"button": { "color": { "background": "#008000", "text": "#ffff00" }, "border": { "radius": "40px" }, "typography": { "fontSize": "40px" } }
+		},
+		"blocks": {
+			"core/quote": { "border": { "left": { "color": "#ff0000", "width": "20px", "style": "solid" } }, "typography": { "fontStyle": "italic" } },
+			"core/post-title": { "typography": { "fontSize": "90px" } }
+		}
+	}
+}

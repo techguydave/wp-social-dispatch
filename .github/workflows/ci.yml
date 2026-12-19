@@ -301,11 +301,19 @@ jobs:
         run: vendor/bin/phpunit -c phpunit-integration.xml.dist
 
   e2e:
-    name: End-to-end (Playwright)
+    name: End-to-end (Playwright, ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.wordpress == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Playwright splits the spec files over these jobs, and each job builds
+    # its own site, so the specs must not depend on each other (each adds its
+    # own account and users). Add a number when the jobs get slow; the gate
+    # reads the result of all of them together.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -354,16 +362,19 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
           WP_BASE_URL: http://localhost:8889
-        run: npm run test:e2e
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: npm run test:e2e -- --shard="${SHARD}/${SHARDS}"
       - name: Upload Playwright artefacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-artifacts
+          name: playwright-artifacts-${{ matrix.shard }}
           path: |
             artifacts/
             ${{ runner.temp }}/e2e-site.log
             ${{ runner.temp }}/e2e-site/wp-content/debug.log
+            ${{ runner.temp }}/e2e-site/wp-content/socdis-e2e-mail.jsonl
           retention-days: 7
           if-no-files-found: ignore
 

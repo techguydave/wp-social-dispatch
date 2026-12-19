@@ -6,8 +6,9 @@
 #
 # The site matches .wp-env.test.json: WordPress from the 7.2 branch of
 # github.com/WordPress/WordPress, the plugin linked in from the checkout, the
-# two e2e must-use plugins, WP_DEBUG on, and pretty permalinks (without them
-# url_to_postid() answers 0 and the embed test fails).
+# e2e must-use plugins (mail capture included), the loud test theme, WP_DEBUG
+# on, and pretty permalinks (without them url_to_postid() answers 0 and the
+# embed test fails).
 #
 # Usage: .github/scripts/start-e2e-site.sh <site-dir> <url>
 # Needs `wp` on PATH (.github/scripts/install-tool.sh wp), MySQL on
@@ -52,6 +53,9 @@ wp rewrite structure '/%postname%/' --quiet
 mkdir -p "${site}/wp-content/mu-plugins"
 cp "${repo}/tests/e2e/mu-plugins/"*.php "${site}/wp-content/mu-plugins/"
 ln -s "${repo}" "${site}/wp-content/plugins/social-dispatch"
+# Installed, not active: the specs that need it turn it on and put the
+# default theme back (tests/e2e/specs/theme-styles.spec.js).
+ln -s "${repo}/tests/e2e/loud-theme" "${site}/wp-content/themes/socdis-loud"
 wp plugin activate social-dispatch --quiet
 
 # Several workers, because the editor sends requests side by side.
