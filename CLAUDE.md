@@ -30,7 +30,7 @@ Read before changing behaviour:
 | Semgrep rules | `bin/semgrep-check.sh` |
 | JS/CSS lint, build | `npm run lint`, `npm run build` |
 | WordPress test env | `npm run env:test:start`, then `npm run test:php`, `npm run test:e2e` |
-| Version check / bump | `composer version:check`, `composer version:next` (what the commits call for), `composer version:bump` (from the commits) or `composer version:bump -- <major\|minor\|patch\|beta\|rc\|X.Y.Z[-beta.N\|-rc.N]>` (named) |
+| Version check / bump | `composer version:check`, `composer version:next` (what the commits call for), `composer version:bump` (from the commits; on a pre-release, its final version) or `composer version:bump -- <beta\|rc>`; a named level or number is refused |
 | Commit message hook | `composer hooks:install` (once per clone) |
 | Release ZIP | `bin/build-zip.sh` |
 
@@ -147,9 +147,17 @@ release. Never open any other pull request against `main`
 last bump and writes their changelog section from each commit's description
 and details. The changelog always comes from the commits: never write entries
 under `## [Unreleased]` by hand; put what users should read in the commit
-(the pull request's title and the start of its description). Naming the bump (`composer version:bump -- minor`) overrides what
-the commits call for: only when Dave decides so, and say so in the pull
-request.
+(the pull request's title and the start of its description). Every version
+comes from the commits (Dave's rule, 2026-12-19: "All version numbers MUST
+follow the semantic commit rules based on commit names, regardless of what's
+listed in the plan"): `bin/version.php` refuses a named level or number, and a
+plan, phase list or status page never sets one. To change a version, change
+the commits before they merge.
+
+## Status page
+
+- Times on the status page and in messages to Dave are in
+  `America/New_York`, his time zone. If it changes, change it here.
 
 ## Decisions so far
 
