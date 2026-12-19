@@ -13,7 +13,8 @@
 #                                    # CI build: stamps <next>-dev.<run>.g<sha>, or
 #                                    # <next>-dev.<run>.pr<number>.<build>.g<sha>
 #                                    # for a pull request's build (CI passes the
-#                                    # latest development build's number as <run>
+#                                    # commits on dev since the last stable
+#                                    # release, bin/version.php build-number, as <run>
 #                                    # and the pull request's own build count as
 #                                    # <build>), where
 #                                    # <next> is the version after the header's

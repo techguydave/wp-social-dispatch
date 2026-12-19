@@ -384,7 +384,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read  # Reads the number of the latest development build of dev.
+      actions: read  # Counts this pull request's earlier CI runs.
     outputs:
       version: ${{ steps.zip.outputs.version }}
       artifact-url: ${{ steps.upload.outputs.artifact-url }}
@@ -395,6 +395,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The build number counts commits back to the last stable release.
+          fetch-depth: 0
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ env.PHP_VERSION }}
@@ -408,19 +410,20 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run build
-      # This workflow's own run number climbs with every push to every pull
-      # request, so it says nothing about where a build sits among the
-      # development builds. The number of the latest build of dev does:
-      # WordPress ranks X-dev.11.pr27.1 above X-dev.11 and below X-dev.12.
-      - name: Find the latest development build of dev
+      # A pull request's build carries the number of the development build of
+      # the dev commit it was merged onto (HEAD^1 of the merge commit CI checks
+      # out): the commits on dev since the last stable release. WordPress ranks
+      # X-dev.11.pr27.1 above X-dev.11 and below X-dev.12. Nightly and manual
+      # runs build dev itself.
+      - name: Count the development builds of dev
         id: dev
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
         run: |
-          number="$(gh api "repos/${REPO}/actions/workflows/dev-build.yml/runs?branch=dev&status=success&per_page=1" \
-            --jq '.workflow_runs[0].run_number // 0')"
-          [[ "${number}" =~ ^[0-9]+$ ]] || { echo "Unexpected run number '${number}'" >&2; exit 1; }
+          revision=HEAD
+          [[ "${EVENT}" == pull_request ]] && revision=HEAD^1
+          number="$(php bin/version.php build-number "${revision}")"
+          [[ "${number}" =~ ^[0-9]+$ ]] || { echo "Unexpected build number '${number}'" >&2; exit 1; }
           echo "number=${number}" >> "${GITHUB_OUTPUT}"
       # Two builds of one pull request share the development build's number, and
       # version_compare() would order them by their commit hashes, which say

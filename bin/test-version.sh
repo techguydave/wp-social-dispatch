@@ -258,6 +258,8 @@ commit "fix: fix three"
 expect_ok "a patch release" bump
 expect_version 1.3.1
 release_commit
+# Rule: a development build's number counts the commits on dev since the last stable release.
+[[ "$(v build-number 2> /dev/null)" == "0" ]] || fail "the commit of a stable release must be build 0"
 
 # ---------------------------------------------------------------------------
 # Conventional Commits: the message rules.
@@ -320,6 +322,8 @@ commit "chore: tidy up"
 commit "ci(deps): bump an action"
 expect_fail "nothing to release without a feat, fix or breaking change" bump
 expect_fail "no first beta without a feat, fix or breaking change" bump beta
+[[ "$(v build-number 2> /dev/null)" == "3" ]] || fail "three commits after a stable release must be build 3"
+[[ "$(v build-number HEAD~1 2> /dev/null)" == "2" ]] || fail "a named revision must be counted (HEAD~1 is build 2)"
 
 # Rule: fix is a patch.
 commit "fix: keep the schedule when a post is edited (#41)"
@@ -388,6 +392,7 @@ commit "feat: first feature"
 expect_ok "first beta from the commits" bump beta
 expect_version 2.1.0-beta.1
 release_commit
+[[ "$(v build-number 2> /dev/null)" == "2" ]] || fail "a beta must not restart the count: only a stable release does"
 # Rule: with nothing new, the final version of a pre-release is its own version.
 expect_next 2.1.0
 expect_fail "no next beta without a change" bump beta
